@@ -6,6 +6,7 @@ module Island.Server.Admin
   , kemKeygen
   , makeKem
   , offerRecovery
+  , describeNetwork
   ) where
 
 import Control.Exception (throwIO)
@@ -13,6 +14,7 @@ import Control.Monad (unless, void)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
 import Data.ByteString.Base64 qualified as Base64
+import Data.ByteString.Base64.URL qualified as Base64Url
 import Data.Foldable (for_)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
@@ -23,6 +25,7 @@ import Island.Core.Roster (LockKey (..), fingerprint)
 import Island.Server.Coordinator (IslandClient (..))
 import Island.Server.Kem (decapsulationBytes, keyPair)
 import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
+import Island.Server.Network (describeNetworkError, encodeNetwork, networkDigest, readDeployment)
 import Island.Server.Roster (fromWireLock, wireLockKey)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -81,6 +84,13 @@ kemKeygen :: FilePath -> IO ()
 kemKeygen directory = do
   makeKem directory
   ByteString.readFile (directory </> "kem.pub") >>= TIO.putStrLn . TE.decodeUtf8 . Base64.encode
+
+describeNetwork :: FilePath -> IO ()
+describeNetwork path = do
+  network <- readDeployment path >>= either (throwIO . userError . T.unpack . describeNetworkError) pure
+  let bytes = encodeNetwork network
+  TIO.putStrLn ("digest " <> TE.decodeUtf8 (Base64Url.encodeUnpadded (networkDigest bytes)))
+  TIO.putStrLn ("bytes " <> T.pack (show (ByteString.length bytes)))
 
 offerRecovery :: FilePath -> FilePath -> IO ()
 offerRecovery socket directory = do

@@ -26,18 +26,18 @@ import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Hub (hubEndpoint, observe)
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Server.Caller (addressOf, callerOf, require, standingOf)
+import Island.Server.Caller (addressOf, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Capabilities (..), Edge (..), newEdge, reconcileEdge)
-import Island.Server.Enrol (enrolWith, networkWith, servedNetwork)
+import Island.Server.Enrol (enrolWith)
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Lockdown (dismissWith, membersWith, offerLockKeyWith, revokeWith, signWith)
 import Island.Server.Messages (hubMessage, neighboursMessage, peersMessage)
-import Island.Server.Network (Invite (..), Network (..), NetworkError (..), networkDigest, renderInvite)
 import Island.Server.Random (Random (..))
 import Island.Server.Relay (answerWith, offersFor, pairWith)
 import Island.Server.Roster (Verified (..), approvedKeys, lockdown)
 import Island.Server.Rotation (confirmWith, rotateWith)
+import Island.Server.Served (inviteText, networkWith)
 import Island.Server.Store (Store (..), Stored (..))
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -138,9 +138,7 @@ inviteWith edge context request = do
     writeTVar edge.invitations invitations
     pure invitation
   edge.journal.write "invitation opened"
-  caller <- callerOf edge context
-  served <- if caller == Local then servedNetwork edge else pure (Left NotAnInvite)
-  let text = either (const "") (\(network, bytes) -> renderInvite Invite{code = invitation.code, host = network.host, port = network.port, digest = networkDigest bytes}) served
+  text <- inviteText edge context invitation.code
   pure
     ( defMessage
         & #code .~ invitation.code

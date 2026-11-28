@@ -26,6 +26,7 @@ import Data.ByteString.Base16 qualified as Base16
 import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Base64.URL qualified as Base64Url
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, ord)
+import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (for_)
 import Data.Maybe (fromMaybe)
 import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
@@ -249,7 +250,7 @@ fromDeployment json = do
       , poolLast = deployment.poolLast
       , machines = [NetworkMachine{name = fromMaybe "" machine.name, address = machine.address, publicKey = machine.publicKey} | machine <- fromMaybe [] deployment.machines]
       , lockKeys
-      , minRosterVersion = fromMaybe 0 deployment.minRosterVersion
+      , minRosterVersion = sum deployment.minRosterVersion
       , deliverPort = fromMaybe 740 deployment.deliverPort
       , rosterDigest
       }
@@ -310,12 +311,12 @@ parseInvite text = do
 
 escaped :: T.Text -> T.Text
 escaped = T.concatMap \character ->
-  if isAsciiLower character || isAsciiUpper character || isDigit character || character `elem` ("-._~" :: String)
+  if isAsciiLower character || isAsciiUpper character || isDigit character || T.elem character "-._~"
     then T.singleton character
     else T.concat [T.pack (printf "%%%02X" byte) | byte <- ByteString.unpack (TE.encodeUtf8 (T.singleton character))]
 
 unescaped :: T.Text -> Maybe T.Text
-unescaped value = either (const Nothing) Just . TE.decodeUtf8' . ByteString.pack =<< go (T.unpack value)
+unescaped value = eitherToMaybe . TE.decodeUtf8' . ByteString.pack =<< go (T.unpack value)
  where
   go = \case
     [] -> Just []

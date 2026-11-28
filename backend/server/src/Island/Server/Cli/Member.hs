@@ -37,9 +37,15 @@ commands =
   joining =
     fmap Join $
       Joining
-        <$> ( Invited <$> strOption (long "invite" <> help "The invitation as text, as an app or `island-coordinator invite` shows it")
-                <|> Pinned <$> strOption (long "host") <*> option auto (long "port") <*> strOption (long "edge-kem") <*> secret
-                <|> Known <$> secret
+        <$> ( Invited
+                <$> strOption (long "invite" <> help "The invitation as text, as an app or `island-coordinator invite` shows it")
+                  <|> Pinned
+                <$> strOption (long "host")
+                <*> option auto (long "port")
+                <*> strOption (long "edge-kem")
+                <*> secret
+                  <|> Known
+                <$> secret
             )
         <*> strOption (long "name")
         <*> strOption (long "public-key")
@@ -58,8 +64,9 @@ commands =
   following =
     fmap Follow $
       Following
-        <$> ( Described <$> strOption (long "network" <> help "The network file `island join --invite` wrote")
-                <|> fmap Given (Flags <$> strOption (long "host") <*> option auto (long "port") <*> strOption (long "hub-key") <*> strOption (long "edge-key") <*> strOption (long "hub-signing") <*> strOption (long "trust"))
+        <$> ( Described
+                <$> strOption (long "network" <> help "The network file `island join --invite` wrote")
+                  <|> fmap Given (Flags <$> strOption (long "host") <*> option auto (long "port") <*> strOption (long "hub-key") <*> strOption (long "edge-key") <*> strOption (long "hub-signing") <*> strOption (long "trust"))
             )
         <*> strOption (long "interface")
         <*> strOption (long "edge-base")

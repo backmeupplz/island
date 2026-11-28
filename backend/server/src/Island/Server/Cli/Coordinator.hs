@@ -8,7 +8,7 @@ import Data.Foldable (for_)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Island.Server.Admin (invite, kemKeygen, locks, offerRecovery, revoke)
+import Island.Server.Admin (describeNetwork, invite, kemKeygen, locks, offerRecovery, revoke)
 import Island.Server.Cli.Options (Pins (..), TunnelFlags, buildMachines, buildTunnel, installing, loaded, lockKeysOf, machineFlags, pinFlags, placementFlag, tunnelFlags)
 import Island.Server.Config (Coordinator (..), Enrolment (..), Machine (..), Range (..))
 import Island.Server.Install (Placement, Unit (..), installUnit, required)
@@ -50,6 +50,7 @@ data Command
   | Locks FilePath
   | KemKeygen FilePath
   | OfferRecovery FilePath FilePath
+  | Describe FilePath
 
 main :: IO ()
 main = execParser (info (commands <**> helper) (progDesc "island-coordinator: tell the island's members where the hub is")) >>= run
@@ -63,6 +64,7 @@ commands =
         <> command "revoke" (info (Revoke <$> socket <*> strOption (long "public-key")) (progDesc "Remove a device no roster admits, from the edge itself"))
         <> command "locks" (info (Locks <$> socket) (progDesc "List the lock keys devices have offered, with their fingerprints"))
         <> command "kem-keygen" (info (KemKeygen <$> strOption (long "out")) (progDesc "Make the edge's static ML-KEM key for sealed enrolment and print its public half"))
+        <> command "network" (info (Describe <$> strOption (long "deployment" <> help "The network descriptor in the app's deployment.json form")) (progDesc "Check a network descriptor and print the digest its invitations carry"))
         <> command "offer-recovery" (info (OfferRecovery <$> socket <*> strOption (long "lock")) (progDesc "Offer a lock key as the recovery key, for two trusted devices to approve"))
     )
  where
@@ -107,6 +109,7 @@ run = \case
   Locks path -> locks path
   KemKeygen directory -> kemKeygen directory
   OfferRecovery path directory -> offerRecovery path directory
+  Describe path -> describeNetwork path
   Install flags -> installing (install flags)
 
 install :: Installing -> IO ()

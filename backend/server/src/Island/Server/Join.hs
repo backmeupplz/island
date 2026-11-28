@@ -11,8 +11,8 @@ import Control.Monad (unless)
 import Data.Aeson (ToJSON)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64 qualified as Base64
-import Data.Foldable (for_)
 import Data.Either.Extra (eitherToMaybe)
+import Data.Foldable (for_)
 import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
@@ -75,25 +75,25 @@ join joining = do
   for_ ((,) <$> joining.network <*> target.fetched) (uncurry ByteString.writeFile)
   pure membership
 
-failing :: String -> IO a
-failing = throwIO . userError
+failing :: T.Text -> IO a
+failing = throwIO . userError . T.unpack
 
 targetOf :: Joining -> IO Target
 targetOf joining = case joining.reach of
   Pinned host port kem invitation -> do
-    edgeKem <- either failing pure (Base64.decode (TE.encodeUtf8 kem))
+    edgeKem <- either (failing . T.pack) pure (Base64.decode (TE.encodeUtf8 kem))
     pure Target{host, port, edgeKem, invitation, fetched = Nothing}
   Known invitation -> do
     path <- maybe (failing "--network names the file a join from an invitation wrote") pure joining.network
-    network <- either (failing . T.unpack . describeNetworkError) pure . decodeNetwork =<< ByteString.readFile path
+    network <- either (failing . describeNetworkError) pure . decodeNetwork =<< ByteString.readFile path
     pure Target{host = network.host, port = fromIntegral network.port, edgeKem = network.edgeKem, invitation, fetched = Nothing}
   Invited text -> do
-    invite <- either (failing . T.unpack . describeNetworkError) pure (parseInvite text)
+    invite <- either (failing . describeNetworkError) pure (parseInvite text)
     bytes <- Rpc.withNativeClient Rpc.Plaintext invite.host (fromIntegral invite.port) \transport -> do
       let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} transport :: EnrolmentClient
       (^. #network) <$> remote.network (defMessage & #token .~ requestToken invite.code)
     unless (networkDigest bytes == invite.digest) (failing "the network the edge serves is not the one the invitation names")
-    network <- either (failing . T.unpack . describeNetworkError) pure (decodeNetwork bytes)
+    network <- either (failing . describeNetworkError) pure (decodeNetwork bytes)
     pure Target{host = network.host, port = fromIntegral network.port, edgeKem = network.edgeKem, invitation = Left invite.code, fetched = Just bytes}
 
 enrol :: Joining -> Target -> IO Joined
