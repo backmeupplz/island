@@ -39,6 +39,7 @@
 
   <path d="M56 116 C 40 144, 40 170, 56 196" fill="none" stroke="#1F6F78" stroke-width="1.5" stroke-dasharray="3 4"/>
   <path d="M56 212 C 40 238, 40 264, 56 290" fill="none" stroke="#1F6F78" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <path d="M228 104 C 249 170, 249 236, 228 302" fill="none" stroke="#1F6F78" stroke-width="1.5" stroke-dasharray="3 4"/>
 
   <rect x="488" y="56" width="288" height="132" rx="14" fill="#FFFFFF" stroke="#1B1B19" stroke-width="1.5"/>
   <text x="508" y="86" class="title">hub</text>
