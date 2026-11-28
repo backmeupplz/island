@@ -17,7 +17,7 @@ const statusReceived = Event<Object>(debugLabel: "statusReceived");
 
 final following = Store<Status>.accum((ctx) {
   void received(Object data) => statusReceived(ctx, data);
-  final inProcess = Platform.isMacOS;
+  final inProcess = !Platform.isAndroid;
   if (!inProcess) {
     FlutterForegroundTask.addTaskDataCallback(received);
   }

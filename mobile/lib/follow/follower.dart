@@ -67,7 +67,7 @@ final active = Store<bool>.accum((ctx) {
   ctx.on(activeSet, (on) async* {
     yield on;
   });
-  return Platform.isMacOS;
+  return !Platform.isAndroid;
 }, debugLabel: "active");
 
 final held = Store<Held>.accum((ctx) {
@@ -314,9 +314,8 @@ final applied = Store<Applied>.accum((ctx) {
       return;
     }
     try {
-      await tunnel(
-        ctx,
-      ).apply(config, edge: next?.edge.allowedIps.first.split("/").first);
+      await tunnel(ctx)
+          .apply(config, edge: next?.edge.allowedIps.first.split("/").first);
       since = DateTime.now();
       yield Applied(config: config);
     } on Object catch (error) {

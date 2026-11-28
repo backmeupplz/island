@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=island
+GenericName=Private network
+Comment=Your island: WireGuard between your machines and devices
+Exec=island
+Icon=org.purplenoodlesoop.island
+Terminal=false
+Categories=Network;
+StartupWMClass=org.purplenoodlesoop.island
