@@ -128,7 +128,11 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
   needs both. It lives on a trusted device and signs only after Touch ID, a
   fingerprint or the device's code, asked for every signature: on macOS the
   keychain item itself demands it, on Android the keystore key is bound to
-  each use.
+  each use, on Linux the helper keeps each user's 64 bytes of seeds in
+  `/var/lib/island-tunnel`, readable by root alone, and signs only once
+  polkit's `dev.island.sign` (`auth_self`) says yes for the asking process,
+  with the app's reason as the dialog's message. Signing from the recovery
+  phrase needs no polkit: the words are the authority.
 - The roster lists every member (name, WireGuard key, island address) and the
   lock keys, with a version. The first lock keys are pinned in the hub's
   configuration and in the app's build, with the lowest roster version a fresh
@@ -272,9 +276,10 @@ Pure core first, tested on its own:
 - address allocation;
 - the difference between wanted and actual peers.
 
-## The app (`mobile/`, Flutter: Android and macOS)
+## The app (`mobile/`, Flutter: Android, macOS and Linux)
 
-- One Flutter app for Android and macOS, with the same screens on both:
+- One Flutter app for Android, macOS and Linux, with the same screens on all
+  three:
   - home: connected to home or not, any error in plain words with its
     technical text, and every machine and device on the island in one list:
     this device, home with its public endpoint, the edge, the machines from
@@ -291,19 +296,27 @@ Pure core first, tested on its own:
   - Android: wireguard-android's tunnel library (`GoBackend`) behind
     `VpnService`, in Kotlin.
   - macOS: WireGuardKit in a Network Extension packet tunnel, in Swift.
+  - Linux: the kernel's WireGuard, set up through netlink by `island
+    tunneld`, a root helper the app reaches on `/run/island/tunnel.sock`
+    (root:island, 0660) with length-prefixed JSON named after the channel's
+    methods. It also does the app's X25519, ML-KEM and lock-key work, and
+    hands DNS to systemd-resolved for every domain. Only members of the
+    group `island` reach it; `island tunneld install` sets it up as a
+    hardened unit with `CAP_NET_ADMIN` alone.
 
   Nothing of WireGuard is reimplemented.
 - **The push:**
   - While connected, the app holds the `WatchMembers` stream: in a foreground
-    service on Android; in the app itself on macOS, so on a Mac rotation,
-    pairing and directory updates pause while the app is quit, and the tunnel
-    keeps its last keys and endpoints.
+    service on Android; in the app itself on macOS and Linux, so there
+    rotation, pairing and directory updates pause while the app is quit, and
+    the tunnel keeps its last keys and endpoints.
   - From each verified directory it takes the hub's endpoint and its
     neighbours' endpoints, and peers directly only with neighbours a directory
     younger than five minutes lists. Every two minutes, and whenever a
     directory shows a newer roster, it reads the roster from the hub itself.
   - It reopens the stream when the network changes or the device wakes.
-- **A quit app on macOS.** The tunnel drops its direct neighbours when the app
+- **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
+  its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
   stale peer; traffic to them goes through the hub.
 - **Inbound from the edge.** The tunnel drops every packet from the edge's
@@ -317,7 +330,14 @@ Pure core first, tested on its own:
     handed in through the environment, installed directly.
   - macOS: built on a Mac (`nix run .#macos-app`), signed with the builder's
     Apple developer team and installed directly.
-  - No store for either.
+  - Linux: one self-extracting file from `nix run .#linux-app`, the app with
+    its libraries and the `island` CLI; `sudo island-linux tunneld install`
+    sets up the helper, and NixOS uses `services.island.tunnel`. The app's
+    secrets stay with the helper too, as root-only files per user in
+    `/var/lib/island-tunnel`, so no desktop keyring is needed. The camera
+    scanner is the plugin's own: GStreamer from `v4l2src` into zbar, with a
+    live preview drawn as a Flutter texture.
+  - No store for any of them.
 
 ## Machines
 
@@ -391,15 +411,21 @@ Settled trade-offs, so reviews do not reopen them:
   refusal on the hub.
   A response past the client's receive limit is refused in peculiar-rpc's
   own tests.
+- **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
+  `island` applies a configuration and reaches the hub; handshakes, the
+  running digest and the resolver come back; the edge filter lets the
+  member reach only the edge's service port and lets the edge open nothing
+  on the member; lock keys sign only when polkit says yes for that reason;
+  seeds sign without polkit; a silent app loses its neighbours.
 
 ## Layout
 
 ```
 proto/            the contract
 backend/          Haskell: the coordinator and the hub agent
-mobile/           Flutter: the app, Android and macOS
+mobile/           Flutter: the app, Android, macOS and Linux
 nix/              one file per concern
-nixos/module.nix  the coordinator as a NixOS module
+nixos/module.nix  the coordinator, the agent and the tunnel helper as NixOS modules
 ```
 
 One flake, one `nix flake check`, every operation a `nix run .#<task>`.
@@ -407,10 +433,6 @@ One flake, one `nix flake check`, every operation a `nix run .#<task>`.
 ## Not now
 
 - iOS.
-- A Linux desktop app. Linux machines join with the `island` command
-  (`join`, then `follow` as a service); a windowed app needs a tunnel
-  layer for Linux, a privileged helper over the netlink code the servers
-  already use.
 - Reaching the hub's neighbours without the hub. A fixed machine behind the
   hub's router has no address of its own on the internet, so devices reach
   it through the hub, and while the hub is down only the local network
