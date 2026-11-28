@@ -376,6 +376,8 @@ in
     (mkIf cfg.tunnel.enable {
       users.groups.island.members = cfg.tunnel.users;
       security.polkit.enable = true;
+      networking.dhcpcd.denyInterfaces = [ cfg.tunnel.interface ];
+      networking.networkmanager.unmanaged = [ "interface-name:${cfg.tunnel.interface}" ];
       environment.systemPackages = [
         cfg.tunnel.package
         (pkgs.runCommand "island-sign-policy" { } ''

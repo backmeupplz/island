@@ -42,6 +42,7 @@ in
             pkgs.nftables
             pkgs.jq
           ];
+          services.resolved.enable = true;
           users.users = lib.genAttrs [ "alice" "bob" "carol" ] (_: {
             isNormalUser = true;
           });
@@ -116,6 +117,8 @@ in
               member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=60)
               hub.succeed("ping -c1 -W2 10.66.0.10")
               assert call("bob", {"call": "running"})["digest"] == hashlib.sha256(config.encode()).hexdigest()
+              member.succeed("resolvectl dns island | grep -q '10.66.0.1'")
+              member.succeed("resolvectl domain island | grep -qF '~.'")
               seen = call("alice", {"call": "handshakes"})["handshakes"]
               assert seen["${hubKey}"] > 1_000_000_000_000, seen
               assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["reply"] == "done"

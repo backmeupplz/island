@@ -67,6 +67,22 @@ in
     '';
   };
 
+  tasks.linux-app = {
+    description = "Build the island app for Linux as one file with its helper; mobile/assets/deployment.json names the edge";
+    body = ''
+      set -euo pipefail
+      cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
+      if [ ! -s mobile/assets/deployment.json ]; then
+        echo "mobile/assets/deployment.json is missing: the edge's address and certificate." >&2
+        exit 1
+      fi
+      built=$(ISLAND_DEPLOYMENT="$PWD/mobile/assets/deployment.json" nix build --impure --no-link --print-out-paths .#linux-app-bundle)
+      mkdir -p mobile/build/linux
+      install -m 755 "$built/bin/island-linux" mobile/build/linux/island-linux-${pkgs.stdenv.hostPlatform.system}
+      printf '%s\n' "$PWD/mobile/build/linux/island-linux-${pkgs.stdenv.hostPlatform.system}"
+    '';
+  };
+
   tasks.pubspec-lock = {
     description = "Write mobile/pubspec.lock.json, the lock the Linux build reads, from mobile/pubspec.lock";
     body = ''

@@ -17,7 +17,7 @@ let
 
   bundles = pkgs.runCommandLocal "island-bundles" { } ''
     mkdir -p "$out"
-    cp ${config.flake.packages.island-bundle}/bin/island ${config.flake.packages.island-agent-bundle}/bin/island-agent ${config.flake.packages.island-coordinator-bundle}/bin/island-coordinator "$out/"
+    cp ${config.flake.packages.island-bundle}/bin/island ${config.flake.packages.island-agent-bundle}/bin/island-agent ${config.flake.packages.island-coordinator-bundle}/bin/island-coordinator ${config.flake.packages.linux-app-bundle}/bin/island-linux "$out/"
   '';
   join = fixtures.joinWith "/root/island";
   copied = "cp ${bundles}/* /root/ && chmod 755 /root/island*";
@@ -129,6 +129,22 @@ in
               member.wait_until_succeeds("journalctl -u island-follow | grep -q 'paired with the hub'", timeout=90)
               hub.wait_until_succeeds("grep -q ' member.island$' /var/lib/island-names/members", timeout=30)
               member.succeed("${untouched "island-follow"}")
+
+          with subtest("the bundled tunnel helper installs itself and serves the group island alone"):
+              member.succeed("useradd -m dana && useradd -m erin && install -D -m 755 /root/island-linux /opt/island/island-linux")
+              member.succeed("SUDO_USER=dana /root/island tunneld install --runtime < /dev/null")
+              member.wait_for_unit("island-tunnel.service")
+              member.wait_for_file("/run/island/tunnel.sock")
+              member.succeed("[ \"$(stat -c '%a %U %G' /run/island/tunnel.sock)\" = '660 root island' ]")
+              member.succeed("id -nG dana | grep -qw island")
+              member.succeed("systemctl show -p ProtectSystem --value island-tunnel | grep -qx strict")
+              member.succeed("systemctl show -p CapabilityBoundingSet --value island-tunnel | grep -qx cap_net_admin")
+              member.succeed("grep -q auth_self /usr/share/polkit-1/actions/dev.island.sign.policy")
+              member.succeed("echo '{\"call\":\"kemKeyPair\"}' | runuser -u dana -- /usr/local/bin/island tunneld call | grep -q '\"reply\":\"kemKeyPair\"'")
+              member.succeed("echo '{\"call\":\"keyPair\"}' | runuser -u dana -- /opt/island/island-linux tunneld call | grep -q '\"reply\":\"keyPair\"'")
+              member.fail("echo '{\"call\":\"keyPair\"}' | runuser -u erin -- /usr/local/bin/island tunneld call")
+              member.succeed("${untouched "island-tunnel"}")
+              member.succeed("runuser -u dana -- /opt/island/island-linux desktop && grep -qx 'Exec=\"/opt/island/island-linux\"' /home/dana/.local/share/applications/org.purplenoodlesoop.island.desktop")
 
           with subtest("the services stop on SIGTERM within seconds and start again"):
               hub.succeed("timeout 8 systemctl stop island-agent")
