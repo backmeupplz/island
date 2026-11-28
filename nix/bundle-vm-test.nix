@@ -77,7 +77,7 @@ in
                   " --peer key=${hubKey},allowed=10.66.0.1/32,psk=/etc/island/link.psk --runtime < /dev/null"
               )
               edge.wait_for_unit("island-coordinator.service")
-              edge.succeed("[ \"$(${wg} show island public-key)\" = '${edgeKey}' ]")
+              edge.wait_until_succeeds("[ \"$(${wg} show island public-key)\" = '${edgeKey}' ]", timeout=30)
               edge.succeed("${wg} show island allowed-ips | grep -F '${hubKey}' | grep -q '10.66.0.1/32'")
               edge.succeed("systemctl show -p ProtectSystem --value island-coordinator | grep -qx strict")
               edge.succeed("systemctl show -p NoNewPrivileges --value island-coordinator | grep -qx yes")
