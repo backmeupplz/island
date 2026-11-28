@@ -95,6 +95,7 @@ library
         Island.Server.Tunneld.Install
         Island.Server.Tunneld.Interface
         Island.Server.Tunneld.Message
+        Island.Server.Tunneld.Secrets
         Island.Server.Tunneld.Serve
         Island.Server.Wg
     c-sources:        cbits/pq.c cbits/certificate.c
@@ -164,6 +165,7 @@ test-suite island-server-tunneld-test
         hedgehog,
         island-core,
         island-server,
+        temporary,
         text
 
 executable island

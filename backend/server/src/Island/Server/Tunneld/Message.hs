@@ -63,6 +63,9 @@ data Request
   | LockVerify Pair Bytes Pair
   | SeedsPublic Bytes
   | SeedsSign Bytes Bytes
+  | SecretRead T.Text
+  | SecretWrite T.Text T.Text
+  | SecretDelete T.Text
   deriving stock (Eq, Show)
 
 data Problem
@@ -87,6 +90,7 @@ data Reply
   | Lock (Maybe Pair)
   | Signed Pair
   | Valid Bool
+  | Kept (Maybe T.Text)
   | Failed Problem T.Text
   deriving stock (Eq, Show)
 
@@ -96,7 +100,7 @@ data FrameError
   deriving stock (Eq, Show)
 
 frameLimit :: Int
-frameLimit = 1_048_576
+frameLimit = 8_388_608
 
 frame :: Lazy.ByteString -> Lazy.ByteString
 frame body = Builder.toLazyByteString (Builder.word32BE (fromIntegral (Lazy.length body)) <> Builder.lazyByteString body)
@@ -147,6 +151,9 @@ encodeRequest =
       call "lockVerify" (pairFields "ed25519Public" "mlDsaPublic" public <> ["message" .= message] <> pairFields "ed25519Signature" "mlDsaSignature" signature)
     SeedsPublic seeds -> call "lockPublicFromSeeds" ["seeds" .= seeds]
     SeedsSign seeds message -> call "lockSignWithSeeds" ["seeds" .= seeds, "message" .= message]
+    SecretRead key -> call "secretRead" ["key" .= key]
+    SecretWrite key value -> call "secretWrite" ["key" .= key, "value" .= value]
+    SecretDelete key -> call "secretDelete" ["key" .= key]
 
 decodeRequest :: Lazy.ByteString -> Either T.Text Request
 decodeRequest body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parser)
@@ -169,6 +176,9 @@ decodeRequest body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither par
       "lockVerify" -> LockVerify <$> pairFrom fields "ed25519Public" "mlDsaPublic" <*> fields .: "message" <*> pairFrom fields "ed25519Signature" "mlDsaSignature"
       "lockPublicFromSeeds" -> SeedsPublic <$> fields .: "seeds"
       "lockSignWithSeeds" -> SeedsSign <$> fields .: "seeds" <*> fields .: "message"
+      "secretRead" -> SecretRead <$> fields .: "key"
+      "secretWrite" -> SecretWrite <$> fields .: "key" <*> fields .: "value"
+      "secretDelete" -> SecretDelete <$> fields .: "key"
       other -> fail ("no such call: " <> T.unpack other)
 
 answer :: T.Text -> [(Aeson.Key, Value)] -> Value
@@ -189,6 +199,7 @@ encodeReply =
     Lock found -> answer "lock" ["lock" .= fmap (object . pairFields "ed25519" "mlDsa") found]
     Signed signature -> answer "signature" (pairFields "ed25519" "mlDsa" signature)
     Valid valid -> answer "valid" ["valid" .= valid]
+    Kept value -> answer "kept" ["value" .= value]
     Failed problem text -> answer "error" ["code" .= problemCode problem, "message" .= text]
 
 decodeReply :: Lazy.ByteString -> Either T.Text Reply
@@ -208,6 +219,7 @@ decodeReply body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parse
       "lock" -> fields .:? "lock" >>= fmap Lock . traverse (withObject "lock" \found -> pairFrom found "ed25519" "mlDsa")
       "signature" -> Signed <$> pairFrom fields "ed25519" "mlDsa"
       "valid" -> Valid <$> fields .: "valid"
+      "kept" -> Kept <$> fields .:? "value"
       "error" -> Failed <$> (fields .: "code" >>= problemFrom) <*> fields .: "message"
       other -> fail ("no such reply: " <> T.unpack other)
   problemFrom code = maybe (fail ("no such code: " <> T.unpack code)) pure (lookup code [(problemCode problem, problem) | problem <- enumerate])

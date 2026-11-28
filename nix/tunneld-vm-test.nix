@@ -180,6 +180,16 @@ in
               assert call("bob", {"call": "lockVerify", "ed25519Public": public["ed25519"], "mlDsaPublic": public["mlDsa"], "message": message, "ed25519Signature": signed["ed25519"], "mlDsaSignature": signed["mlDsa"]})["valid"] is True
               call("bob", {"call": "lockPublicFromSeeds", "seeds": base64.b64encode(bytes(32)).decode()}, ok=False)
 
+          with subtest("the app's secrets stay with the helper, each user's apart, root only"):
+              assert call("alice", {"call": "secretWrite", "key": "island.private-key", "value": "kept"})["reply"] == "done"
+              assert call("alice", {"call": "secretRead", "key": "island.private-key"})["value"] == "kept"
+              assert call("bob", {"call": "secretRead", "key": "island.private-key"}).get("value") is None
+              member.succeed(f"[ \"$(stat -c '%a %U' /var/lib/island-tunnel/secrets-{uid})\" = '700 root' ]")
+              member.succeed(f"[ \"$(stat -c '%a %U' /var/lib/island-tunnel/secrets-{uid}/*)\" = '600 root' ]")
+              member.fail(f"runuser -u alice -- ls /var/lib/island-tunnel/secrets-{uid}")
+              assert call("alice", {"call": "secretDelete", "key": "island.private-key"})["reply"] == "done"
+              assert call("alice", {"call": "secretRead", "key": "island.private-key"}).get("value") is None
+
           with subtest("a silent app loses its direct neighbours, keeping home and the edge"):
               neighbour = member.succeed("wg genkey | wg pubkey").strip()
               wider = config + f"\n[Peer]\nPublicKey = {neighbour}\nAllowedIPs = 10.66.0.11/32\n"

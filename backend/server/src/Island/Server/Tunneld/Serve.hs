@@ -25,6 +25,7 @@ import Island.Server.Tunneld.Crypto
 import Island.Server.Tunneld.Device (Caller (..), Device (..), deviceCreate, devicePublic, deviceSign)
 import Island.Server.Tunneld.Interface (applyQuick, describeApplyError, handshakesOf, takeDown)
 import Island.Server.Tunneld.Message
+import Island.Server.Tunneld.Secrets (secretDelete, secretRead, secretWrite)
 import Network.Socket
 import Network.Socket.ByteString (recv)
 import Network.Socket.ByteString.Lazy (sendAll)
@@ -138,6 +139,9 @@ answer daemon caller = \case
   LockVerify public message signature -> verified public message signature
   SeedsPublic seeds -> seedsPublic seeds
   SeedsSign seeds message -> seedsSigned seeds message
+  SecretRead key -> secretRead daemon.settings.state caller.uid key
+  SecretWrite key value -> secretWrite daemon.settings.state caller.uid key value
+  SecretDelete key -> secretDelete daemon.settings.state caller.uid key
 
 applying :: Daemon -> T.Text -> Maybe T.Text -> IO Reply
 applying daemon text edge = case (parseQuick text, maybe (Right Nothing) parseEdge edge) of

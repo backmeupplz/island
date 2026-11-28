@@ -16,6 +16,8 @@ import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage
 import Island.Core.Quick (Quick (..), QuickPeer (..), keepPeers, parseQuick, renderQuick)
 import Island.Server.Tunneld.Install (renderTunnelUnit, signPolicy, tunnelUnit)
 import Island.Server.Tunneld.Message
+import Island.Server.Tunneld.Secrets (secretDelete, secretFile, secretRead, secretWrite)
+import System.IO.Temp (withSystemTempDirectory)
 
 main :: IO ()
 main = defaultMain [checkParallel $$discover]
@@ -48,6 +50,9 @@ request =
     , LockVerify <$> pair <*> bytes <*> pair
     , SeedsPublic <$> bytes
     , SeedsSign <$> bytes <*> bytes
+    , SecretRead <$> word
+    , SecretWrite <$> word <*> Gen.text (Range.linear 0 200) Gen.unicode
+    , SecretDelete <$> word
     ]
 
 reply :: Gen Reply
@@ -65,6 +70,7 @@ reply =
     , Lock <$> Gen.maybe pair
     , Signed <$> pair
     , Valid <$> Gen.bool
+    , Kept <$> Gen.maybe (Gen.text (Range.linear 0 200) Gen.unicode)
     , Failed <$> Gen.enumBounded <*> Gen.text (Range.linear 0 60) Gen.unicode
     ]
 
@@ -87,7 +93,7 @@ prop_frames_carry_their_length = property do
 
 prop_frames_are_bounded :: Property
 prop_frames_are_bounded = withTests 1 $ property do
-  frameLength (ByteString.pack [0, 0x10, 0, 1]) === Left (TooLong 1_048_577)
+  frameLength (ByteString.pack [0, 0x80, 0, 1]) === Left (TooLong 8_388_609)
   frameLength (ByteString.pack [0, 0]) === Left ShortHeader
 
 prop_requests_match_the_app :: Property
@@ -192,3 +198,23 @@ prop_the_unit_is_hardened = withTests 1 $ property do
   assert ("<allow_active>auth_self</allow_active>" `T.isInfixOf` signPolicy)
   assert (not ("auth_admin" `T.isInfixOf` signPolicy))
   assert ("<message>$(reason)</message>" `T.isInfixOf` signPolicy)
+
+prop_secrets_stay_with_their_user :: Property
+prop_secrets_stay_with_their_user = withTests 20 $ property do
+  key <- forAll word
+  value <- forAll (Gen.text (Range.linear 0 400) Gen.unicode)
+  (written, read', other, removed, gone) <- evalIO $ withSystemTempDirectory "island-secrets" \state -> do
+    written <- secretWrite state 1000 key value
+    read' <- secretRead state 1000 key
+    other <- secretRead state 1001 key
+    removed <- secretDelete state 1000 key
+    gone <- secretRead state 1000 key
+    pure (written, read', other, removed, gone)
+  written === Done
+  read' === Kept (Just value)
+  other === Kept Nothing
+  removed === Done
+  gone === Kept Nothing
+  secretFile "/state" 1000 "" === Nothing
+  secretFile "/state" 1000 (T.replicate 129 "k") === Nothing
+  secretFile "/state" 1000 "a/b" === Just "/state/secrets-1000/612f62"
