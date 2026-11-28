@@ -10,6 +10,7 @@ final class IslandTunnelLinux implements TunnelPlatform {
   const IslandTunnelLinux({this.socket = defaultSocket});
 
   static const defaultSocket = "/run/island/tunnel.sock";
+  static const helperMissing = "nohelper";
   static const _clipboard = MethodChannel("island/clipboard");
   static const _helperMissing =
       "The island helper does not answer. Install it with "
@@ -34,7 +35,7 @@ final class IslandTunnelLinux implements TunnelPlatform {
       );
     } on SocketException catch (error) {
       throw PlatformException(
-        code: "tunnel",
+        code: helperMissing,
         message: _helperMissing,
         details: error.toString(),
       );
@@ -211,6 +212,14 @@ final class IslandTunnelLinux implements TunnelPlatform {
       }))["valid"] ==
       true;
 
+  Future<String?> secretRead(String key) async =>
+      (await _call("secretRead", {"key": key}))["value"] as String?;
+
+  Future<void> secretWrite(String key, String value) =>
+      _call("secretWrite", {"key": key, "value": value});
+
+  Future<void> secretDelete(String key) => _call("secretDelete", {"key": key});
+
   @override
   Future<bool> prepare() async => true;
 
@@ -223,7 +232,7 @@ final class IslandTunnelLinux implements TunnelPlatform {
     try {
       await _call("down");
     } on PlatformException catch (error) {
-      if (error.message != _helperMissing) {
+      if (error.code != helperMissing) {
         rethrow;
       }
     }

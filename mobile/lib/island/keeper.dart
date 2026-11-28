@@ -1,13 +1,67 @@
 import "dart:convert";
+import "dart:io";
 
+import "package:flutter/services.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/held.dart";
+import "package:island_tunnel/island_tunnel.dart";
+
+abstract interface class SecretStore {
+  Future<String?> read({required String key});
+
+  Future<void> write({required String key, required String value});
+
+  Future<void> delete({required String key});
+}
+
+final class DeviceStore implements SecretStore {
+  const DeviceStore();
+
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  Future<String?> read({required String key}) => _storage.read(key: key);
+
+  @override
+  Future<void> write({required String key, required String value}) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete({required String key}) => _storage.delete(key: key);
+}
+
+final class HelperStore implements SecretStore {
+  const HelperStore();
+
+  static const _helper = IslandTunnelLinux();
+
+  @override
+  Future<String?> read({required String key}) async {
+    try {
+      return await _helper.secretRead(key);
+    } on PlatformException catch (error) {
+      if (error.code == IslandTunnelLinux.helperMissing) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> write({required String key, required String value}) =>
+      _helper.secretWrite(key, value);
+
+  @override
+  Future<void> delete({required String key}) => _helper.secretDelete(key);
+}
 
 class Keeper {
   const Keeper();
 
-  static const _storage = FlutterSecureStorage();
+  static final SecretStore _storage = Platform.isLinux
+      ? const HelperStore()
+      : const DeviceStore();
   static const _privateKey = "island.private-key";
   static const _membership = "island.membership";
   static const _edgeBase = "island.edge-base";
