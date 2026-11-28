@@ -150,7 +150,8 @@ See `nixos/module.nix` for every option.
 machine's architecture, with every library inside them: `island-agent`,
 `island-coordinator` and `island`. They need nothing from Nix on the machine
 that runs them. Each tagged release attaches them for x86_64 and aarch64
-Linux, the `island` command for Apple silicon Macs, and their SHA-256 sums.
+Linux, the `island` command for Apple silicon Macs, the signed Android app
+as `island-android-arm64.apk`, and their SHA-256 sums.
 `install` writes a configuration and a hardened systemd unit, brings up the
 WireGuard interface and starts the service.
 

@@ -1,0 +1,45 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mobile/**
+      - proto/**
+      - nix/android.nix
+      - nix/libwg-go.nix
+      - nix/proto.nix
+      - flake.nix
+      - flake.lock
+      - .github/workflows/android.yml
+  pull_request:
+    paths:
+      - mobile/**
+      - proto/**
+      - nix/android.nix
+      - nix/libwg-go.nix
+      - nix/proto.nix
+      - flake.nix
+      - flake.lock
+      - .github/workflows/android.yml
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: apk debug-signed
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          skipPush: true
+      - run: nix run .#apk-ready
+      - run: nix run .#apk

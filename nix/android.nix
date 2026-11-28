@@ -41,6 +41,8 @@ let
     packageName = "org.purplenoodlesoop.island";
     minSdk = 26;
   };
+
+  libwgGoPath = builtins.unsafeDiscardStringContext libwgGo.outPath;
 in
 {
 
@@ -82,6 +84,34 @@ in
       apk="$PWD/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
       test -f "$apk"
       printf '%s\n' "$apk"
+    '';
+  };
+
+  tasks.apk-ready = {
+    description = "Fail unless a cache holds the patched-Go libwg-go the APK needs, so CI never compiles Go";
+    body = ''
+      set -euo pipefail
+      if ! ${pkgs.nix}/bin/nix-store --realise '${libwgGoPath}' >/dev/null; then
+        printf '%s\n' "The APK needs ${libwgGoPath}, built with a patched Go, and no cache holds it." "Push it to the island-vpn cache from a machine that has built it, then run this again." >&2
+        exit 1
+      fi
+    '';
+  };
+
+  tasks.release-apk = {
+    description = "Build the release-signed APK into a directory as island-android-arm64.apk and print its certificate";
+    body = ''
+      set -euo pipefail
+      directory=$(${pkgs.coreutils}/bin/realpath -m "''${1:?release-apk needs the release directory}")
+      if [ -z "''${ISLAND_KEYSTORE:-}" ]; then
+        echo "release-apk signs with the release key: set ISLAND_KEYSTORE and its passwords." >&2
+        exit 1
+      fi
+      ${lib.getExe config.flake.apps.apk}
+      apk="$(${pkgs.git}/bin/git rev-parse --show-toplevel)/mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+      mkdir -p "$directory"
+      cp "$apk" "$directory/island-android-arm64.apk"
+      PATH='${jdk}/bin':$PATH '${sdk}/build-tools/${buildToolsVersion}/apksigner' verify --print-certs "$directory/island-android-arm64.apk"
     '';
   };
 }
