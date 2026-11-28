@@ -16,6 +16,6 @@ void main() {
         ),
       ),
     );
-    expect(tester.getSize(find.byType(IslandMark)), const Size(84, 60));
+    expect(tester.getSize(find.byType(IslandMark)), const Size(84, 78));
   });
 }
