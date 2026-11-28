@@ -181,25 +181,32 @@ The private keys live in `/etc/island/coordinator.key` and
 `--lock-key <directory>` (made by `island lock-keygen`) to turn on lockdown,
 so that only devices a signed roster admits become members.
 
-To add a Linux machine as a member, open an invitation on the edge and join
-with it:
+To add a Linux machine as a member, open an invitation on the edge or copy
+one from an app, and join with it:
 
 ```sh
-sudo island-coordinator invite            # prints a code
-island join --host 203.0.113.10 --port 7443 --name server \
-  --edge-kem <edge enrolment key> --code <code> \
-  --public-key "$(wg pubkey < key)" > membership.json
+sudo island-coordinator invite            # prints the invitation and a QR code
+island join --invite 'island:enrol?code=…' --name server \
+  --public-key "$(wg pubkey < key)" --network network > membership.json
 ```
 
-Then run `island follow` as a service, so the machine keeps up with the hub's
+`join` fetches the island's network descriptor from the edge, takes it only
+when its digest is the one in the invitation, and saves it to `network`.
+Then run `island follow --network network` as a service, so the machine keeps up with the hub's
 address, its neighbours and key rotation. `island roster` reads, verifies and
 signs roster changes from the command line.
 
 ## Building the apps
 
-The app is one Flutter project for Android, macOS and Linux, in `mobile/`. It pins
-your deployment at build time: the edge's address and certificate, the hub's
-keys and the first lock keys. Copy the example and fill it in:
+The app is one Flutter project for Android, macOS and Linux, in `mobile/`.
+Built as it is, it is the public app: it knows no island, and joins one from
+an invitation, whose digest pins the network descriptor it fetches from the
+edge. The edge serves that descriptor from a file in the same form as
+`mobile/assets/deployment.json`; point the coordinator at it with `network`
+in the NixOS module or `--network` for `install`.
+
+To pin a build to your island instead, so that it refuses others and can join
+with four digits from the start, copy the example and fill it in:
 
 ```sh
 cp mobile/assets/deployment.example.json mobile/assets/deployment.json
@@ -217,7 +224,10 @@ cp mobile/assets/deployment.example.json mobile/assets/deployment.json
 | `lockKeys`, `minRosterVersion`, `rosterDigest` | Lockdown pins; leave empty to start |
 
 `deployment.json` is ignored by git, so your values stay out of the
-repository.
+repository. Use the same file as the edge's descriptor, so that pinned and
+public builds agree on its digest. A pinned build stores the descriptor on
+every launch, so a public build installed over it later, with the same
+signing key, keeps the island.
 
 - **Android:** `nix run .#apk` builds a release APK with everything it needs
   from Nix. Set `ISLAND_KEYSTORE`, `ISLAND_KEYSTORE_PASSWORD`,

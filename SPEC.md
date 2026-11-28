@@ -54,9 +54,9 @@ No traffic but the coordinator's messages ever reaches the edge.
   - The hub sees where every approved member is from authenticated WireGuard
     handshakes and signs that list as a **directory** (Ed25519 and ML-DSA-65,
     over `island/v1 directory`, a zero byte and the serialised `Directory`).
-    The edge only relays it. The apps hold the hub's directory key from their
-    build and take a neighbour's endpoint from a directory less than five
-    minutes old, never from the edge.
+    The edge only relays it. The apps hold the hub's directory key from the
+    network descriptor (below) and take a neighbour's endpoint from a
+    directory less than five minutes old, never from the edge.
   - Two members first agree their pair's pre-shared key end to end (below).
     Until they hold one, neither has a peer for the other at all.
   - A member reaches another through the hub until a direct handshake is
@@ -94,17 +94,26 @@ reach the coordinator at all.
 
 ## Enrolment
 
-1. On a member's app, **Add device** calls `Invite`, for a QR code alone or,
-   when asked, a QR code and four digits.
+1. On a member's app, **Add device** calls `Invite` for a code and, when
+   asked, four digits. The app itself writes the **invitation**:
+   `island:enrol?code=<code>&edge=<host>:<port>&network=<digest>`, the edge's
+   enrolment address and the digest of the network descriptor the inviting
+   device holds, never one the edge names. It shows it as a QR code (about
+   145 characters) and copies it as text for a device without a camera; the
+   clipboard clears after ten minutes.
 2. On the new device, the app generates its WireGuard key pair. **The private
    key never leaves the device.**
-3. The app encapsulates to the edge's static ML-KEM-768 key, pinned in its
-   build, and seals the invitation, name, public key and a fresh ML-KEM-768
-   encapsulation key under the shared secret (HMAC-SHA256 stream, then
+3. A device that does not hold the island's **network descriptor** fetches it
+   (below) and takes it only when its digest is the invitation's. Four digits
+   carry no digest, so they work only on a device that already knows the
+   island: a build pinned to it, or one that joined it before.
+4. The app encapsulates to the edge's static ML-KEM-768 key, pinned in the
+   network descriptor, and seals the invitation, name, public key and a fresh
+   ML-KEM-768 encapsulation key under the shared secret (HMAC-SHA256 stream, then
    HMAC-SHA256 over the ciphertext; `island/v1 enrol request`). The answer is
    sealed the same way (`island/v1 enrol reply`). A recording of the TLS
    session, which is TLS 1.3 only, reveals nothing to a quantum computer later.
-4. The coordinator allocates an address, encapsulates to the device's key and
+5. The coordinator allocates an address, encapsulates to the device's key and
    adds the peer to the edge. Its link key is derived from that secret
    (`island/v1 enrol edge`) and is also the member's base. The hub learns of
    the device only from a signed roster.
@@ -117,8 +126,55 @@ What makes enrolment safe to leave open:
 - Each source address gets ten attempts in ten minutes.
 - Every refusal reads the same, whatever was wrong.
 
-The edge's public endpoint uses a self-signed certificate, pinned in the app.
-There is no public DNS name and no certificate in public logs.
+The edge's public endpoint uses a self-signed certificate, pinned in the
+network descriptor. There is no public DNS name and no certificate in public
+logs.
+
+### The network descriptor
+
+Every pin and setting a device needs, in one message, `Network`: the edge's
+enrolment address, the DER of its certificate, its ML-KEM-768 key, the hub's
+and the edge's WireGuard keys and addresses, the hub's directory key, the
+subnet, the pool, the ports, the machines with their names, the first lock
+keys, the roster floor and its pinned digest. It is the genesis the roster
+chain starts from; lock keys and members change only through signed rosters.
+
+- **Canonical and versioned.** Version 1. Fields in number order, defaults
+  left out, nothing unknown: a reader re-encodes what it decoded and refuses
+  bytes that differ, so one network has one serialisation, in Haskell and in
+  Dart alike (both test suites hold the same vector).
+- **Its digest** is SHA-256 over `island/v1 network`, a zero byte and those
+  bytes, 43 characters of unpadded base64url in an invitation. The
+  descriptor itself is about 7.5 KB with two lock keys, which is why the
+  invitation carries the digest rather than the pins.
+- **Served by the coordinator** from a file in the app's `deployment.json`
+  form, which the operator writes from the edge's and the hub's public keys
+  (`network` in the NixOS module, `--network` for `install`). It is read
+  when asked for; one that does not decode, or names other keys than the
+  edge holds, stops the coordinator at start. `island-coordinator invite`
+  prints the invitation as text and as a QR code from that file.
+- **Fetched** with `Enrolment.Network`, on the enrolment port, over TLS the
+  device cannot yet pin. The request carries SHA-256 over
+  `island/v1 network request`, a zero byte and the code, never the code, and
+  the edge answers only while an invitation with that code is open, under the
+  same per-address limit and the same refusal as enrolment.
+- **Kept** in the app's secure storage. Enrolment and every later call read
+  the stored descriptor. Leaving the island keeps it, so the device can
+  rejoin with four digits.
+- **Builds.** A build with `mobile/assets/deployment.json` is pinned to that
+  island: at every launch it stores the descriptor made from that file in
+  place of any other, so installs from before the descriptor carry on
+  without re-enrolling and a rebuilt deployment takes effect, and it
+  refuses another island's invitation. A build without it, the public app,
+  joins any island from an invitation and uses what it stored; installed
+  over a pinned build with the same signing key, it finds the descriptor
+  that build stored.
+- **Not signed by the hub.** A hub signature would be checked with the hub's
+  key, which the descriptor itself names, so it proves nothing the digest
+  does not; the anchor is the inviting device's own copy.
+- `island join --invite <text> --network <file>` fetches and checks it the
+  same way and saves it; `island follow --network <file>` takes every pin
+  from it. The older flags still work.
 
 ## Lockdown
 
@@ -135,8 +191,8 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
   phrase needs no polkit: the words are the authority.
 - The roster lists every member (name, WireGuard key, island address) and the
   lock keys, with a version. The first lock keys are pinned in the hub's
-  configuration and in the app's build, with the lowest roster version a fresh
-  install accepts.
+  configuration and in the network descriptor, with the lowest roster
+  version a fresh install accepts.
 - **Chained.** Each roster names the SHA-256 of the one it replaces and has
   exactly the next version; a roster built on any other is refused, except
   that one signed by the recovery key may break the digest chain (never the
@@ -171,7 +227,7 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
   root-only file, the apps in their secure storage. A new member's hub peer
   starts on a random key nobody knows, so nothing passes until they pair.
 - The apps take the hub's and the edge's keys, addresses, routes and resolver
-  from their build.
+  from the network descriptor.
 - **The recovery key** comes from a **recovery phrase**: 24 words of BIP39's
   English list, 256 bits of entropy and an 8-bit SHA-256 checksum. HKDF-SHA256
   (salt `island/v1 recovery`, info `lock keys`) turns the entropy into 64
@@ -217,7 +273,7 @@ and short-lived:
   stalled rotation cannot leave the two sides unable to prove an offer.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
-  trust file, every endpoint only from the hub's signed directory.
+  trust file or the network file its join saved, every endpoint only from the hub's signed directory.
 - **Machines.** Links between the operator's machines keep the pre-shared keys
   written on each machine, which never crossed a network.
 
@@ -285,12 +341,14 @@ Pure core first, tested on its own:
   - home: connected to home or not, any error in plain words with its
     technical text, and every machine and device on the island in one list:
     this device, home with its public endpoint, the edge, the machines from
-    the deployment (named by their optional `name`, the edge by `edgeName`)
+    the network descriptor (named by their optional `name`, the edge by `edgeName`)
     and every member, each with its island address and whether it is
     reachable, direct or through home, or offline, and its last handshake;
   - turn on and turn off;
-  - **Add a device**, for full members: the QR code and its four digits;
-  - **Join**: scan or four digits;
+  - **Add a device**, for full members: the QR code, its four digits and
+    Copy invite;
+  - **Join**: scan or paste an invitation, or four digits on a device that
+    knows the island;
   - **Your devices**, for full members: join requests, removal, which
     devices can approve, and the recovery phrase.
 - **The tunnel uses WireGuard's maintained libraries, in thin native code
@@ -398,22 +456,27 @@ hold whatever it does, and a change that weakens one is a defect:
    are MAC'd under a key derived from the two ends' WireGuard private keys,
    neither of which it holds.
 3. It cannot point a device anywhere: keys, routes and DNS come from the
-   build, and endpoints only from the hub's signed directory.
-4. It cannot carry members' traffic: a device's peer for the edge carries
+   network descriptor, and endpoints only from the hub's signed directory.
+4. It cannot hand a joining device another island: the device takes the
+   descriptor only when its digest is the one in the invitation, which the
+   inviting device computed from its own copy and which travels out of band.
+   Before the device holds the pins, the edge sees only a digest of the
+   code, so an observer of that unpinned connection cannot enrol with it.
+5. It cannot carry members' traffic: a device's peer for the edge carries
    only the edge's own address, and the tunnel drops everything to it but the
    gRPC port.
-5. It cannot keep a link down for more than a few minutes: re-pairing goes
+6. It cannot keep a link down for more than a few minutes: re-pairing goes
    straight to the hub while their link works, and the hub keeps what it
    needs to recover on its own disk. The one exception is the hub's public
    address changing: devices learn the new one only from the signed
    directory, which the edge relays, so while it withholds that they wait.
    With no public record of the home address and no hole punching, nothing
    else can tell them.
-6. A member cannot act for another: the hub binds every call to the address
+7. A member cannot act for another: the hub binds every call to the address
    the tunnel authenticated, and every offer to that member's key.
 
-What it can do is stop enrolment and stop serving the stream, which costs
-convenience, not the links already made.
+What it can do is stop enrolment, withhold the descriptor and stop serving
+the stream, which costs convenience, not the links already made.
 
 Settled trade-offs, so reviews do not reopen them:
 
@@ -421,6 +484,14 @@ Settled trade-offs, so reviews do not reopen them:
   `/run`. Keys gone with a reboot would protect recordings against someone
   who later images the disk, but would hand the edge a veto over every link
   after each reboot. The machine keys already live on that disk.
+- **Invitations from the edge's own command line** take their digest from the
+  edge's file, so they are as trustworthy as the edge; the operator who runs
+  it there trusts the edge already. Invitations from an app carry the digest
+  of that app's copy.
+- **A text invitation travels however it is sent.** Whoever reads it within
+  its ten minutes can use the code once, as with a photographed QR code; the
+  device it enrols waits for approval, and the approving device shows its
+  fingerprint to compare.
 - **The edge sees timing.** It relays offers when the direct path is down and
   receives the hub's logs, so it learns when pairs change, never to what.
 
@@ -428,7 +499,14 @@ Settled trade-offs, so reviews do not reopen them:
 
 - **Haskell:** the pure core, as above.
 - **Dart:** building a tunnel configuration from an `EnrolResponse` and from a
-  `WatchHubResponse`, and the enrolment screens' input rules (PIN, QR payload).
+  `WatchHubResponse`, the enrolment screens' input rules (PIN, invitation as
+  QR payload and as text), the descriptor's encoding and digest against the
+  vector the Haskell tests hold, and the stored descriptor: a pinned build
+  seeds it and leaves the membership alone, a later public build finds it.
+- **Haskell, the descriptor:** hedgehog properties that it round-trips
+  canonically, that any single change to a field moves its digest, that
+  foreign bytes and other versions are refused, and that invitations
+  round-trip as text.
 - **A NixOS VM test with three nodes (edge, hub, member)** that changes the
   hub's address mid-test and asserts:
   - the member receives the new endpoint within seconds;
@@ -441,7 +519,10 @@ Settled trade-offs, so reviews do not reopen them:
   - the hub agent adds the peer;
   - a revoked member is dropped from the hub and the edge;
   - five wrong PINs close the invitation; a QR invitation is never closed by
-    them.
+    them;
+  - a machine with no pins of its own joins from the invitation's text alone
+    and follows from the descriptor it saved, refuses a descriptor the edge
+    altered, and gets nothing for a code that is not open.
 - **The same VM test plays a hostile edge**: with its coordinator stopped the
   hub reboots, and the member must reach the hub and pair with it directly.
   A member whose key for the hub goes stale on its side alone, with the hub
@@ -484,4 +565,5 @@ One flake, one `nix flake check`, every operation a `nix run .#<task>`.
 ## Privacy
 
 No address, name or key of the deployment lives in this repository. The
-deployment supplies them through the module and the app's enrolment.
+deployment supplies them through the module and the network descriptor its
+invitations point at.
