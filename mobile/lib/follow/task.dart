@@ -1,8 +1,12 @@
+import "dart:async";
+import "dart:convert";
+
 import "package:caffeine/caffeine.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_foreground_task/flutter_foreground_task.dart";
 import "package:island/follow/follower.dart";
 import "package:island/follow/keys.dart";
+import "package:island/follow/local.dart";
 import "package:island/follow/streams.dart";
 import "package:island/island/model/status.dart";
 import "package:island_tunnel/island_tunnel.dart";
@@ -35,13 +39,23 @@ class FollowTask extends TaskHandler {
       ..read(rotation)
       ..read(pairing)
       ..read(hubRoster)
-      ..read(homeDigest);
+      ..read(homeDigest)
+      ..read(homeDirectory);
     activeSet(_scope, true);
     followStarted(_scope);
   }
 
   @override
-  Future<void> onRepeatEvent(DateTime timestamp) async {
+  Future<void> onRepeatEvent(DateTime timestamp) => _report();
+
+  @override
+  void onReceiveData(Object data) {
+    if (data == Status.asked) {
+      unawaited(_report());
+    }
+  }
+
+  Future<void> _report() async {
     switch (await _scope.read(tunnel).handshakes()) {
       case final Map<String, int> read:
         handshakesRead(_scope, read);
@@ -51,12 +65,15 @@ class FollowTask extends TaskHandler {
     tunnelRead(_scope, (digest: await _scope.read(tunnel).running()));
     final current = _scope.read(plan);
     if (current != null) {
-      FlutterForegroundTask.sendDataToMain(
-        current.message(
-          failure: _scope.read(applied).failure,
-          pairing: _scope.read(pairing),
-          restart: _scope.read(restart),
-        ),
+      final message = current.message(
+        failure: _scope.read(applied).failure,
+        pairing: _scope.read(pairing),
+        restart: _scope.read(restart),
+      );
+      FlutterForegroundTask.sendDataToMain(message);
+      await FlutterForegroundTask.saveData(
+        key: Status.savedAs,
+        value: jsonEncode(message),
       );
     }
   }

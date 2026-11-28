@@ -10,6 +10,7 @@ import "package:fixnum/fixnum.dart";
 import "package:flutter/services.dart";
 import "package:grpc/grpc.dart";
 import "package:island/follow/directory.dart";
+import "package:island/follow/local.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/edge.dart";
 import "package:island/island/keeper.dart";
@@ -312,6 +313,28 @@ final plan = Store<Plan?>.accum((ctx) {
         yield ctx.current?.located(endpoints);
       }
     }, concurrency: Concurrency.queue)
+    ..on(homeDirectoryHeard, (signed) async* {
+      final at = ctx.read(deployment);
+      if (at == null) {
+        return;
+      }
+      final endpoints = await signed.located(
+        at: at,
+        tunnel: tunnel(ctx),
+        now: DateTime.now(),
+        fromHome: true,
+      );
+      if (endpoints != null) {
+        yield ctx.current?.located(
+          endpoints,
+          machines: at.machines,
+          kept: ctx.read(pairKeys).unlock,
+        );
+      }
+    }, concurrency: Concurrency.queue)
+    ..on(localsRead, (own) async* {
+      yield ctx.current?.sited(own);
+    })
     ..on(handshakesRead, (handshakes) async* {
       yield ctx.current?.routed(handshakes, DateTime.now());
     });

@@ -10,6 +10,7 @@ import "package:island/gen/island/v1/island.pbgrpc.dart";
 import "package:island/island/keeper.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/keys.dart";
+import "package:island/island/model/ladder.dart";
 import "package:island/island/model/network.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/join/model/joining.dart";
@@ -176,6 +177,52 @@ class Edge {
     try {
       return (await HubClient(channel).pair(
         HubPairRequest(offer: offer),
+        options: CallOptions(timeout: const Duration(seconds: 15)),
+      )).answer;
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  static Future<SignedDirectory> hubDirectory(
+    Deployment at,
+    Iterable<String> candidates,
+  ) async {
+    final channel = _hub(at);
+    try {
+      return (await HubClient(channel).directory(
+        HubDirectoryRequest(
+          candidates: [
+            for (final candidate in candidates)
+              Candidate(
+                host: candidate.endpointHost?.address ?? "",
+                port: int.tryParse(candidate.split(":").last) ?? 0,
+              ),
+          ],
+        ),
+        options: CallOptions(timeout: const Duration(seconds: 15)),
+      )).directory;
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  static Future<PairResponse> machinePair(
+    Deployment at,
+    String address,
+    PairRequest offer,
+  ) async {
+    final channel = ClientChannel(
+      address,
+      port: at.deliverPort,
+      options: const ChannelOptions(
+        credentials: ChannelCredentials.insecure(),
+        connectTimeout: Duration(seconds: 10),
+      ),
+    );
+    try {
+      return (await MachineClient(channel).pair(
+        MachinePairRequest(offer: offer),
         options: CallOptions(timeout: const Duration(seconds: 15)),
       )).answer;
     } finally {

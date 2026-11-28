@@ -5,6 +5,7 @@ import "package:freezed_annotation/freezed_annotation.dart";
 import "package:island/follow/directory.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/ladder.dart";
 import "package:island/lock/model/roster_check.dart";
 
 part "plan.freezed.dart";
@@ -27,7 +28,23 @@ abstract class Fellow with _$Fellow {
     required String publicKey,
     required String presharedKey,
     String? endpoint,
+    @Default(false) bool machine,
+    @Default(IListConst<String>([])) IList<String> candidates,
+    Trial? trial,
   }) = _Fellow;
+
+  const Fellow._();
+
+  String? get reach => trial?.chosen ?? endpoint;
+
+  Fellow tried(Iterable<String> own, int handshake, DateTime now) => copyWith(
+    trial: Trial.step(
+      now,
+      handshake,
+      Ladder.of(own, endpoint, candidates),
+      trial,
+    ),
+  );
 }
 
 @freezed
@@ -47,6 +64,7 @@ abstract class Plan with _$Plan {
     @Default(ISetConst<String>({})) ISet<String> listed,
     @Default(false) bool listedFresh,
     DateTime? locatedAt,
+    @Default(IListConst<String>([])) IList<String> locals,
   }) = _Plan;
 
   const Plan._();
@@ -64,20 +82,61 @@ abstract class Plan with _$Plan {
   Plan movedHub(String endpoint) =>
       copyWith(hub: hub.copyWith(endpoint: endpoint));
 
-  Plan located(Located seen) {
+  int get listenPort => 51820 + (int.tryParse(address.split(".").last) ?? 0);
+
+  Plan located(
+    Located seen, {
+    Iterable<MachinePin> machines = const [],
+    Map<String, String> kept = const {},
+  }) {
     final moved = seen.hub == null ? this : movedHub(seen.hub!);
+    final local = seen.candidates;
+    final known = {for (final fellow in neighbours) fellow.publicKey: fellow};
+    final members = neighbours
+        .where((fellow) => !fellow.machine)
+        .map(
+          (fellow) => fellow.copyWith(
+            endpoint: seen.endpoints[fellow.publicKey],
+            candidates: local == null
+                ? fellow.candidates
+                : (local[fellow.publicKey] ?? const <String>[]).toIList(),
+          ),
+        );
+    final taking = local == null
+        ? neighbours.where((fellow) => fellow.machine)
+        : machines
+              .where((pin) => seen.endpoints.containsKey(pin.publicKey))
+              .map(
+                (pin) =>
+                    (known[pin.publicKey] ??
+                            Fellow(
+                              name: pin.name.isEmpty ? "Machine" : pin.name,
+                              address: pin.address,
+                              publicKey: pin.publicKey,
+                              presharedKey: kept[pin.publicKey] ?? "",
+                              machine: true,
+                            ))
+                        .copyWith(
+                          endpoint: seen.endpoints[pin.publicKey],
+                          candidates: (local[pin.publicKey] ?? const <String>[])
+                              .toIList(),
+                        ),
+              );
     return moved.copyWith(
-      neighbours: neighbours
-          .map(
-            (fellow) =>
-                fellow.copyWith(endpoint: seen.endpoints[fellow.publicKey]),
-          )
-          .toIList(),
-      listed: seen.endpoints.keys.toISet(),
+      neighbours: [...members, ...taking].toIList(),
+      listed: {
+        ...seen.endpoints.keys.where(
+          (key) =>
+              local != null || !machines.any((pin) => pin.publicKey == key),
+        ),
+        if (local == null) ...taking.map((fellow) => fellow.publicKey),
+      }.toISet(),
       listedFresh: true,
       locatedAt: seen.at,
     );
   }
+
+  Plan sited(IList<String> own) => copyWith(locals: own);
 
   Plan rekeyedEdge(String key) =>
       copyWith(edge: edge.copyWith(presharedKey: key));
@@ -97,24 +156,40 @@ abstract class Plan with _$Plan {
   Plan met(IList<Fellow> met, [Map<String, String> kept = const {}]) {
     final known = {for (final fellow in neighbours) fellow.publicKey: fellow};
     return copyWith(
-      neighbours: met
-          .map(
-            (fellow) => fellow.copyWith(
-              presharedKey:
-                  known[fellow.publicKey]?.presharedKey.nonEmpty ??
-                  kept[fellow.publicKey] ??
-                  fellow.presharedKey,
-              endpoint: known[fellow.publicKey]?.endpoint ?? fellow.endpoint,
-            ),
-          )
-          .toIList(),
+      neighbours: [
+        ...met.map(
+          (fellow) => fellow.copyWith(
+            presharedKey:
+                known[fellow.publicKey]?.presharedKey.nonEmpty ??
+                kept[fellow.publicKey] ??
+                fellow.presharedKey,
+            endpoint: known[fellow.publicKey]?.endpoint ?? fellow.endpoint,
+            candidates:
+                known[fellow.publicKey]?.candidates ?? fellow.candidates,
+            trial: known[fellow.publicKey]?.trial,
+          ),
+        ),
+        ...neighbours.where((fellow) => fellow.machine),
+      ].toIList(),
       direct: direct.intersection(
-        met.map((neighbour) => neighbour.publicKey).toISet(),
+        {
+          ...met.map((neighbour) => neighbour.publicKey),
+          ...neighbours
+              .where((fellow) => fellow.machine)
+              .map((fellow) => fellow.publicKey),
+        }.toISet(),
       ),
     );
   }
 
   Plan routed(Map<String, int> handshakes, DateTime now) => copyWith(
+    neighbours: neighbours
+        .map(
+          (fellow) => fellow.presharedKey.wireGuardKey
+              ? fellow.tried(locals, handshakes[fellow.publicKey] ?? 0, now)
+              : fellow,
+        )
+        .toIList(),
     direct: paired
         .map((neighbour) => neighbour.publicKey)
         .where((key) => _fresh(handshakes[key] ?? 0, now))
@@ -142,6 +217,7 @@ abstract class Plan with _$Plan {
     "[Interface]",
     "PrivateKey = $privateKey",
     "Address = $address/$prefix",
+    "ListenPort = $listenPort",
     if (dns.isNotEmpty) "DNS = $dns",
     ..._peer(hub.publicKey, hub.presharedKey, hub.allowedIps, hub.endpoint, 25),
     ..._peer(
@@ -158,7 +234,7 @@ abstract class Plan with _$Plan {
         direct.contains(neighbour.publicKey)
             ? IList(["${neighbour.address}/32"])
             : const IListConst([]),
-        neighbour.endpoint,
+        neighbour.reach,
         25,
       ),
   ].join("\n");
@@ -203,7 +279,7 @@ extension PlanChanges on Plan {
     final moved = now.values.where(
       (fellow) =>
           was[fellow.publicKey] != null &&
-          was[fellow.publicKey]!.endpoint != fellow.endpoint,
+          was[fellow.publicKey]!.reach != fellow.reach,
     );
     final rekeyedKeys = listed(rekeyed.map((fellow) => fellow.publicKey));
     final movedKeys = listed(moved.map((fellow) => fellow.publicKey));

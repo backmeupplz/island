@@ -287,10 +287,11 @@ enum WgQuick {
     static func peersOnly(from running: TunnelConfiguration, to wanted: TunnelConfiguration) -> String? {
         guard running.interface == wanted.interface, routes(running) == routes(wanted) else { return nil }
         var lines: [String] = []
+        let before = Dictionary(running.peers.map { ($0.publicKey, $0) }, uniquingKeysWith: { first, _ in first })
         for peer in wanted.peers {
             lines.append("public_key=\(peer.publicKey.hexKey)")
             lines.append("preshared_key=\(peer.preSharedKey?.hexKey ?? String(repeating: "0", count: 64))")
-            if let endpoint = peer.endpoint {
+            if let endpoint = peer.endpoint, before[peer.publicKey]?.endpoint != endpoint {
                 if case .name = endpoint.host { return nil }
                 lines.append("endpoint=\(endpoint.stringRepresentation)")
             }
@@ -417,6 +418,7 @@ enum WgQuick {
                 var made = InterfaceConfiguration(privateKey: key)
                 made.addresses = list(section["Address"]).compactMap(IPAddressRange.init(from:))
                 made.dns = list(section["DNS"]).compactMap(DNSServer.init(from:))
+                made.listenPort = section["ListenPort"].flatMap(UInt16.init)
                 interface = made
             } else if kind == "Peer", let key = section["PublicKey"].flatMap(PublicKey.init(base64Key:)) {
                 var made = PeerConfiguration(publicKey: key)

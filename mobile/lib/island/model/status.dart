@@ -1,6 +1,10 @@
+import "dart:convert";
+
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
+import "package:island/island/model/heard.dart";
 import "package:island/island/model/plan.dart";
+import "package:island/lock/model/roster_check.dart";
 
 part "status.freezed.dart";
 
@@ -14,6 +18,8 @@ abstract class FellowStatus with _$FellowStatus {
     @Default(false) bool online,
     String? endpoint,
     @Default(0) int heard,
+    @Default(false) bool machine,
+    @Default(false) bool paired,
   }) = _FellowStatus;
 
   const FellowStatus._();
@@ -33,6 +39,8 @@ abstract class FellowStatus with _$FellowStatus {
         online: message["online"] == true,
         endpoint: message["endpoint"] as String?,
         heard: message["heard"] as int? ?? 0,
+        machine: message["machine"] == true,
+        paired: message["paired"] == true,
       ),
     _ => null,
   };
@@ -45,6 +53,8 @@ abstract class FellowStatus with _$FellowStatus {
     "online": online,
     "endpoint": endpoint,
     "heard": heard,
+    "machine": machine,
+    "paired": paired,
   };
 }
 
@@ -75,6 +85,25 @@ sealed class Status with _$Status {
   }) = StatusRunning;
 
   const Status._();
+
+  static const savedAs = "status";
+
+  static const asked = "status";
+
+  factory Status.saved(String text) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on FormatException {
+      return const Status.stopped();
+    }
+    return switch (Status.fromMessage(decoded)) {
+      final StatusRunning running => running.copyWith(
+        home: running.hubHeard.fresh,
+      ),
+      final other => other,
+    };
+  }
 
   factory Status.fromMessage(Object? message) => switch (message) {
     {"address": final String address, "fellows": final List<Object?> fellows} =>
@@ -123,8 +152,10 @@ extension PlanMessage on Plan {
           publicKey: fellow.publicKey,
           direct: direct.contains(fellow.publicKey),
           online: listedFresh && listed.contains(fellow.publicKey),
-          endpoint: fellow.endpoint,
+          endpoint: fellow.reach,
           heard: heard[fellow.publicKey] ?? 0,
+          machine: fellow.machine,
+          paired: fellow.presharedKey.wireGuardKey,
         ).message,
     ],
   };

@@ -4,6 +4,7 @@ import "dart:typed_data";
 import "package:fixnum/fixnum.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
@@ -20,6 +21,7 @@ extension SignedDirectoryCheck on SignedDirectory {
     required Deployment at,
     required IslandTunnel tunnel,
     required DateTime now,
+    bool fromHome = false,
   }) async {
     final Directory listed;
     try {
@@ -51,6 +53,15 @@ extension SignedDirectoryCheck on SignedDirectory {
             seen.publicKey: endpoint,
       },
       hub: Plan.endpointFrom(listed.hubHost, listed.hubPort),
+      candidates: fromHome
+          ? {
+              for (final seen in listed.seen)
+                seen.publicKey: Ladder.accepted(at.subnet, [
+                  for (final candidate in seen.candidates)
+                    ?Plan.endpointFrom(candidate.host, candidate.port),
+                ]).unlock,
+            }
+          : null,
       rosterVersion: listed.rosterVersion,
       rosterDigest: listed.rosterDigest,
       at: now,
@@ -61,6 +72,7 @@ extension SignedDirectoryCheck on SignedDirectory {
 typedef Located = ({
   Map<String, String> endpoints,
   String? hub,
+  Map<String, List<String>>? candidates,
   Int64 rosterVersion,
   List<int> rosterDigest,
   DateTime at,

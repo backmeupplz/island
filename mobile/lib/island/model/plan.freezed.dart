@@ -288,7 +288,7 @@ as String?,
 /// @nodoc
 mixin _$Fellow {
 
- String get name; String get address; String get publicKey; String get presharedKey; String? get endpoint;
+ String get name; String get address; String get publicKey; String get presharedKey; String? get endpoint; bool get machine; IList<String> get candidates; Trial? get trial;
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -300,20 +300,20 @@ $FellowCopyWith<Fellow> get copyWith => _$FellowCopyWithImpl<Fellow>(this as Fel
 @override
 bool operator ==(Object other) {
   final _this = this as Fellow;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Fellow&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.publicKey, _this.publicKey) || other.publicKey == _this.publicKey)&&(identical(other.presharedKey, _this.presharedKey) || other.presharedKey == _this.presharedKey)&&(identical(other.endpoint, _this.endpoint) || other.endpoint == _this.endpoint));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Fellow&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.publicKey, _this.publicKey) || other.publicKey == _this.publicKey)&&(identical(other.presharedKey, _this.presharedKey) || other.presharedKey == _this.presharedKey)&&(identical(other.endpoint, _this.endpoint) || other.endpoint == _this.endpoint)&&(identical(other.machine, _this.machine) || other.machine == _this.machine)&&const DeepCollectionEquality().equals(other.candidates, _this.candidates)&&(identical(other.trial, _this.trial) || other.trial == _this.trial));
 }
 
 
 @override
 int get hashCode {
   final _this = this as Fellow;
-  return Object.hash(runtimeType,_this.name,_this.address,_this.publicKey,_this.presharedKey,_this.endpoint);
+  return Object.hash(runtimeType,_this.name,_this.address,_this.publicKey,_this.presharedKey,_this.endpoint,_this.machine,const DeepCollectionEquality().hash(_this.candidates),_this.trial);
 }
 
 @override
 String toString() {
   final _this = this as Fellow;
-  return 'Fellow(name: ${_this.name}, address: ${_this.address}, publicKey: ${_this.publicKey}, presharedKey: ${_this.presharedKey}, endpoint: ${_this.endpoint})';
+  return 'Fellow(name: ${_this.name}, address: ${_this.address}, publicKey: ${_this.publicKey}, presharedKey: ${_this.presharedKey}, endpoint: ${_this.endpoint}, machine: ${_this.machine}, candidates: ${_this.candidates}, trial: ${_this.trial})';
 }
 
 
@@ -324,11 +324,11 @@ abstract mixin class $FellowCopyWith<$Res>  {
   factory $FellowCopyWith(Fellow value, $Res Function(Fellow) _then) = _$FellowCopyWithImpl;
 @useResult
 $Res call({
- String name, String address, String publicKey, String presharedKey, String? endpoint
+ String name, String address, String publicKey, String presharedKey, String? endpoint, bool machine, IList<String> candidates, Trial? trial
 });
 
 
-
+$TrialCopyWith<$Res>? get trial;
 
 }
 /// @nodoc
@@ -341,17 +341,32 @@ class _$FellowCopyWithImpl<$Res>
 
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,Object? machine = null,Object? candidates = null,Object? trial = freezed,}) {
   return _then(Fellow(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
 as String,publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
 as String,presharedKey: null == presharedKey ? _self.presharedKey : presharedKey // ignore: cast_nullable_to_non_nullable
 as String,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,machine: null == machine ? _self.machine : machine // ignore: cast_nullable_to_non_nullable
+as bool,candidates: null == candidates ? _self.candidates : candidates // ignore: cast_nullable_to_non_nullable
+as IList<String>,trial: freezed == trial ? _self.trial : trial // ignore: cast_nullable_to_non_nullable
+as Trial?,
   ));
 }
+/// Create a copy of Fellow
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$TrialCopyWith<$Res>? get trial {
+    if (_self.trial == null) {
+    return null;
+  }
 
+  return $TrialCopyWith<$Res>(_self.trial!, (value) {
+    return _then(_self.copyWith(trial: value));
+  });
+}
 }
 
 
@@ -433,10 +448,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Fellow() when $default != null:
-return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint);case _:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial);case _:
   return orElse();
 
 }
@@ -454,10 +469,10 @@ return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial)  $default,) {final _that = this;
 switch (_that) {
 case _Fellow():
-return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint);case _:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -474,10 +489,10 @@ return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial)?  $default,) {final _that = this;
 switch (_that) {
 case _Fellow() when $default != null:
-return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint);case _:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial);case _:
   return null;
 
 }
@@ -488,8 +503,8 @@ return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_tha
 /// @nodoc
 
 
-class _Fellow implements Fellow {
-  const _Fellow({required this.name, required this.address, required this.publicKey, required this.presharedKey, this.endpoint});
+class _Fellow extends Fellow {
+  const _Fellow({required this.name, required this.address, required this.publicKey, required this.presharedKey, this.endpoint, this.machine = false, this.candidates = const IListConst<String>([]), this.trial}): super._();
   
 
 @override final  String name;
@@ -497,6 +512,9 @@ class _Fellow implements Fellow {
 @override final  String publicKey;
 @override final  String presharedKey;
 @override final  String? endpoint;
+@override@JsonKey() final  bool machine;
+@override@JsonKey() final  IList<String> candidates;
+@override final  Trial? trial;
 
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
@@ -508,18 +526,18 @@ _$FellowCopyWith<_Fellow> get copyWith => __$FellowCopyWithImpl<_Fellow>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Fellow&&(identical(other.name, name) || other.name == name)&&(identical(other.address, address) || other.address == address)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.presharedKey, presharedKey) || other.presharedKey == presharedKey)&&(identical(other.endpoint, endpoint) || other.endpoint == endpoint));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Fellow&&(identical(other.name, name) || other.name == name)&&(identical(other.address, address) || other.address == address)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.presharedKey, presharedKey) || other.presharedKey == presharedKey)&&(identical(other.endpoint, endpoint) || other.endpoint == endpoint)&&(identical(other.machine, machine) || other.machine == machine)&&const DeepCollectionEquality().equals(other.candidates, candidates)&&(identical(other.trial, trial) || other.trial == trial));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,name,address,publicKey,presharedKey,endpoint);
+    return Object.hash(runtimeType,name,address,publicKey,presharedKey,endpoint,machine,const DeepCollectionEquality().hash(candidates),trial);
 }
 
 @override
 String toString() {
-    return 'Fellow(name: $name, address: $address, publicKey: $publicKey, presharedKey: $presharedKey, endpoint: $endpoint)';
+    return 'Fellow(name: $name, address: $address, publicKey: $publicKey, presharedKey: $presharedKey, endpoint: $endpoint, machine: $machine, candidates: $candidates, trial: $trial)';
 }
 
 
@@ -530,11 +548,11 @@ abstract mixin class _$FellowCopyWith<$Res> implements $FellowCopyWith<$Res> {
   factory _$FellowCopyWith(_Fellow value, $Res Function(_Fellow) _then) = __$FellowCopyWithImpl;
 @override @useResult
 $Res call({
- String name, String address, String publicKey, String presharedKey, String? endpoint
+ String name, String address, String publicKey, String presharedKey, String? endpoint, bool machine, IList<String> candidates, Trial? trial
 });
 
 
-
+@override $TrialCopyWith<$Res>? get trial;
 
 }
 /// @nodoc
@@ -547,24 +565,39 @@ class __$FellowCopyWithImpl<$Res>
 
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,Object? machine = null,Object? candidates = null,Object? trial = freezed,}) {
   return _then(_Fellow(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
 as String,publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
 as String,presharedKey: null == presharedKey ? _self.presharedKey : presharedKey // ignore: cast_nullable_to_non_nullable
 as String,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,machine: null == machine ? _self.machine : machine // ignore: cast_nullable_to_non_nullable
+as bool,candidates: null == candidates ? _self.candidates : candidates // ignore: cast_nullable_to_non_nullable
+as IList<String>,trial: freezed == trial ? _self.trial : trial // ignore: cast_nullable_to_non_nullable
+as Trial?,
   ));
 }
 
+/// Create a copy of Fellow
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$TrialCopyWith<$Res>? get trial {
+    if (_self.trial == null) {
+    return null;
+  }
 
+  return $TrialCopyWith<$Res>(_self.trial!, (value) {
+    return _then(_self.copyWith(trial: value));
+  });
+}
 }
 
 /// @nodoc
 mixin _$Plan {
 
- String get privateKey; String get address; int get prefix; String get dns; Side get hub; Side get edge; IList<Fellow> get neighbours; ISet<String> get direct; bool get hubFresh; bool get hubSeen; IMap<String, int> get heard; ISet<String> get listed; bool get listedFresh; DateTime? get locatedAt;
+ String get privateKey; String get address; int get prefix; String get dns; Side get hub; Side get edge; IList<Fellow> get neighbours; ISet<String> get direct; bool get hubFresh; bool get hubSeen; IMap<String, int> get heard; ISet<String> get listed; bool get listedFresh; DateTime? get locatedAt; IList<String> get locals;
 /// Create a copy of Plan
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -576,20 +609,20 @@ $PlanCopyWith<Plan> get copyWith => _$PlanCopyWithImpl<Plan>(this as Plan, _$ide
 @override
 bool operator ==(Object other) {
   final _this = this as Plan;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Plan&&(identical(other.privateKey, _this.privateKey) || other.privateKey == _this.privateKey)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.prefix, _this.prefix) || other.prefix == _this.prefix)&&(identical(other.dns, _this.dns) || other.dns == _this.dns)&&(identical(other.hub, _this.hub) || other.hub == _this.hub)&&(identical(other.edge, _this.edge) || other.edge == _this.edge)&&const DeepCollectionEquality().equals(other.neighbours, _this.neighbours)&&const DeepCollectionEquality().equals(other.direct, _this.direct)&&(identical(other.hubFresh, _this.hubFresh) || other.hubFresh == _this.hubFresh)&&(identical(other.hubSeen, _this.hubSeen) || other.hubSeen == _this.hubSeen)&&(identical(other.heard, _this.heard) || other.heard == _this.heard)&&const DeepCollectionEquality().equals(other.listed, _this.listed)&&(identical(other.listedFresh, _this.listedFresh) || other.listedFresh == _this.listedFresh)&&(identical(other.locatedAt, _this.locatedAt) || other.locatedAt == _this.locatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Plan&&(identical(other.privateKey, _this.privateKey) || other.privateKey == _this.privateKey)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.prefix, _this.prefix) || other.prefix == _this.prefix)&&(identical(other.dns, _this.dns) || other.dns == _this.dns)&&(identical(other.hub, _this.hub) || other.hub == _this.hub)&&(identical(other.edge, _this.edge) || other.edge == _this.edge)&&const DeepCollectionEquality().equals(other.neighbours, _this.neighbours)&&const DeepCollectionEquality().equals(other.direct, _this.direct)&&(identical(other.hubFresh, _this.hubFresh) || other.hubFresh == _this.hubFresh)&&(identical(other.hubSeen, _this.hubSeen) || other.hubSeen == _this.hubSeen)&&(identical(other.heard, _this.heard) || other.heard == _this.heard)&&const DeepCollectionEquality().equals(other.listed, _this.listed)&&(identical(other.listedFresh, _this.listedFresh) || other.listedFresh == _this.listedFresh)&&(identical(other.locatedAt, _this.locatedAt) || other.locatedAt == _this.locatedAt)&&const DeepCollectionEquality().equals(other.locals, _this.locals));
 }
 
 
 @override
 int get hashCode {
   final _this = this as Plan;
-  return Object.hash(runtimeType,_this.privateKey,_this.address,_this.prefix,_this.dns,_this.hub,_this.edge,const DeepCollectionEquality().hash(_this.neighbours),const DeepCollectionEquality().hash(_this.direct),_this.hubFresh,_this.hubSeen,_this.heard,const DeepCollectionEquality().hash(_this.listed),_this.listedFresh,_this.locatedAt);
+  return Object.hash(runtimeType,_this.privateKey,_this.address,_this.prefix,_this.dns,_this.hub,_this.edge,const DeepCollectionEquality().hash(_this.neighbours),const DeepCollectionEquality().hash(_this.direct),_this.hubFresh,_this.hubSeen,_this.heard,const DeepCollectionEquality().hash(_this.listed),_this.listedFresh,_this.locatedAt,const DeepCollectionEquality().hash(_this.locals));
 }
 
 @override
 String toString() {
   final _this = this as Plan;
-  return 'Plan(privateKey: ${_this.privateKey}, address: ${_this.address}, prefix: ${_this.prefix}, dns: ${_this.dns}, hub: ${_this.hub}, edge: ${_this.edge}, neighbours: ${_this.neighbours}, direct: ${_this.direct}, hubFresh: ${_this.hubFresh}, hubSeen: ${_this.hubSeen}, heard: ${_this.heard}, listed: ${_this.listed}, listedFresh: ${_this.listedFresh}, locatedAt: ${_this.locatedAt})';
+  return 'Plan(privateKey: ${_this.privateKey}, address: ${_this.address}, prefix: ${_this.prefix}, dns: ${_this.dns}, hub: ${_this.hub}, edge: ${_this.edge}, neighbours: ${_this.neighbours}, direct: ${_this.direct}, hubFresh: ${_this.hubFresh}, hubSeen: ${_this.hubSeen}, heard: ${_this.heard}, listed: ${_this.listed}, listedFresh: ${_this.listedFresh}, locatedAt: ${_this.locatedAt}, locals: ${_this.locals})';
 }
 
 
@@ -600,7 +633,7 @@ abstract mixin class $PlanCopyWith<$Res>  {
   factory $PlanCopyWith(Plan value, $Res Function(Plan) _then) = _$PlanCopyWithImpl;
 @useResult
 $Res call({
- String privateKey, String address, int prefix, String dns, Side hub, Side edge, IList<Fellow> neighbours, ISet<String> direct, bool hubFresh, bool hubSeen, IMap<String, int> heard, ISet<String> listed, bool listedFresh, DateTime? locatedAt
+ String privateKey, String address, int prefix, String dns, Side hub, Side edge, IList<Fellow> neighbours, ISet<String> direct, bool hubFresh, bool hubSeen, IMap<String, int> heard, ISet<String> listed, bool listedFresh, DateTime? locatedAt, IList<String> locals
 });
 
 
@@ -617,7 +650,7 @@ class _$PlanCopyWithImpl<$Res>
 
 /// Create a copy of Plan
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? privateKey = null,Object? address = null,Object? prefix = null,Object? dns = null,Object? hub = null,Object? edge = null,Object? neighbours = null,Object? direct = null,Object? hubFresh = null,Object? hubSeen = null,Object? heard = null,Object? listed = null,Object? listedFresh = null,Object? locatedAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? privateKey = null,Object? address = null,Object? prefix = null,Object? dns = null,Object? hub = null,Object? edge = null,Object? neighbours = null,Object? direct = null,Object? hubFresh = null,Object? hubSeen = null,Object? heard = null,Object? listed = null,Object? listedFresh = null,Object? locatedAt = freezed,Object? locals = null,}) {
   return _then(Plan(
 privateKey: null == privateKey ? _self.privateKey : privateKey // ignore: cast_nullable_to_non_nullable
 as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
@@ -633,7 +666,8 @@ as bool,heard: null == heard ? _self.heard : heard // ignore: cast_nullable_to_n
 as IMap<String, int>,listed: null == listed ? _self.listed : listed // ignore: cast_nullable_to_non_nullable
 as ISet<String>,listedFresh: null == listedFresh ? _self.listedFresh : listedFresh // ignore: cast_nullable_to_non_nullable
 as bool,locatedAt: freezed == locatedAt ? _self.locatedAt : locatedAt // ignore: cast_nullable_to_non_nullable
-as DateTime?,
+as DateTime?,locals: null == locals ? _self.locals : locals // ignore: cast_nullable_to_non_nullable
+as IList<String>,
   ));
 }
 /// Create a copy of Plan
@@ -736,10 +770,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt,  IList<String> locals)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Plan() when $default != null:
-return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt);case _:
+return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt,_that.locals);case _:
   return orElse();
 
 }
@@ -757,10 +791,10 @@ return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt,  IList<String> locals)  $default,) {final _that = this;
 switch (_that) {
 case _Plan():
-return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt);case _:
+return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt,_that.locals);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -777,10 +811,10 @@ return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt,  IList<String> locals)?  $default,) {final _that = this;
 switch (_that) {
 case _Plan() when $default != null:
-return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt);case _:
+return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt,_that.locals);case _:
   return null;
 
 }
@@ -792,7 +826,7 @@ return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,
 
 
 class _Plan extends Plan {
-  const _Plan({required this.privateKey, required this.address, required this.prefix, required this.dns, required this.hub, required this.edge, this.neighbours = const IListConst<Fellow>([]), this.direct = const ISetConst<String>({}), this.hubFresh = false, this.hubSeen = false, this.heard = const IMapConst<String, int>({}), this.listed = const ISetConst<String>({}), this.listedFresh = false, this.locatedAt}): super._();
+  const _Plan({required this.privateKey, required this.address, required this.prefix, required this.dns, required this.hub, required this.edge, this.neighbours = const IListConst<Fellow>([]), this.direct = const ISetConst<String>({}), this.hubFresh = false, this.hubSeen = false, this.heard = const IMapConst<String, int>({}), this.listed = const ISetConst<String>({}), this.listedFresh = false, this.locatedAt, this.locals = const IListConst<String>([])}): super._();
   
 
 @override final  String privateKey;
@@ -809,6 +843,7 @@ class _Plan extends Plan {
 @override@JsonKey() final  ISet<String> listed;
 @override@JsonKey() final  bool listedFresh;
 @override final  DateTime? locatedAt;
+@override@JsonKey() final  IList<String> locals;
 
 /// Create a copy of Plan
 /// with the given fields replaced by the non-null parameter values.
@@ -820,18 +855,18 @@ _$PlanCopyWith<_Plan> get copyWith => __$PlanCopyWithImpl<_Plan>(this, _$identit
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Plan&&(identical(other.privateKey, privateKey) || other.privateKey == privateKey)&&(identical(other.address, address) || other.address == address)&&(identical(other.prefix, prefix) || other.prefix == prefix)&&(identical(other.dns, dns) || other.dns == dns)&&(identical(other.hub, hub) || other.hub == hub)&&(identical(other.edge, edge) || other.edge == edge)&&const DeepCollectionEquality().equals(other.neighbours, neighbours)&&const DeepCollectionEquality().equals(other.direct, direct)&&(identical(other.hubFresh, hubFresh) || other.hubFresh == hubFresh)&&(identical(other.hubSeen, hubSeen) || other.hubSeen == hubSeen)&&(identical(other.heard, heard) || other.heard == heard)&&const DeepCollectionEquality().equals(other.listed, listed)&&(identical(other.listedFresh, listedFresh) || other.listedFresh == listedFresh)&&(identical(other.locatedAt, locatedAt) || other.locatedAt == locatedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Plan&&(identical(other.privateKey, privateKey) || other.privateKey == privateKey)&&(identical(other.address, address) || other.address == address)&&(identical(other.prefix, prefix) || other.prefix == prefix)&&(identical(other.dns, dns) || other.dns == dns)&&(identical(other.hub, hub) || other.hub == hub)&&(identical(other.edge, edge) || other.edge == edge)&&const DeepCollectionEquality().equals(other.neighbours, neighbours)&&const DeepCollectionEquality().equals(other.direct, direct)&&(identical(other.hubFresh, hubFresh) || other.hubFresh == hubFresh)&&(identical(other.hubSeen, hubSeen) || other.hubSeen == hubSeen)&&(identical(other.heard, heard) || other.heard == heard)&&const DeepCollectionEquality().equals(other.listed, listed)&&(identical(other.listedFresh, listedFresh) || other.listedFresh == listedFresh)&&(identical(other.locatedAt, locatedAt) || other.locatedAt == locatedAt)&&const DeepCollectionEquality().equals(other.locals, locals));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,privateKey,address,prefix,dns,hub,edge,const DeepCollectionEquality().hash(neighbours),const DeepCollectionEquality().hash(direct),hubFresh,hubSeen,heard,const DeepCollectionEquality().hash(listed),listedFresh,locatedAt);
+    return Object.hash(runtimeType,privateKey,address,prefix,dns,hub,edge,const DeepCollectionEquality().hash(neighbours),const DeepCollectionEquality().hash(direct),hubFresh,hubSeen,heard,const DeepCollectionEquality().hash(listed),listedFresh,locatedAt,const DeepCollectionEquality().hash(locals));
 }
 
 @override
 String toString() {
-    return 'Plan(privateKey: $privateKey, address: $address, prefix: $prefix, dns: $dns, hub: $hub, edge: $edge, neighbours: $neighbours, direct: $direct, hubFresh: $hubFresh, hubSeen: $hubSeen, heard: $heard, listed: $listed, listedFresh: $listedFresh, locatedAt: $locatedAt)';
+    return 'Plan(privateKey: $privateKey, address: $address, prefix: $prefix, dns: $dns, hub: $hub, edge: $edge, neighbours: $neighbours, direct: $direct, hubFresh: $hubFresh, hubSeen: $hubSeen, heard: $heard, listed: $listed, listedFresh: $listedFresh, locatedAt: $locatedAt, locals: $locals)';
 }
 
 
@@ -842,7 +877,7 @@ abstract mixin class _$PlanCopyWith<$Res> implements $PlanCopyWith<$Res> {
   factory _$PlanCopyWith(_Plan value, $Res Function(_Plan) _then) = __$PlanCopyWithImpl;
 @override @useResult
 $Res call({
- String privateKey, String address, int prefix, String dns, Side hub, Side edge, IList<Fellow> neighbours, ISet<String> direct, bool hubFresh, bool hubSeen, IMap<String, int> heard, ISet<String> listed, bool listedFresh, DateTime? locatedAt
+ String privateKey, String address, int prefix, String dns, Side hub, Side edge, IList<Fellow> neighbours, ISet<String> direct, bool hubFresh, bool hubSeen, IMap<String, int> heard, ISet<String> listed, bool listedFresh, DateTime? locatedAt, IList<String> locals
 });
 
 
@@ -859,7 +894,7 @@ class __$PlanCopyWithImpl<$Res>
 
 /// Create a copy of Plan
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? privateKey = null,Object? address = null,Object? prefix = null,Object? dns = null,Object? hub = null,Object? edge = null,Object? neighbours = null,Object? direct = null,Object? hubFresh = null,Object? hubSeen = null,Object? heard = null,Object? listed = null,Object? listedFresh = null,Object? locatedAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? privateKey = null,Object? address = null,Object? prefix = null,Object? dns = null,Object? hub = null,Object? edge = null,Object? neighbours = null,Object? direct = null,Object? hubFresh = null,Object? hubSeen = null,Object? heard = null,Object? listed = null,Object? listedFresh = null,Object? locatedAt = freezed,Object? locals = null,}) {
   return _then(_Plan(
 privateKey: null == privateKey ? _self.privateKey : privateKey // ignore: cast_nullable_to_non_nullable
 as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
@@ -875,7 +910,8 @@ as bool,heard: null == heard ? _self.heard : heard // ignore: cast_nullable_to_n
 as IMap<String, int>,listed: null == listed ? _self.listed : listed // ignore: cast_nullable_to_non_nullable
 as ISet<String>,listedFresh: null == listedFresh ? _self.listedFresh : listedFresh // ignore: cast_nullable_to_non_nullable
 as bool,locatedAt: freezed == locatedAt ? _self.locatedAt : locatedAt // ignore: cast_nullable_to_non_nullable
-as DateTime?,
+as DateTime?,locals: null == locals ? _self.locals : locals // ignore: cast_nullable_to_non_nullable
+as IList<String>,
   ));
 }
 

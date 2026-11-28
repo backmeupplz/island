@@ -17,12 +17,20 @@ class IslandApp extends StatefulWidget {
 
 class _IslandAppState extends State<IslandApp> {
   final _scope = Scope();
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     _scope.read(following);
     followStarted(_scope);
+    _lifecycle = AppLifecycleListener(onResume: () => statusAsked(_scope));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   @override

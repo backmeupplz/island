@@ -35,6 +35,7 @@ final class Pairer {
     String peer, {
     bool silent = false,
     HubSigning? hub,
+    String? machine,
   }) async {
     final identity = await proofKey(peer);
     Future<(KemKeyPair, PairResponse)> offered(
@@ -60,10 +61,15 @@ final class Pairer {
     Future<PairResponse> viaEdge(PairRequest offer) =>
         _calling((client) => client.pair(offer));
 
-    final (kem, response) = hub != null && !silent
-        ? await offered((offer) => Edge.hubPair(at, offer))
-              .onError<Object>((_, _) => offered(viaEdge))
-        : await offered(viaEdge);
+    final (kem, response) = switch ((machine, hub)) {
+      (final String address, _) => await offered(
+        (offer) => Edge.machinePair(at, address, offer),
+      ),
+      (null, final HubSigning _) when !silent => await offered(
+        (offer) => Edge.hubPair(at, offer),
+      ).onError<Object>((_, _) => offered(viaEdge)),
+      (null, _) => await offered(viaEdge),
+    };
     final bytes = PairProof.answerBytes(
       own,
       peer,

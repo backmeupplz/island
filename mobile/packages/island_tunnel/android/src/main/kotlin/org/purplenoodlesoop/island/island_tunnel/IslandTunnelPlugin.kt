@@ -675,16 +675,17 @@ object Island : Tunnel {
     private fun peerChanges(previous: Config, config: Config): String {
         val wanted = config.peers.map { it.publicKey }.toSet()
         val request = StringBuilder("set=1\n")
-        config.peers.forEach { request.append(peerLines(it)) }
+        val before = previous.peers.associateBy { it.publicKey }
+        config.peers.forEach { request.append(peerLines(it, before[it.publicKey])) }
         previous.peers.filter { it.publicKey !in wanted }.forEach { request.append("public_key=${it.publicKey.toHex()}\nremove=true\n") }
         return request.append('\n').toString()
     }
 
-    private fun peerLines(peer: Peer): String {
+    private fun peerLines(peer: Peer, old: Peer?): String {
         val lines = StringBuilder()
         lines.append("public_key=${peer.publicKey.toHex()}\n")
         lines.append("preshared_key=${peer.preSharedKey.map { it.toHex() }.orElse(ZERO_KEY)}\n")
-        peer.endpoint.ifPresent { endpoint ->
+        peer.endpoint.filter { old == null || old.endpoint != peer.endpoint }.ifPresent { endpoint ->
             val resolved = endpoint.resolved.orElseThrow { IllegalStateException("${endpoint.host} does not resolve") }
             lines.append("endpoint=$resolved\n")
         }

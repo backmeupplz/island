@@ -253,7 +253,21 @@ final pairing = Store<String?>.accum((ctx) {
         yield "Pairing with home failed: $reason";
       }
       for (final fellow in current.neighbours) {
-        if (made.own.compareTo(fellow.publicKey) < 0) {
+        if (fellow.machine) {
+          try {
+            adopted(
+              fellow.publicKey,
+              fellow.presharedKey,
+              await made.initiate(fellow.publicKey, machine: fellow.address),
+            );
+          } on Object catch (error) {
+            note(
+              ctx,
+              "follow",
+              "pairing with ${fellow.name} failed: ${described(error)}",
+            );
+          }
+        } else if (made.own.compareTo(fellow.publicKey) < 0) {
           try {
             adopted(
               fellow.publicKey,

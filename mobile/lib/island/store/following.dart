@@ -5,6 +5,7 @@ import "package:caffeine/caffeine.dart";
 import "package:flutter_foreground_task/flutter_foreground_task.dart";
 import "package:island/follow/follower.dart";
 import "package:island/follow/keys.dart";
+import "package:island/follow/local.dart";
 import "package:island/follow/streams.dart";
 import "package:island/follow/task.dart";
 import "package:island/island/model/held.dart";
@@ -15,6 +16,7 @@ const followAsked = Event<void>(debugLabel: "followAsked");
 const followStopped = Event<void>(debugLabel: "followStopped");
 const leaveAsked = Event<void>(debugLabel: "leaveAsked");
 const statusReceived = Event<Object>(debugLabel: "statusReceived");
+const statusAsked = Event<void>(debugLabel: "statusAsked");
 const systemRead = Event<({TunnelState? state})>(debugLabel: "systemRead");
 
 final system = Store<TunnelState?>.accum((ctx) {
@@ -67,6 +69,27 @@ final following = Store<Status>.accum((ctx) {
   Timer? ticking;
   var none = false;
   var on = false;
+  Future<void> tick() async {
+    switch (await tunnel(ctx).handshakes()) {
+      case final Map<String, int> read:
+        handshakesRead(ctx, read);
+      case null:
+        handshakesMissed(ctx);
+    }
+    tunnelRead(ctx, (digest: await tunnel(ctx).running()));
+    final current = ctx.read(plan);
+    if (current != null) {
+      statusReceived(
+        ctx,
+        current.message(
+          failure: ctx.read(applied).failure,
+          pairing: ctx.read(pairing),
+          restart: ctx.read(restart),
+        ),
+      );
+    }
+  }
+
   ctx
     ..on(ctx.dispose, (_) async* {
       ticking?.cancel();
@@ -87,6 +110,16 @@ final following = Store<Status>.accum((ctx) {
         note(ctx, "follow", "island starts off, as the owner left it");
       }
     })
+    ..on(statusAsked, (_) async* {
+      if (!on) {
+        return;
+      }
+      if (inProcess) {
+        await tick();
+      } else {
+        FlutterForegroundTask.sendDataToTask(Status.asked);
+      }
+    }, concurrency: Concurrency.drop)
     ..on(statusReceived, (data) async* {
       if (on) {
         yield Status.fromMessage(data);
@@ -116,30 +149,23 @@ final following = Store<Status>.accum((ctx) {
           ..read(rotation)
           ..read(pairing)
           ..read(hubRoster)
-          ..read(homeDigest);
+          ..read(homeDigest)
+          ..read(homeDirectory);
         ticking?.cancel();
-        ticking = Timer.periodic(const Duration(seconds: 5), (_) async {
-          switch (await tunnel(ctx).handshakes()) {
-            case final Map<String, int> read:
-              handshakesRead(ctx, read);
-            case null:
-              handshakesMissed(ctx);
-          }
-          tunnelRead(ctx, (digest: await tunnel(ctx).running()));
-          final current = ctx.read(plan);
-          if (current != null) {
-            statusReceived(
-              ctx,
-              current.message(
-                failure: ctx.read(applied).failure,
-                pairing: ctx.read(pairing),
-                restart: ctx.read(restart),
-              ),
-            );
-          }
-        });
+        ticking = Timer.periodic(
+          const Duration(seconds: 5),
+          (_) => unawaited(tick()),
+        );
+        unawaited(tick());
       } else if (await FlutterForegroundTask.isRunningService) {
+        final saved = await FlutterForegroundTask.getData<String>(
+          key: Status.savedAs,
+        );
+        if (saved != null && ctx.current is! StatusRunning) {
+          yield Status.saved(saved);
+        }
         await FlutterForegroundTask.updateService(callback: followTask);
+        FlutterForegroundTask.sendDataToTask(Status.asked);
       } else {
         await FlutterForegroundTask.startService(
           serviceId: 7400,

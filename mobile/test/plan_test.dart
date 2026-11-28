@@ -89,6 +89,7 @@ void main() {
   Located seen(Map<String, String> endpoints, {String? hub}) => (
     endpoints: endpoints,
     hub: hub,
+    candidates: null,
     rosterVersion: Int64(2),
     rosterDigest: const <int>[],
     at: DateTime.now(),

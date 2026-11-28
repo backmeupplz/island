@@ -77,9 +77,6 @@ class HomeStatus extends StatelessWidget {
         dot: colors.primary,
         label: "On",
         headline: "Connected to home",
-        body: const Text(
-          "Your devices can reach each other, wherever they are.",
-        ),
         more: _Trouble(running),
       ),
       (final StatusRunning running, _)

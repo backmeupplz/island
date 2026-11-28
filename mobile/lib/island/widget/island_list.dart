@@ -2,7 +2,7 @@ import "package:collection/collection.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pb.dart";
-import "package:island/island/model/heard.dart";
+import "package:island/island/model/facts.dart";
 import "package:island/island/model/status.dart";
 import "package:island/island/store/following.dart";
 import "package:island/island/widget/island_row.dart";
@@ -23,7 +23,10 @@ class IslandList extends StatelessWidget {
     final roster = context.state(trusted)?.roster;
     final members = roster?.members.where((each) => each.publicKey != own);
     final mine = own == null ? null : roster?.admitting(own)?.name;
-    String handshake(int heard) => "handshake ${heard.ago ?? "never"}";
+    final machines = {
+      for (final fellow in status.fellows)
+        if (fellow.machine) fellow.publicKey: fellow,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -42,36 +45,37 @@ class IslandList extends StatelessWidget {
             if (context.state(approved)) "On" else "Waiting for approval",
           ],
         ),
-        IslandRow(
+        _Facts(
           name: "Home",
           address: at.hubAddress,
-          state: [
-            if (status.home) "Reachable" else "Not reachable",
-            status.hub ?? "endpoint not known yet",
-            handshake(status.hubHeard),
+          facts: [
+            "Direct",
+            status.hub?.shown ?? "address not known yet",
+            status.hubHeard.answer,
           ],
-          codes: {?status.hub},
         ),
-        IslandRow(
+        _Facts(
           name: at.edgeName.isEmpty ? "Edge" : at.edgeName,
           address: at.edgeAddress,
-          state: [
-            if (status.edgeHeard.fresh) "Reachable" else "Not reachable",
-            ?status.edge,
-            handshake(status.edgeHeard),
+          facts: [
+            "Direct, control only",
+            ?status.edge?.shown,
+            status.edgeHeard.answer,
           ],
-          codes: {?status.edge},
         ),
         for (final machine in at.machines)
-          IslandRow(
+          _Facts(
             name: machine.name.isEmpty ? "Machine" : machine.name,
             address: machine.address,
-            state: [
-              if (status.home)
-                "Through home"
-              else
-                "Not reachable while home is down",
-            ],
+            facts:
+                machines[machine.publicKey]?.facts ??
+                [
+                  "Via home",
+                  if (status.home)
+                    "no address outside home"
+                  else
+                    "home is not answering",
+                ],
           ),
         for (final member in members ?? const <Admitted>[])
           _Member(
@@ -82,11 +86,34 @@ class IslandList extends StatelessWidget {
             ),
           ),
         if (members == null)
-          for (final fellow in status.fellows)
+          for (final fellow in status.fellows.where((each) => !each.machine))
             _Member(name: fellow.name, address: fellow.address, fellow: fellow),
       ],
     );
   }
+}
+
+class _Facts extends StatelessWidget {
+  const _Facts({
+    required this.name,
+    required this.address,
+    required this.facts,
+  });
+
+  final String name;
+  final String address;
+  final List<String> facts;
+
+  @override
+  Widget build(BuildContext context) => IslandRow(
+    name: name,
+    address: address,
+    state: facts,
+    codes: {
+      for (final fact in facts)
+        if (fact.contains(RegExp(r"\d[.:]\d|\]:"))) fact,
+    },
+  );
 }
 
 class _Member extends StatelessWidget {
@@ -97,20 +124,9 @@ class _Member extends StatelessWidget {
   final FellowStatus? fellow;
 
   @override
-  Widget build(BuildContext context) {
-    final seen = fellow;
-    if (seen == null || !(seen.online || seen.direct)) {
-      return IslandRow(name: name, address: address, state: const ["Offline"]);
-    }
-    return IslandRow(
-      name: name,
-      address: address,
-      state: [
-        if (seen.direct) "Direct" else "Through home",
-        ?seen.endpoint,
-        if (seen.heard.ago case final String ago) "handshake $ago",
-      ],
-      codes: {?seen.endpoint},
-    );
-  }
+  Widget build(BuildContext context) => _Facts(
+    name: name,
+    address: address,
+    facts: fellow?.facts ?? const ["Offline", "not seen by home lately"],
+  );
 }
