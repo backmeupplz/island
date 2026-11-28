@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 470" width="800" height="470" role="img" aria-labelledby="title desc">
   <title id="title">How island fits together</title>
-  <desc id="desc">Devices send all traffic over WireGuard directly to the hub. They reach the edge only for the coordinator's gRPC calls. The hub dials the edge, so the edge always knows the hub's current address and passes it on inside the hub's signed directory.</desc>
+  <desc id="desc">Every device is a WireGuard peer of the hub and of the edge. All traffic goes to the hub, or directly between devices once they share a pair key. The edge peer carries only control messages: its AllowedIPs is the edge's own address. The hub is also a WireGuard peer of the edge and dials it, so the edge learns the hub's current address and passes the hub's signed directory on.</desc>
   <defs>
     <marker id="teal-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/>
@@ -59,15 +59,18 @@
   <text x="508" y="398" class="body teal">redirect or admit anything.</text>
 
   <line x1="250" y1="122" x2="484" y2="122" stroke="#1F6F78" stroke-width="3" marker-end="url(#teal-head)" marker-start="url(#teal-head)"/>
-  <text x="367" y="108" class="label teal" text-anchor="middle">all traffic · WireGuard, direct</text>
+  <text x="367" y="108" class="label teal" text-anchor="middle">WireGuard peer · all traffic</text>
 
-  <line x1="250" y1="300" x2="484" y2="300" stroke="#1B1B19" stroke-width="1.75" stroke-dasharray="7 5" marker-end="url(#ink-head)"/>
-  <text x="367" y="286" class="label" text-anchor="middle">control only · gRPC to the edge</text>
-  <text x="367" y="322" class="note" text-anchor="middle">a peer whose AllowedIPs is the edge's /32</text>
+  <line x1="250" y1="300" x2="484" y2="300" stroke="#1B1B19" stroke-width="1.75" stroke-dasharray="7 5" marker-end="url(#ink-head)" marker-start="url(#ink-head)"/>
+  <text x="367" y="286" class="label" text-anchor="middle">WireGuard peer · control only</text>
+  <text x="367" y="322" class="note" text-anchor="middle">AllowedIPs is the edge's /32 alone,</text>
+  <text x="367" y="338" class="note" text-anchor="middle">so no traffic can pass through it</text>
 
-  <line x1="596" y1="190" x2="596" y2="258" stroke="#1B1B19" stroke-width="1.75" marker-end="url(#ink-head)"/>
-  <text x="610" y="220" class="note">the hub dials the edge,</text>
-  <text x="610" y="236" class="note">so the edge sees its address</text>
+  <line x1="596" y1="190" x2="596" y2="258" stroke="#1B1B19" stroke-width="1.75" stroke-dasharray="7 5" marker-end="url(#ink-head)" marker-start="url(#ink-head)"/>
+  <text x="584" y="212" class="label" text-anchor="end">WireGuard peer · control only</text>
+  <text x="584" y="230" class="note" text-anchor="end">the hub dials the edge, so the edge</text>
+  <text x="584" y="246" class="note" text-anchor="end">learns the hub's current address</text>
 
-  <text x="32" y="448" class="note">Dotted: devices peer directly once they share a pair key; the hub stays the fallback.</text>
+  <text x="32" y="438" class="note">Solid: traffic. Dashed: control messages only.</text>
+  <text x="32" y="456" class="note">Dotted: devices peer directly once they share a pair key; the hub stays the fallback.</text>
 </svg>
