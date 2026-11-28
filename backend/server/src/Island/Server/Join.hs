@@ -1,13 +1,17 @@
 module Island.Server.Join
   ( Joining (..)
+  , Reach (..)
   , Joined (..)
   , Peer (..)
   , join
   ) where
 
 import Control.Exception (throwIO)
+import Control.Monad (unless)
 import Data.Aeson (ToJSON)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64 qualified as Base64
+import Data.Foldable (for_)
 import Data.Either.Extra (eitherToMaybe)
 import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
@@ -18,6 +22,7 @@ import Island.Core.Dump (Endpoint (..), renderEndpoint)
 import Island.Core.Keys (Enrolled (..), enrolled, seal, unseal)
 import Island.Server.Coordinator (EnrolmentClient (..))
 import Island.Server.Kem (Encapsulated (..), decapsulate, encapsulate, keyPair)
+import Island.Server.Network (Invite (..), Network (..), decodeNetwork, describeNetworkError, networkDigest, parseInvite, requestToken)
 import Island.Server.Random (Random (..), systemRandom)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -43,21 +48,60 @@ data Joined = Joined
   deriving stock (Eq, Show, Generic)
   deriving (ToJSON) via Generically Joined
 
+data Reach
+  = Pinned T.Text Int T.Text (Either T.Text T.Text)
+  | Invited T.Text
+  | Known (Either T.Text T.Text)
+
 data Joining = Joining
-  { host :: T.Text
-  , port :: Int
-  , edgeKem :: T.Text
-  , invitation :: Either T.Text T.Text
+  { reach :: Reach
   , name :: T.Text
   , publicKey :: T.Text
+  , network :: Maybe FilePath
+  }
+
+data Target = Target
+  { host :: T.Text
+  , port :: Int
+  , edgeKem :: ByteString.ByteString
+  , invitation :: Either T.Text T.Text
+  , fetched :: Maybe ByteString.ByteString
   }
 
 join :: Joining -> IO Joined
-join Joining{..} =
+join joining = do
+  target <- targetOf joining
+  membership <- enrol joining target
+  for_ ((,) <$> joining.network <*> target.fetched) (uncurry ByteString.writeFile)
+  pure membership
+
+failing :: String -> IO a
+failing = throwIO . userError
+
+targetOf :: Joining -> IO Target
+targetOf joining = case joining.reach of
+  Pinned host port kem invitation -> do
+    edgeKem <- either failing pure (Base64.decode (TE.encodeUtf8 kem))
+    pure Target{host, port, edgeKem, invitation, fetched = Nothing}
+  Known invitation -> do
+    path <- maybe (failing "--network names the file a join from an invitation wrote") pure joining.network
+    network <- either (failing . T.unpack . describeNetworkError) pure . decodeNetwork =<< ByteString.readFile path
+    pure Target{host = network.host, port = fromIntegral network.port, edgeKem = network.edgeKem, invitation, fetched = Nothing}
+  Invited text -> do
+    invite <- either (failing . T.unpack . describeNetworkError) pure (parseInvite text)
+    bytes <- Rpc.withNativeClient Rpc.Plaintext invite.host (fromIntegral invite.port) \transport -> do
+      let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} transport :: EnrolmentClient
+      (^. #network) <$> remote.network (defMessage & #token .~ requestToken invite.code)
+    unless (networkDigest bytes == invite.digest) (failing "the network the edge serves is not the one the invitation names")
+    network <- either (failing . T.unpack . describeNetworkError) pure (decodeNetwork bytes)
+    pure Target{host = network.host, port = fromIntegral network.port, edgeKem = network.edgeKem, invitation = Left invite.code, fetched = Just bytes}
+
+enrol :: Joining -> Target -> IO Joined
+enrol Joining{name, publicKey} Target{..} =
   Rpc.withNativeClient Rpc.Plaintext host port \transport -> do
     let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} transport :: EnrolmentClient
     (kemPublic, kemPrivate) <- keyPair >>= either (throwIO . userError . show) pure
-    sealing <- either (throwIO . userError) pure (Base64.decode (TE.encodeUtf8 edgeKem)) >>= encapsulate >>= either (throwIO . userError . show) pure
+    sealing <- encapsulate edgeKem >>= either (throwIO . userError . show) pure
     let secrets =
           defMessage
             & #name .~ name

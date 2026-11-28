@@ -9,6 +9,7 @@ import Data.Text.IO qualified as TIO
 import Hedgehog
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
+import Descriptor (networkTests)
 import Island.Server.Certificate (ensureCertificate, fingerprintFile)
 import Island.Server.Config (TunnelPeer (..))
 import Island.Server.Install (Unit (..), parseMachine, parsePeer, renderUnit)
@@ -20,7 +21,7 @@ import System.IO.Temp (withSystemTempDirectory)
 import Island.Server.Lock (LockPublic (..), lockFromSeeds, sign, verify)
 
 main :: IO ()
-main = defaultMain [checkParallel $$discover]
+main = defaultMain [checkParallel $$discover, checkParallel networkTests]
 
 prop_kem_agrees :: Property
 prop_kem_agrees = withTests 20 $ property do

@@ -1,9 +1,13 @@
 module Island.Server.Enrol
   ( enrolWith
+  , networkWith
+  , servedNetwork
   ) where
 
 import Control.Concurrent (withMVar)
-import Control.Concurrent.STM (atomically, modifyTVar', readTVar, writeTVar)
+import Control.Concurrent.STM (atomically, modifyTVar', readTVar, readTVarIO, writeTVar)
+import Control.Exception (IOException, try)
+import Data.ByteString qualified as ByteString
 import Control.Monad (unless, when)
 import Data.Either.Extra (eitherToMaybe)
 import Data.Map.Strict qualified as Map
@@ -13,7 +17,7 @@ import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Address (Address, Pool (..), allocate, parseAddress, renderAddress)
-import Island.Core.Invite (Attempt (..), redeem)
+import Island.Core.Invite (Attempt (..), Invitation (..), redeem, sweep)
 import Island.Core.Keys (Enrolled (..), enrolled, seal, unseal)
 import Island.Core.Mesh (label)
 import Island.Core.Roster (Policy (..), printableName)
@@ -23,6 +27,7 @@ import Island.Server.Edge (Edge (..), reconcileEdge)
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Kem (Encapsulated (..), decapsulate)
 import Island.Server.Messages (validKey)
+import Island.Server.Network (Network, NetworkError (..), describeNetworkError, encodeNetwork, readDeployment, requestToken)
 import Island.Server.Roster (Trust (..))
 import Island.Server.Rotation (encapsulateOrFail)
 import Island.Server.Store (Store (..), Stored (..))
@@ -61,6 +66,24 @@ enrolWith edge context request = do
   edge.journal.write ("enrolled " <> labelled <> " at " <> stored.address)
   let response = membership edge stored & #kemCiphertext .~ encapsulated.ciphertext
   pure (defMessage & #sealed .~ seal shared "island/v1 enrol reply" (encodeMessage response))
+
+networkWith :: Edge -> Rpc.Context -> Wire.NetworkRequest -> IO Wire.NetworkResponse
+networkWith edge context request = do
+  throttle edge (fromMaybe "unknown" (addressOf context))
+  now <- edge.clock.now
+  live <- sweep now <$> readTVarIO edge.invitations
+  unless (any (\invitation -> requestToken invitation.code == request ^. #token) live) refuse
+  served <- servedNetwork edge
+  either (const refuse) (\(_, bytes) -> pure (defMessage & #network .~ bytes)) served
+
+servedNetwork :: Edge -> IO (Either NetworkError (Network, ByteString.ByteString))
+servedNetwork edge = case edge.config.network of
+  Nothing -> pure (Left (Unreadable "no network descriptor is configured"))
+  Just path ->
+    try @IOException (readDeployment path) >>= \case
+      Left problem -> pure (Left (Unreadable (T.pack (show problem))))
+      Right (Left problem) -> edge.journal.write (describeNetworkError problem) >> pure (Left problem)
+      Right (Right network) -> pure (Right (network, encodeNetwork network))
 
 refuse :: IO a
 refuse = Rpc.throwRpc Rpc.PermissionDenied "enrolment refused"

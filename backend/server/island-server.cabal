@@ -78,9 +78,11 @@ library
         Island.Server.Member
         Island.Server.Messages
         Island.Server.Neighbours
+        Island.Server.Network
         Island.Server.Netlink
         Island.Server.Offline
         Island.Server.Pairs
+        Island.Server.Qr
         Island.Server.Random
         Island.Server.Relay
         Island.Server.Roster
@@ -127,6 +129,7 @@ library
         peculiar-rpc,
         process,
         proto-lens,
+        qrcode-core,
         sqlite-simple,
         stm,
         temporary,
@@ -139,13 +142,17 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
+    other-modules:    Descriptor
     ghc-options:      -threaded
     default-extensions: TemplateHaskell
     build-depends:
         base,
+        base16-bytestring,
+        base64-bytestring,
         bytestring,
         filepath,
         hedgehog,
+        island-core,
         island-server,
         peculiar-rpc,
         temporary,

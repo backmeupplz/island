@@ -127,6 +127,7 @@ let
       peculiar-rpc,
       process,
       proto-lens,
+      qrcode-core,
       sqlite-simple,
       stm,
       temporary,
@@ -168,6 +169,7 @@ let
         peculiar-rpc
         process
         proto-lens
+        qrcode-core
         sqlite-simple
         stm
         temporary
@@ -179,6 +181,8 @@ let
       executableHaskellDepends = [ base ];
       testHaskellDepends = [
         base
+        base16-bytestring
+        base64-bytestring
         bytestring
         containers
         filepath

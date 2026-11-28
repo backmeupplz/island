@@ -9,12 +9,14 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (mapConcurrently_, race_)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, readMVar, tryPutMVar)
 import Control.Exception (IOException, try)
-import Control.Monad (forever, void, (<=<), (>=>))
+import Control.Monad (forever, void, when, (<=<), (>=>))
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Base16 qualified as Base16
 import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (for_)
 import Data.ProtoLens (decodeMessage)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Island.Server.Admin (makeKem)
 import Island.Server.Certificate (ensureCertificate)
@@ -24,11 +26,13 @@ import Island.Server.Edge (healMembers)
 import Island.Server.Env (Journal (..), stderrJournal, systemClock)
 import Island.Server.Kem (decapsulationFrom)
 import Island.Server.Kernel (netlinkWg)
+import Island.Server.Network (Network (..), describeNetworkError, encodeNetwork, networkDigest, readDeployment)
 import Island.Server.Random (systemRandom)
 import Island.Server.Roster (checkTrust, decodeSigned)
 import Island.Server.Store (Store (..), openStore)
 import Island.Server.Tunnel (bringUp, describeTunnelError, routeSubnet)
 import Peculiar.Rpc qualified as Rpc
+import System.Directory (doesFileExist)
 import System.Exit (exitFailure)
 import System.FilePath ((</>))
 import System.Posix.Signals (Handler (..), installHandler, sigINT, sigTERM)
@@ -62,6 +66,16 @@ runCoordinator config = do
   for_ config.tunnel (bringUp config.interface >=> either (failing . describeTunnelError) pure)
   routeSubnet config.interface config.hub.address config.prefix >>= either (failing . describeTunnelError) pure
   makeKem config.enrolmentKem
+  for_ config.network \path ->
+    doesFileExist path >>= \case
+      False -> stderrJournal.write ("no network descriptor at " <> T.pack path <> " yet, so invitations name none")
+      True ->
+        readDeployment path >>= \case
+          Left problem -> failing (describeNetworkError problem)
+          Right network -> do
+            own <- ByteString.readFile (config.enrolmentKem </> "kem.pub")
+            when (network.edgeKem /= own || network.hubKey /= config.hub.publicKey || network.edgeKey /= config.edge.publicKey) (failing "the network descriptor names other keys than this edge holds")
+            stderrJournal.write ("the network descriptor's digest is " <> TE.decodeUtf8 (Base16.encode (networkDigest (encodeNetwork network))))
   for_ ((,) <$> config.enrolment.certificate <*> config.enrolment.key) \(certificate, key) ->
     ensureCertificate certificate key >>= either (failing . ("the enrolment certificate could not be made: " <>) . T.pack . show) (stderrJournal.write . ("the enrolment certificate's SHA-256 is " <>))
   stop <- stopSignal

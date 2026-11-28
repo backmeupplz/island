@@ -26,13 +26,14 @@ import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Hub (hubEndpoint, observe)
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Server.Caller (addressOf, require, standingOf)
+import Island.Server.Caller (addressOf, callerOf, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Capabilities (..), Edge (..), newEdge, reconcileEdge)
-import Island.Server.Enrol (enrolWith)
+import Island.Server.Enrol (enrolWith, networkWith, servedNetwork)
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Lockdown (dismissWith, membersWith, offerLockKeyWith, revokeWith, signWith)
 import Island.Server.Messages (hubMessage, neighboursMessage, peersMessage)
+import Island.Server.Network (Invite (..), Network (..), NetworkError (..), networkDigest, renderInvite)
 import Island.Server.Random (Random (..))
 import Island.Server.Relay (answerWith, offersFor, pairWith)
 import Island.Server.Roster (Verified (..), approvedKeys, lockdown)
@@ -69,7 +70,7 @@ island edge =
     }
 
 enrolment :: Edge -> EnrolmentServer
-enrolment edge = EnrolmentServer{enrol = enrolWith edge}
+enrolment edge = EnrolmentServer{enrol = enrolWith edge, network = networkWith edge}
 
 watchHubWith :: Edge -> Rpc.Context -> Wire.WatchHubRequest -> (Wire.WatchHubResponse -> IO ()) -> IO ()
 watchHubWith edge context _ send = do
@@ -137,11 +138,15 @@ inviteWith edge context request = do
     writeTVar edge.invitations invitations
     pure invitation
   edge.journal.write "invitation opened"
+  caller <- callerOf edge context
+  served <- if caller == Local then servedNetwork edge else pure (Left NotAnInvite)
+  let text = either (const "") (\(network, bytes) -> renderInvite Invite{code = invitation.code, host = network.host, port = network.port, digest = networkDigest bytes}) served
   pure
     ( defMessage
         & #code .~ invitation.code
         & #pin .~ fold invitation.pin
         & #expiresUnix .~ fromIntegral invitation.expires
+        & #text .~ text
     )
 
 watchMembersWith :: Edge -> Rpc.Context -> Wire.WatchMembersRequest -> (Wire.WatchMembersResponse -> IO ()) -> IO ()

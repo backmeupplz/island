@@ -8,8 +8,8 @@ import Data.Text qualified as T
 import Island.Server.Admin (lockKeygen)
 import Island.Server.Cli.Tunneld (Tunneld, runTunneldCommand, tunneldParser)
 import Island.Server.Env (stderrJournal)
-import Island.Server.Join (Joining (..), join)
-import Island.Server.Member (Following (..), follow)
+import Island.Server.Join (Joining (..), Reach (..), join)
+import Island.Server.Member (Flags (..), Following (..), Pins (..), follow)
 import Island.Server.Offline (Change (..), Offline (..), offline, signerOption)
 import Options.Applicative
 
@@ -33,15 +33,17 @@ commands =
         <> command "tunneld" (info (Helper <$> tunneldParser) (progDesc "The desktop app's root helper: its tunnel, keys and lock key"))
     )
  where
+  secret = Left <$> strOption (long "code") <|> Right <$> strOption (long "pin")
   joining =
     fmap Join $
       Joining
-        <$> strOption (long "host")
-        <*> option auto (long "port")
-        <*> strOption (long "edge-kem")
-        <*> (Left <$> strOption (long "code") <|> Right <$> strOption (long "pin"))
+        <$> ( Invited <$> strOption (long "invite" <> help "The invitation as text, as an app or `island-coordinator invite` shows it")
+                <|> Pinned <$> strOption (long "host") <*> option auto (long "port") <*> strOption (long "edge-kem") <*> secret
+                <|> Known <$> secret
+            )
         <*> strOption (long "name")
         <*> strOption (long "public-key")
+        <*> optional (strOption (long "network" <> help "The network file: written after a join with --invite, read for --code or --pin without --host"))
   signing =
     Offline
       <$> strOption (long "trust" <> help "The trust file: pinned lock keys, recovery key, floor, pool, reserved keys and addresses, the hub's address")
@@ -56,14 +58,11 @@ commands =
   following =
     fmap Follow $
       Following
-        <$> strOption (long "host")
-        <*> option auto (long "port")
+        <$> ( Described <$> strOption (long "network" <> help "The network file `island join --invite` wrote")
+                <|> fmap Given (Flags <$> strOption (long "host") <*> option auto (long "port") <*> strOption (long "hub-key") <*> strOption (long "edge-key") <*> strOption (long "hub-signing") <*> strOption (long "trust"))
+            )
         <*> strOption (long "interface")
-        <*> strOption (long "hub-key")
-        <*> strOption (long "edge-key")
         <*> strOption (long "edge-base")
-        <*> strOption (long "hub-signing")
-        <*> strOption (long "trust")
         <*> option auto (long "rotate-every" <> value 120)
 
 run :: Command -> IO ()

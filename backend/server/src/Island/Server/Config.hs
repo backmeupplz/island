@@ -92,6 +92,7 @@ data Coordinator = Coordinator
   , recoveryKey :: Maybe T.Text
   , rosterDigest :: Maybe T.Text
   , tunnel :: Maybe Tunnel
+  , network :: Maybe FilePath
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Coordinator

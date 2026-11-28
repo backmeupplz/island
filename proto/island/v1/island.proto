@@ -118,6 +118,70 @@ message DeliverResponse {}
 // public address.
 service Enrolment {
   rpc Enrol(EnrolRequest) returns (EnrolResponse);
+
+  // The island's network descriptor, for a device that holds an invitation
+  // but not the island's pins. Served only while an invitation whose token
+  // the request carries is open; the device takes it only when its digest is
+  // the one the invitation names.
+  rpc Network(NetworkRequest) returns (NetworkResponse);
+}
+
+message NetworkRequest {
+  // SHA-256 over "island/v1 network request", a zero byte and the
+  // invitation's code, so the code itself never travels before the device
+  // holds the edge's pinned keys.
+  bytes token = 1;
+}
+
+message NetworkResponse {
+  // The serialised Network, exactly the bytes its digest covers.
+  bytes network = 1;
+}
+
+// Every pin and setting a device needs to join and follow the island: the
+// genesis the signed roster chain starts from. Its serialisation is
+// canonical: fields in number order, defaults left out, nothing unknown, so
+// the same network always gives the same bytes. Its digest is SHA-256 over
+// "island/v1 network", a zero byte and those bytes; an invitation carries it.
+message Network {
+  // 1.
+  uint32 version = 1;
+  // The edge's public address and enrolment port.
+  string host = 2;
+  uint32 port = 3;
+  // The DER of the edge's self-signed enrolment certificate; empty when the
+  // edge serves enrolment without TLS.
+  bytes certificate = 4;
+  string hub_key = 5;
+  string hub_address = 6;
+  string edge_key = 7;
+  string edge_address = 8;
+  string edge_name = 9;
+  uint32 edge_port = 10;
+  uint32 prefix = 11;
+  // Where `Island` is served, on the edge's island address.
+  uint32 coordinator_port = 12;
+  // The edge's static ML-KEM-768 encapsulation key, 1184 bytes.
+  bytes edge_kem = 13;
+  // The hub's directory key: Ed25519, 32 bytes, and ML-DSA-65, 1952 bytes.
+  bytes hub_ed25519 = 14;
+  bytes hub_ml_dsa = 15;
+  string pool_first = 16;
+  string pool_last = 17;
+  repeated NetworkMachine machines = 18;
+  // The lock keys trusted before the first roster.
+  repeated LockKey lock_keys = 19;
+  uint64 min_roster_version = 20;
+  // The hub's port for `Hub`.
+  uint32 deliver_port = 21;
+  // The SHA-256 of the roster at the floor; empty when none is pinned.
+  bytes roster_digest = 22;
+}
+
+message NetworkMachine {
+  string name = 1;
+  string address = 2;
+  string public_key = 3;
 }
 
 // A device's lock key: both halves sign, both signatures must verify.
@@ -249,6 +313,9 @@ message InviteResponse {
   int64 expires_unix = 3;
   reserved 4;
   reserved "access";
+  // The invitation as text, for the edge's own command line; empty for
+  // everyone else. Apps build theirs from the network they hold.
+  string text = 5;
 }
 
 message MembersRequest {}

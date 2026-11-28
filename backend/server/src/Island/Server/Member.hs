@@ -1,5 +1,7 @@
 module Island.Server.Member
   ( Following (..)
+  , Pins (..)
+  , Flags (..)
   , follow
   ) where
 
@@ -21,6 +23,7 @@ import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Lock (LockPublic (..), Signature (..), verify)
+import Island.Server.Network (Network (..), decodeNetwork, describeNetworkError, trustingOf)
 import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack, route)
 import Island.Server.Roster (checkTrust)
 import Island.Server.Tagged (Remote (..), briefly, calling)
@@ -29,22 +32,48 @@ import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
 import System.FilePath ((</>))
 
-data Following = Following
+data Flags = Flags
   { host :: T.Text
   , port :: Int
-  , interface :: T.Text
   , hubKey :: T.Text
   , edgeKey :: T.Text
-  , edgeBase :: T.Text
   , hubSigning :: FilePath
   , trustFile :: FilePath
+  }
+
+data Pins
+  = Given Flags
+  | Described FilePath
+
+data Following = Following
+  { pins :: Pins
+  , interface :: T.Text
+  , edgeBase :: T.Text
   , every :: Int
   }
 
+data Pinned = Pinned
+  { host :: T.Text
+  , port :: Int
+  , hubKey :: T.Text
+  , edgeKey :: T.Text
+  , signing :: LockPublic
+  , trusting :: Trusting
+  }
+
+pinnedOf :: Pins -> IO Pinned
+pinnedOf = \case
+  Given Flags{..} -> do
+    signing <- LockPublic <$> ByteString.readFile (hubSigning </> "ed25519.pub") <*> ByteString.readFile (hubSigning </> "ml-dsa.pub")
+    trusting <- readConfig trustFile >>= either (throwIO . userError . T.unpack) pure
+    pure Pinned{host, port, hubKey, edgeKey, signing, trusting}
+  Described path -> do
+    network <- ByteString.readFile path >>= either (throwIO . userError . T.unpack . describeNetworkError) pure . decodeNetwork
+    pure Pinned{host = network.edgeAddress, port = fromIntegral network.coordinatorPort, hubKey = network.hubKey, edgeKey = network.edgeKey, signing = network.hubSigning, trusting = trustingOf network}
+
 follow :: Journal -> Following -> IO ()
 follow journal Following{..} = do
-  signing <- LockPublic <$> ByteString.readFile (hubSigning </> "ed25519.pub") <*> ByteString.readFile (hubSigning </> "ml-dsa.pub")
-  trusting <- readConfig trustFile >>= either (throwIO . userError . T.unpack) pure
+  Pinned{..} <- pinnedOf pins
   either (throwIO . userError . T.unpack) pure (checkTrust trusting.lockKeys trusting.recoveryKey trusting.rosterDigest)
   own <- netlinkWg.ownKey interface >>= either (throwIO . userError . T.unpack . describeWgError) pure
   tables <- newTables
@@ -61,14 +90,14 @@ follow journal Following{..} = do
     , forever (rollBack mesh >> threadDelay 15_000_000)
     , forever (void (trySync (catchUp trust journal hub tables.roster)) >> threadDelay 30_000_000)
     , keepRotating systemClock journal netlinkWg link
-    , forever (pairWithHub mesh signing >> threadDelay (every * 1_000_000))
+    , forever (pairWithHub mesh signing hubKey >> threadDelay (every * 1_000_000))
     ]
  where
   streaming watch = forever do
     outcome <- trySync watch
     journal.write ("the members stream ended: " <> either (T.pack . show) (const "closed") outcome)
     threadDelay 2_000_000
-  pairWithHub mesh signing = do
+  pairWithHub mesh signing hubKey = do
     let offered send = do
           (public, private) <- keyPair >>= either (throwIO . userError . show) pure
           current <- identityKey mesh hubKey

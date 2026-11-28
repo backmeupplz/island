@@ -2,7 +2,9 @@ module Island.Server.Cli.Coordinator
   ( main
   ) where
 
+import Control.Monad (unless)
 import Data.Aeson (encode)
+import Data.Foldable (for_)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -10,6 +12,7 @@ import Island.Server.Admin (invite, kemKeygen, locks, offerRecovery, revoke)
 import Island.Server.Cli.Options (Pins (..), TunnelFlags, buildMachines, buildTunnel, installing, loaded, lockKeysOf, machineFlags, pinFlags, placementFlag, tunnelFlags)
 import Island.Server.Config (Coordinator (..), Enrolment (..), Machine (..), Range (..))
 import Island.Server.Install (Placement, Unit (..), installUnit, required)
+import Island.Server.Qr (terminalQr)
 import Island.Server.Serve (runCoordinator)
 import Lens.Family2 ((^.))
 import Options.Applicative
@@ -34,6 +37,7 @@ data Installing = Installing
   , enrolmentPort :: Int
   , plaintext :: Bool
   , pins :: Pins
+  , network :: Maybe FilePath
   , tunnel :: TunnelFlags
   , placement :: Placement
   }
@@ -85,6 +89,7 @@ commands =
       <*> option auto (long "enrolment-port" <> value 7443)
       <*> switch (long "no-tls" <> help "Serve enrolment without TLS")
       <*> pinFlags
+      <*> optional (strOption (long "network" <> help "The network descriptor, in the app's deployment.json form, served to devices that join from an invitation"))
       <*> tunnelFlags "/etc/island/coordinator.key"
       <*> placementFlag
 
@@ -95,6 +100,9 @@ run = \case
     invitation <- invite path pin
     TIO.putStrLn ("code " <> invitation ^. #code)
     TIO.putStrLn ("pin " <> invitation ^. #pin)
+    unless (T.null (invitation ^. #text)) do
+      TIO.putStrLn ("invite " <> invitation ^. #text)
+      for_ (terminalQr (invitation ^. #text)) TIO.putStr
   Revoke path key -> revoke path key
   Locks path -> locks path
   KemKeygen directory -> kemKeygen directory
@@ -139,6 +147,7 @@ install flags = do
           , recoveryKey = flags.pins.recoveryKey
           , rosterDigest = flags.pins.rosterDigest
           , tunnel
+          , network = flags.network
           }
   installUnit
     flags.placement
