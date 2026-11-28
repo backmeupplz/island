@@ -2,8 +2,10 @@ module Island.Server.Netlink
   ( Channel
   , withChannel
   , exchange
+  , transact
   , genericFamily
   , routeFamily
+  , netfilterFamily
   , resolveFamily
   ) where
 
@@ -11,6 +13,7 @@ import Control.Exception (IOException, bracket, try)
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString qualified as ByteString
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Word (Word16, Word32)
 import Foreign.C.Types (CInt)
@@ -32,6 +35,9 @@ genericFamily = 16
 
 routeFamily :: CInt
 routeFamily = 0
+
+netfilterFamily :: CInt
+netfilterFamily = 12
 
 withChannel :: CInt -> (Channel -> IO (Either NetlinkError a)) -> IO (Either NetlinkError a)
 withChannel protocol use =
@@ -79,3 +85,26 @@ resolveFamily channel name = do
     Left problem -> Left problem
     Right (message : _) -> decodeGeneric message.payload >>= familyIdentifier name
     Right [] -> Left (NoFamily name)
+
+transact :: Channel -> [Message] -> IO (Either NetlinkError ())
+transact channel messages = do
+  outcome <-
+    try @IOException
+      ( timeout 5_000_000 do
+          sendAll channel.socket (foldMap encodeMessage messages)
+          settle (Set.fromList [message.sequence | message <- messages, message.flags .&. ackFlag /= 0])
+      )
+  pure case outcome of
+    Left failure -> Left (SocketFailed (T.pack (show failure)))
+    Right Nothing -> Left Unanswered
+    Right (Just answer) -> answer
+ where
+  settle waiting
+    | Set.null waiting = pure (Right ())
+    | otherwise = do
+        received <- recv channel.socket 65536
+        case decodeMessages received of
+          Left problem -> pure (Left problem)
+          Right answers -> case [errno | answer <- answers, Right (Failed errno) <- [reply answer]] of
+            errno : _ -> pure (Left (Refused errno))
+            [] -> settle (foldr (Set.delete . (.sequence)) waiting [answer | answer <- answers, Right Acknowledged <- [reply answer]])

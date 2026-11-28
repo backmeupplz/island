@@ -56,6 +56,7 @@ library
         Island.Server.Cli.Coordinator
         Island.Server.Cli.Member
         Island.Server.Cli.Options
+        Island.Server.Cli.Tunneld
         Island.Server.Config
         Island.Server.Delivery
         Island.Server.Directory
@@ -89,6 +90,12 @@ library
         Island.Server.Tagged
         Island.Server.Trust
         Island.Server.Tunnel
+        Island.Server.Tunneld.Crypto
+        Island.Server.Tunneld.Device
+        Island.Server.Tunneld.Install
+        Island.Server.Tunneld.Interface
+        Island.Server.Tunneld.Message
+        Island.Server.Tunneld.Serve
         Island.Server.Wg
     c-sources:        cbits/pq.c cbits/certificate.c
     pkgconfig-depends: libcrypto
@@ -141,6 +148,22 @@ test-suite island-server-test
         island-server,
         peculiar-rpc,
         temporary,
+        text
+
+test-suite island-server-tunneld-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Tunneld.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        bytestring,
+        containers,
+        hedgehog,
+        island-core,
+        island-server,
         text
 
 executable island

@@ -6,6 +6,7 @@ import Data.Aeson (encode)
 import Data.ByteString.Lazy.Char8 qualified as Lazy
 import Data.Text qualified as T
 import Island.Server.Admin (lockKeygen)
+import Island.Server.Cli.Tunneld (Tunneld, runTunneldCommand, tunneldParser)
 import Island.Server.Env (stderrJournal)
 import Island.Server.Join (Joining (..), join)
 import Island.Server.Member (Following (..), follow)
@@ -17,9 +18,10 @@ data Command
   | Follow Following
   | Signing Offline
   | LockKeygen FilePath T.Text
+  | Helper Tunneld
 
 main :: IO ()
-main = execParser (info (commands <**> helper) (progDesc "island: join the island, follow its hub, and sign its roster")) >>= run
+main = execParser (info (commands <**> helper) (progDesc "island: join the island, follow its hub, sign its roster, and serve the desktop app")) >>= run
 
 commands :: Parser Command
 commands =
@@ -28,6 +30,7 @@ commands =
         <> command "follow" (info following (progDesc "Move the hub peer to wherever the coordinator says it is"))
         <> command "roster" (info (Signing <$> signing) (progDesc "Read the roster from the hub, verified from the pinned lock keys, and sign a change to it offline"))
         <> command "lock-keygen" (info (LockKeygen <$> strOption (long "out") <*> strOption (long "name")) (progDesc "Make a lock key in a directory and print its fingerprint"))
+        <> command "tunneld" (info (Helper <$> tunneldParser) (progDesc "The desktop app's root helper: its tunnel, keys and lock key"))
     )
  where
   joining =
@@ -69,3 +72,4 @@ run = \case
   Follow following -> follow stderrJournal following
   Signing request -> offline request
   LockKeygen directory name -> lockKeygen directory name
+  Helper daemon -> runTunneldCommand daemon

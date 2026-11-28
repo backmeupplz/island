@@ -10,6 +10,9 @@ module Island.Server.Install
   , parsePeer
   , parseMachine
   , ensurePrivateKey
+  , hardening
+  , runTool
+  , placeBinary
   ) where
 
 import Control.Exception (Exception, IOException, throwIO, try)
@@ -203,6 +206,15 @@ runTool command arguments = do
   (code, _, err) <- readProcessWithExitCode found (fmap T.unpack arguments) ""
   when (code /= ExitSuccess) (failWith (ToolFailed command (T.pack err)))
 
+placeBinary :: FilePath -> IO ()
+placeBinary binary = do
+  running <- lookupEnv "ISLAND_BUNDLE" >>= maybe getExecutablePath pure
+  when (running /= binary) do
+    createDirectoryIfMissing True (takeDirectory binary)
+    copyFile running (binary <> ".new")
+    setFileMode (binary <> ".new") 0o755
+    renameFile (binary <> ".new") binary
+
 installUnit :: Placement -> Unit -> Lazy.ByteString -> IO ()
 installUnit placement unit config = do
   root <- getEffectiveUserID
@@ -210,12 +222,7 @@ installUnit placement unit config = do
   createDirectoryIfMissing True (takeDirectory unit.config)
   Lazy.writeFile unit.config config
   setFileMode unit.config 0o600
-  running <- lookupEnv "ISLAND_BUNDLE" >>= maybe getExecutablePath pure
-  when (running /= unit.binary) do
-    createDirectoryIfMissing True (takeDirectory unit.binary)
-    copyFile running (unit.binary <> ".new")
-    setFileMode (unit.binary <> ".new") 0o755
-    renameFile (unit.binary <> ".new") unit.binary
+  placeBinary unit.binary
   for_ unit.stateDirectories \directory -> do
     createDirectoryIfMissing True ("/var/lib" </> T.unpack directory)
     setFileMode ("/var/lib" </> T.unpack directory) 0o700
