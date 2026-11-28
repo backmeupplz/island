@@ -391,9 +391,10 @@ Pure core first, tested on its own:
   extension sets its network settings again without DNS, routes and addresses
   unchanged; on Android, where DNS cannot change without rebuilding the VPN
   interface, the tunnel answers queries to home's resolver from the network's
-  own resolvers instead. A tunnel starts with the network's DNS and takes
-  home's at the first handshake. The Linux helper does not switch yet: it
-  keeps every domain on home's resolver.
+  own resolvers instead; on Linux the helper hands the link's DNS to
+  systemd-resolved while home is alive and reverts it when home goes silent.
+  A tunnel starts with the network's DNS and takes home's at the first
+  handshake.
 - **Off means off.** The owner's on/off choice is kept on the device and is
   the only thing that starts a tunnel: rotation, pairing, directory updates
   and the watchdog only update a running tunnel, and a tunnel the system shows
@@ -404,13 +405,15 @@ Pure core first, tested on its own:
   10, 20, 40 and then every 60 seconds, each attempt logged with the
   system's reason; the screen says "starting" only while an attempt is under
   way, and otherwise shows the error and when the next one comes. On Linux
-  the choice is not yet kept by the helper.
+  the helper keeps each user's choice in `/var/lib/island-tunnel`, refuses
+  to start a tunnel while it is off, and brings back an interface that went
+  away on the same schedule itself, so it does with the app closed too.
 - **The watchdog** restarts the tunnel when neither home nor the edge has
   answered for five minutes, at most once every ten minutes, or when one of
   them has been silent for fifteen while the other works, once for that
   silence. One silent link is first left to pairing (home) and the key cycle
   (the edge), which a restart would only set back.
-- **Logs, never keys.** The macOS and Android apps log tunnel starts and
+- **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
   a link goes silent or comes back, watchdog decisions, applies with what
@@ -418,7 +421,9 @@ Pure core first, tested on its own:
   the unified log (subsystem `org.purplenoodlesoop.island`, categories
   `tunnel`, `follow`, `watchdog`) and Android to logcat (tag `island`); both
   also keep a file of at most two 1 MB parts, on macOS in the app group the
-  app and its extension share. **Copy log** puts it on the clipboard.
+  app and its extension share. On Linux the helper keeps that file for each
+  user in `/var/lib/island-tunnel`, readable by root alone, and writes every
+  line to its journal too. **Copy log** puts it on the clipboard.
 - Works with Android's always-on VPN. On macOS the tunnel is started from the
   app; there are no on-demand rules.
 - **Distribution:**
