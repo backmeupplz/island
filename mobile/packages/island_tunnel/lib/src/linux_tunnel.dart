@@ -6,7 +6,7 @@ import "dart:typed_data";
 import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
-final class IslandTunnelLinux implements TunnelPlatform {
+final class IslandTunnelLinux implements TunnelPlatform, TunnelSystem {
   const IslandTunnelLinux({this.socket = defaultSocket});
 
   static const defaultSocket = "/run/island/tunnel.sock";
@@ -225,7 +225,58 @@ final class IslandTunnelLinux implements TunnelPlatform {
 
   @override
   Future<void> apply(String config, {String? edge}) =>
-      _call("apply", {"config": config, "edge": edge});
+      applyChosen(config, edge: edge);
+
+  @override
+  Future<bool> applyChosen(String config, {String? edge}) async =>
+      (await _call("apply", {"config": config, "edge": edge}))["started"] !=
+      false;
+
+  @override
+  Future<bool> wanted() async {
+    try {
+      return (await _call("wanted"))["on"] != false;
+    } on PlatformException catch (error) {
+      if (error.code == helperMissing) {
+        return true;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setWanted({required bool on}) => _call("setWanted", {"on": on});
+
+  @override
+  Future<TunnelState?> state() async {
+    try {
+      return TunnelState.named((await _call("state"))["state"] as String?);
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> log(String category, String message, {bool error = false}) =>
+      _call("log", {"category": category, "message": message, "error": error});
+
+  @override
+  Future<String?> lastError() async {
+    try {
+      return (await _call("lastError"))["error"] as String?;
+    } on PlatformException catch (error) {
+      return error.code == helperMissing ? error.message : null;
+    }
+  }
+
+  @override
+  Future<String> readLog() async {
+    try {
+      return (await _call("readLog"))["text"] as String? ?? "";
+    } on PlatformException {
+      return "";
+    }
+  }
 
   @override
   Future<void> down() async {
