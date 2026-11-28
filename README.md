@@ -11,7 +11,7 @@ short-lived. The one public machine it needs, the *edge*, is treated as
 hostile: it helps devices find each other but can neither read nor redirect
 their traffic.
 
-<p align="center"><img src="docs/screenshot.png" width="300" alt="The island app: connected to home, listing every machine with its island address"></p>
+<p align="center"><img src="docs/app-home.png" width="300" alt="The island app: connected to home, listing every machine with its island address"></p>
 
 ## Why
 
