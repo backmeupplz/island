@@ -59,7 +59,7 @@ final class HelperStore implements SecretStore {
 class Keeper {
   const Keeper();
 
-  static final SecretStore _storage = Platform.isLinux
+  static SecretStore store = Platform.isLinux
       ? const HelperStore()
       : const DeviceStore();
   static const _privateKey = "island.private-key";
@@ -74,22 +74,22 @@ class Keeper {
   static const _network = "island.network";
 
   Future<Uint8List?> network() async {
-    final stored = await _storage.read(key: _network);
+    final stored = await store.read(key: _network);
     return stored == null ? null : base64Decode(stored);
   }
 
   Future<void> keepNetwork(List<int> encoded) =>
-      _storage.write(key: _network, value: base64Encode(encoded));
+      store.write(key: _network, value: base64Encode(encoded));
 
   Future<Held> read() async {
-    final privateKey = await _storage.read(key: _privateKey);
+    final privateKey = await store.read(key: _privateKey);
     final membership = await _membership_();
     if (privateKey == null || membership == null) {
       return const Held.none();
     }
-    final base = await _storage.read(key: _edgeBase);
+    final base = await store.read(key: _edgeBase);
     if (base == null) {
-      await _storage.write(key: _edgeBase, value: membership.edge.presharedKey);
+      await store.write(key: _edgeBase, value: membership.edge.presharedKey);
     }
     return Held.member(
       privateKey: privateKey,
@@ -103,8 +103,8 @@ class Keeper {
     Membership membership,
     String edgeBase,
   ) async {
-    await _storage.write(key: _privateKey, value: privateKey);
-    await _storage.write(key: _edgeBase, value: edgeBase);
+    await store.write(key: _privateKey, value: privateKey);
+    await store.write(key: _edgeBase, value: edgeBase);
     await _write(membership);
   }
 
@@ -122,19 +122,19 @@ class Keeper {
   }
 
   Future<SignedRoster?> roster() async {
-    final stored = await _storage.read(key: _roster);
+    final stored = await store.read(key: _roster);
     return stored == null
         ? null
         : SignedRoster.fromBuffer(base64Decode(stored));
   }
 
   Future<void> keepRoster(SignedRoster signed) async {
-    await _storage.write(
+    await store.write(
       key: _roster,
       value: base64Encode(signed.writeToBuffer()),
     );
     final kept = [...await history(), signed];
-    await _storage.write(
+    await store.write(
       key: _history,
       value: jsonEncode([
         for (final each in kept.skip(kept.length > 32 ? kept.length - 32 : 0))
@@ -144,7 +144,7 @@ class Keeper {
   }
 
   Future<List<SignedRoster>> history() async {
-    final stored = await _storage.read(key: _history);
+    final stored = await store.read(key: _history);
     if (stored == null) {
       return const [];
     }
@@ -155,7 +155,7 @@ class Keeper {
   }
 
   Future<Map<String, String>> pairs() async {
-    final stored = await _storage.read(key: _pairs);
+    final stored = await store.read(key: _pairs);
     if (stored == null) {
       return const {};
     }
@@ -165,10 +165,10 @@ class Keeper {
   }
 
   Future<void> keepPairs(Map<String, String> pairs) =>
-      _storage.write(key: _pairs, value: jsonEncode(pairs));
+      store.write(key: _pairs, value: jsonEncode(pairs));
 
   Future<Map<String, String>> confirmed() async {
-    final stored = await _storage.read(key: _confirmed);
+    final stored = await store.read(key: _confirmed);
     if (stored == null) {
       return {};
     }
@@ -178,37 +178,37 @@ class Keeper {
   }
 
   Future<void> keepConfirmed(Map<String, String> confirmed) =>
-      _storage.write(key: _confirmed, value: jsonEncode(confirmed));
+      store.write(key: _confirmed, value: jsonEncode(confirmed));
 
-  Future<String?> hubEndpoint() => _storage.read(key: _hubEndpoint);
+  Future<String?> hubEndpoint() => store.read(key: _hubEndpoint);
 
   Future<void> keepHubEndpoint(String endpoint) =>
-      _storage.write(key: _hubEndpoint, value: endpoint);
+      store.write(key: _hubEndpoint, value: endpoint);
 
-  Future<String?> pendingEdge() => _storage.read(key: _pendingEdge);
+  Future<String?> pendingEdge() => store.read(key: _pendingEdge);
 
   Future<void> keepPendingEdge(String? key) => key == null
-      ? _storage.delete(key: _pendingEdge)
-      : _storage.write(key: _pendingEdge, value: key);
+      ? store.delete(key: _pendingEdge)
+      : store.write(key: _pendingEdge, value: key);
 
   Future<void> forget() async {
-    await _storage.delete(key: _privateKey);
-    await _storage.delete(key: _membership);
-    await _storage.delete(key: _edgeBase);
-    await _storage.delete(key: _roster);
-    await _storage.delete(key: _pendingEdge);
-    await _storage.delete(key: _pairs);
-    await _storage.delete(key: _history);
-    await _storage.delete(key: _hubEndpoint);
-    await _storage.delete(key: _confirmed);
+    await store.delete(key: _privateKey);
+    await store.delete(key: _membership);
+    await store.delete(key: _edgeBase);
+    await store.delete(key: _roster);
+    await store.delete(key: _pendingEdge);
+    await store.delete(key: _pairs);
+    await store.delete(key: _history);
+    await store.delete(key: _hubEndpoint);
+    await store.delete(key: _confirmed);
   }
 
   Future<Membership?> _membership_() async {
-    final stored = await _storage.read(key: _membership);
+    final stored = await store.read(key: _membership);
     return stored == null ? null : Membership.fromBuffer(base64Decode(stored));
   }
 
-  Future<void> _write(Membership membership) => _storage.write(
+  Future<void> _write(Membership membership) => store.write(
     key: _membership,
     value: base64Encode(membership.writeToBuffer()),
   );

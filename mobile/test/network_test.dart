@@ -186,6 +186,7 @@ void main() {
   });
 
   group("the stored network", () {
+    setUp(() => Keeper.store = const DeviceStore());
     final at = _deployment();
     final json = jsonEncode(_vector());
     Future<String?> none() async => null;
