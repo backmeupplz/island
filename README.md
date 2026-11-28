@@ -42,7 +42,7 @@ There are three roles:
   new devices and relays signed rosters, key offers and the hub's directory.
   Devices reach it over a WireGuard peer limited to the edge's own address,
   so no member traffic can flow through it.
-- **Members** are your devices: the app on Android and macOS, or the
+- **Members** are your devices: the app on Android, macOS and Linux, or the
   `island` command on any Linux machine. Each keeps one WireGuard interface
   with the hub as its main peer. Two members that have agreed a key talk
   directly; otherwise their traffic goes through the hub.
@@ -197,7 +197,7 @@ signs roster changes from the command line.
 
 ## Building the apps
 
-The app is one Flutter project for Android and macOS, in `mobile/`. It pins
+The app is one Flutter project for Android, macOS and Linux, in `mobile/`. It pins
 your deployment at build time: the edge's address and certificate, the hub's
 keys and the first lock keys. Copy the example and fill it in:
 
@@ -228,6 +228,21 @@ repository.
   `ISLAND_DEVELOPMENT_TEAM` to your team ID. The bundle identifier is
   `org.purplenoodlesoop.island`; change it in `mobile/macos` and
   `mobile/android` if you publish your own build.
+- **Linux:** `nix run .#linux-app` builds one self-extracting file,
+  `mobile/build/linux/island-linux-x86_64-linux`, with the app, its libraries
+  and the `island` command. The tunnel, the app's keys and secrets, and
+  this device's lock key live with a root helper, `island tunneld`:
+
+  ```sh
+  sudo ./island-linux-x86_64-linux tunneld install   # then log in again
+  ./island-linux-x86_64-linux desktop                # add it to the menu
+  ./island-linux-x86_64-linux
+  ```
+
+  Only members of the group `island` reach the helper, and every lock-key
+  signature asks polkit for the user's own password or fingerprint. On NixOS,
+  set `services.island.tunnel.enable` and list the users instead. The camera
+  scanner reads `v4l2src`; `ISLAND_CAMERA` names another GStreamer source.
 
 ## Development
 
@@ -248,16 +263,16 @@ single-file bundles work on a machine without Nix.
 | --- | --- |
 | `proto/` | The gRPC contract |
 | `backend/` | Haskell: the coordinator, the hub agent and the `island` CLI |
-| `mobile/` | Flutter: the app for Android and macOS |
+| `mobile/` | Flutter: the app for Android, macOS and Linux |
 | `nix/` | Builds, checks and tasks, one file per concern |
-| `nixos/module.nix` | The NixOS module |
+| `nixos/module.nix` | The NixOS modules: coordinator, agent and the app's tunnel helper |
 
 ## Status and limits
 
 island is young. Expect rough edges and breaking changes. Not done yet:
 
 - no iOS app;
-- no Linux desktop app: Linux machines join with the `island` command;
+- the Linux app is built for x86_64 only;
 - a fixed machine behind the hub's router is reached through the hub, and
   only from the local network while the hub is down;
 - the app cannot yet tell a device reached through the hub from one that is
