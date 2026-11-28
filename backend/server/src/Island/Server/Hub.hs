@@ -14,7 +14,7 @@ import Data.Map.Strict qualified as Map
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Dump (PeerState (..))
+import Island.Core.Dump (Endpoint, PeerState (..))
 import Island.Core.Peers (Wanted (..))
 import Island.Core.Roster (Admitted (..), admissible)
 import Island.Server.Config (Agent (..), Machine (..))
@@ -46,6 +46,7 @@ data Hub = Hub
   , confirmed :: TVar (Map.Map T.Text T.Text)
   , pairLock :: MVar ()
   , started :: Integer
+  , candidates :: TVar (Map.Map T.Text ([Endpoint], Integer))
   }
 
 admittedOf :: Hub -> Wire.WatchPeersResponse -> [Admitted]

@@ -10,12 +10,14 @@ module Island.Server.Network
   , requestToken
   , fromDeployment
   , readDeployment
+  , loadNetwork
   , renderInvite
   , parseInvite
   , trustingOf
   , describeNetworkError
   ) where
 
+import Control.Exception (throwIO)
 import Control.Monad (unless, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
@@ -261,6 +263,11 @@ fromDeployment json = do
 
 readDeployment :: FilePath -> IO (Either NetworkError Network)
 readDeployment path = fromDeployment <$> ByteString.readFile path
+
+loadNetwork :: FilePath -> IO Network
+loadNetwork path = do
+  bytes <- ByteString.readFile path
+  either (throwIO . userError . T.unpack . describeNetworkError) pure (either (const (fromDeployment bytes)) Right (decodeNetwork bytes))
 
 trustingOf :: Network -> Trusting
 trustingOf network =

@@ -11,9 +11,11 @@ import Control.Exception (throwIO)
 import Control.Monad (forever, unless, void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (fold)
+import Data.Map.Strict qualified as Map
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
+import Island.Core.Candidate (islandWith)
 import Island.Core.Keys (answerBytes, offerProof, paired)
 import Island.Server.Catchup (catchUp, pairDirectly)
 import Island.Server.Config (Trusting (..), readConfig)
@@ -23,8 +25,9 @@ import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Lock (LockPublic (..), Signature (..), verify)
-import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack, route)
-import Island.Server.Network (Network (..), decodeNetwork, describeNetworkError, trustingOf)
+import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack)
+import Island.Server.Network (Network (..), NetworkMachine (..), loadNetwork, trustingOf)
+import Island.Server.Reach (choose, located, route)
 import Island.Server.Roster (checkTrust)
 import Island.Server.Tagged (Remote (..), briefly, calling)
 import Island.Server.Trust (trustOf)
@@ -59,6 +62,8 @@ data Pinned = Pinned
   , edgeKey :: T.Text
   , signing :: LockPublic
   , trusting :: Trusting
+  , prefix :: Int
+  , machines :: Map.Map T.Text T.Text
   }
 
 pinnedOf :: Pins -> IO Pinned
@@ -66,10 +71,20 @@ pinnedOf = \case
   Given Flags{..} -> do
     signing <- LockPublic <$> ByteString.readFile (hubSigning </> "ed25519.pub") <*> ByteString.readFile (hubSigning </> "ml-dsa.pub")
     trusting <- readConfig trustFile >>= either (throwIO . userError . T.unpack) pure
-    pure Pinned{host, port, hubKey, edgeKey, signing, trusting}
+    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty}
   Described path -> do
-    network <- ByteString.readFile path >>= either (throwIO . userError . T.unpack . describeNetworkError) pure . decodeNetwork
-    pure Pinned{host = network.edgeAddress, port = fromIntegral network.coordinatorPort, hubKey = network.hubKey, edgeKey = network.edgeKey, signing = network.hubSigning, trusting = trustingOf network}
+    network <- loadNetwork path
+    pure
+      Pinned
+        { host = network.edgeAddress
+        , port = fromIntegral network.coordinatorPort
+        , hubKey = network.hubKey
+        , edgeKey = network.edgeKey
+        , signing = network.hubSigning
+        , trusting = trustingOf network
+        , prefix = fromIntegral network.prefix
+        , machines = Map.fromList [(machine.publicKey, machine.address) | machine <- network.machines]
+        }
 
 follow :: Journal -> Following -> IO ()
 follow journal Following{..} = do
@@ -81,11 +96,12 @@ follow journal Following{..} = do
       link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
-      mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote, signing, trust, hub, fixed = [hubKey, edgeKey], tables}
+      mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, tables}
   mapConcurrently_
     id
     [ streaming (calling remote "WatchMembers" Nothing \watched -> watched.watchMembers defMessage (meet mesh))
-    , forever (route mesh >> threadDelay 5_000_000)
+    , forever (route mesh >> choose mesh >> threadDelay 5_000_000)
+    , forever (trySync (located mesh) >>= either (\failure -> journal.write ("the hub's directory was not read: " <> T.pack (show failure)) >> threadDelay 5_000_000) (const (threadDelay 30_000_000)))
     , forever (pairNeighbours mesh >> threadDelay 5_000_000)
     , forever (rollBack mesh >> threadDelay 15_000_000)
     , forever (void (trySync (catchUp trust journal hub tables.roster)) >> threadDelay 30_000_000)
@@ -106,7 +122,7 @@ follow journal Following{..} = do
           pure (public, private, response)
     outcome <- trySync do
       previous <- currentKey mesh hubKey
-      (public, private, response) <- trySync (offered (pairDirectly mesh.hub)) >>= either (const (offered \offer -> calling mesh.remote "Pair" briefly \paring -> paring.pair offer)) pure
+      (public, private, response) <- trySync (offered (pairDirectly mesh.hub)) >>= either (const (offered \offer -> maybe (throwIO (userError "no edge to relay the offer")) (\remote -> calling remote "Pair" briefly \paring -> paring.pair offer) mesh.remote)) pure
       genuine <- verify signing (answerBytes mesh.own hubKey public (response ^. #kemCiphertext)) Signature{ed25519 = response ^. #ed25519Signature, mlDsa = response ^. #mlDsaSignature}
       unless genuine (throwIO (userError "the hub's answer is not signed by the hub"))
       secret <- decapsulate private (response ^. #kemCiphertext) >>= either (throwIO . userError . show) pure

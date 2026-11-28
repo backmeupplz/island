@@ -120,6 +120,7 @@ data Agent = Agent
   , rosterDigest :: Maybe T.Text
   , directoryKey :: Maybe T.Text
   , tunnel :: Maybe Tunnel
+  , prefix :: Maybe Int
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Agent

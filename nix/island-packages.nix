@@ -188,7 +188,10 @@ let
         filepath
         hedgehog
         island-core
+        island-proto
+        lens-family
         peculiar-rpc
+        proto-lens
         temporary
         text
       ];

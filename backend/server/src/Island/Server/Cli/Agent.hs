@@ -8,7 +8,7 @@ import Data.Foldable (for_)
 import Data.Text qualified as T
 import Island.Server.Agent (runAgent)
 import Island.Server.Cli.Options (Pins (..), TunnelFlags, buildMachines, buildTunnel, installing, loaded, lockKeysOf, machineFlags, pinFlags, placementFlag, tunnelFlags)
-import Island.Server.Config (Agent (..), Machine (..), Range (..))
+import Island.Server.Config (Agent (..), Machine (..), Range (..), Tunnel (..))
 import Island.Server.Env (Journal (..), stderrJournal)
 import Island.Server.Install (Placement, Unit (..), installUnit, required)
 import Island.Server.Kernel (netlinkWg)
@@ -120,6 +120,7 @@ install flags = do
           , rosterDigest = flags.pins.rosterDigest
           , directoryKey = flags.directoryKey
           , tunnel
+          , prefix = fmap (.prefix) tunnel
           }
   installUnit
     flags.placement

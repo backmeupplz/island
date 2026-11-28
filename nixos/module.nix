@@ -120,7 +120,7 @@ let
       minRosterVersion = cfg.minRosterVersion;
       recoveryKey = cfg.recoveryKey;
       rosterDigest = cfg.rosterDigest;
-      inherit (cfg.agent) directoryKey;
+      inherit (cfg.agent) directoryKey prefix;
       edgeKeyFile = cfg.agent.edgePresharedKeyFile;
     }
   );
@@ -281,6 +281,29 @@ in
       };
     };
 
+    machine = {
+      enable = mkEnableOption "direct links for a machine the host configures itself (one of the network descriptor's machines, with the hub as its only static peer): members pair with it straight over the island, it reports its local addresses to the hub, and every neighbour it has no fresh direct handshake with stays reachable through the hub";
+      inherit package interface;
+      network = mkOption {
+        type = types.str;
+        example = "/var/lib/island-machine/network.json";
+        description = "A file on this machine holding the island's network descriptor, in the app's deployment.json form or as `island join --invite` saves it. Its machines must list this machine's WireGuard key; the hub's directory key and the lock keys come from it.";
+      };
+      port = mkOption {
+        type = types.port;
+        default = 740;
+        description = "The network descriptor's deliverPort, where members pair with this machine on its island address; the module opens it on the interface.";
+      };
+      keep = mkOption {
+        type = types.listOf types.str;
+        default = map (peer: peer.publicKey) (
+          config.networking.wireguard.interfaces.${cfg.machine.interface}.peers or [ ]
+        );
+        defaultText = lib.literalExpression "the public keys of networking.wireguard.interfaces.<interface>.peers";
+        description = "Peers the host configures on the interface, which the service never touches. Every other peer on the interface is a neighbour it added, and it removes those when it starts and stops.";
+      };
+    };
+
     agent = {
       enable = mkEnableOption "the island's agent, on the hub";
       inherit package interface;
@@ -321,6 +344,11 @@ in
         type = types.listOf machine;
         default = [ ];
         description = "Peers the host declares itself, which the agent never removes.";
+      };
+      prefix = mkOption {
+        type = types.ints.between 8 30;
+        default = 24;
+        description = "The island subnet's prefix length; members' local addresses inside it are never signed into the directory.";
       };
       directoryKey = mkOption {
         type = types.nullOr types.str;
@@ -419,6 +447,37 @@ in
             RestartSec = 5;
           };
       };
+    })
+
+    (mkIf cfg.machine.enable {
+      systemd.services.island-machine = {
+        description = "Direct links between this machine and the island's members";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "wireguard-${cfg.machine.interface}.service" ];
+        wants = [ "wireguard-${cfg.machine.interface}.service" ];
+        serviceConfig = hardening // {
+          ExecStart = lib.concatStringsSep " " (
+            [
+              "${cfg.machine.package}/bin/island machine"
+              "--network ${cfg.machine.network}"
+              "--interface ${cfg.machine.interface}"
+            ]
+            ++ map (key: "--keep ${key}") cfg.machine.keep
+          );
+          MemoryMax = "256M";
+          AmbientCapabilities = [
+            "CAP_NET_ADMIN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          CapabilityBoundingSet = [
+            "CAP_NET_ADMIN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+      networking.firewall.interfaces.${cfg.machine.interface}.allowedTCPPorts = [ cfg.machine.port ];
     })
 
     (mkIf cfg.agent.enable {

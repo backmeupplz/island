@@ -6,6 +6,7 @@ module Island.Server.Kernel
   , encodeKey
   , resolveDestination
   , parseIp
+  , localAddresses
   ) where
 
 import Control.Exception (IOException, try)
@@ -23,10 +24,11 @@ import Island.Core.Address (Address (..), parseAddress)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, decodeGeneric, dumpFlags, encodeGeneric)
 import Island.Core.Peers (Wanted (..))
+import Island.Core.Route (decodeAddress, dumpAddressKind, dumpRequest)
 import Island.Core.WireGuard
-import Island.Server.Netlink (Channel, exchange, genericFamily, resolveFamily, withChannel)
+import Island.Server.Netlink (Channel, exchange, genericFamily, resolveFamily, routeFamily, withChannel)
 import Island.Server.Wg (Wg (..), WgError (..))
-import Network.Socket (AddrInfo (..), AddrInfoFlag (..), SockAddr (..), SocketType (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
+import Network.Socket (AddrInfo (..), AddrInfoFlag (..), SockAddr (..), SocketType (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple, ifNameToIndex)
 import System.Entropy (getEntropy)
 
 wireguard :: (Channel -> Word16 -> IO (Either NetlinkError a)) -> IO (Either NetlinkError a)
@@ -44,6 +46,11 @@ decodeKey :: T.Text -> Either NetlinkError ByteString.ByteString
 decodeKey text = case Base64.decode (TE.encodeUtf8 (T.strip text)) of
   Right key | ByteString.length key == 32 -> Right key
   _ -> Left NotAKey
+
+localAddresses :: T.Text -> IO (Either NetlinkError [IpAddress])
+localAddresses interface = do
+  index <- fmap fromIntegral <$> ifNameToIndex (T.unpack interface)
+  withChannel routeFamily \channel -> fmap (\messages -> [entry.address | message <- messages, Just (at, entry) <- [decodeAddress message.payload], Just at /= index]) <$> exchange channel dumpAddressKind dumpFlags dumpRequest
 
 encodeKey :: ByteString.ByteString -> T.Text
 encodeKey = TE.decodeUtf8 . Base64.encode
@@ -96,6 +103,7 @@ netlinkWg =
     , privateKey = \interface -> kernel ((>>= maybe (Left (MissingAttribute 3)) (Right . encodeKey) . (.privateKey)) <$> deviceOf interface)
     , presharedKeys = \interface -> kernel (fmap (Map.fromList . fmap (\peer -> (encodeKey peer.publicKey, encodeKey peer.presharedKey)) . filter (ByteString.any (/= 0) . (.presharedKey)) . (.peers)) <$> deviceOf interface)
     , secret = Right . encodeKey <$> getEntropy 32
+    , listenPort = \interface -> kernel ((>>= maybe (Left (MissingAttribute 6)) (Right . fromIntegral) . (.listenPort)) <$> deviceOf interface)
     }
  where
   kernel = fmap (first KernelFailed)

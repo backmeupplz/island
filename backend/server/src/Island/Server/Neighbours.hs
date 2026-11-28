@@ -5,12 +5,17 @@ module Island.Server.Neighbours
   , meet
   , pairNeighbours
   , rollBack
-  , route
+  , prune
+  , forget
   , setPsk
   , currentKey
   , handshakeOf
   , adopt
   , identityKey
+  , neighbours
+  , publicOf
+  , handshakes
+  , report
   ) where
 
 import Control.Applicative ((<|>))
@@ -25,17 +30,19 @@ import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
+import Island.Core.Candidate (Trial, chosen)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Keys (answerBytes, answerProof, identityProof, offerDigest, offerProof, paired)
-import Island.Core.Mesh (direct)
 import Island.Core.Roster (Admitted (..), Roster (..))
+import Island.Core.WireGuard (Allowed, IpAddress)
 import Island.Server.Catchup (catchUp, heard)
 import Island.Server.Coordinator (IslandClient (..))
-import Island.Server.Directory (verifyDirectory)
 import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.Kem (Encapsulated (..), decapsulate, encapsulate, keyPair)
 import Island.Server.Lock (LockPublic)
+import Island.Server.MachineService (MachineClient (..), withMachine)
 import Island.Server.Roster (Trust, Verified (..))
+import Island.Server.Sightings (verifyDirectory)
 import Island.Server.Tagged (Remote, briefly, calling)
 import Island.Server.Wg (Wg (..), WgError, describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -47,11 +54,13 @@ data Mesh = Mesh
   , interface :: T.Text
   , own :: T.Text
   , hubKey :: T.Text
-  , remote :: Remote
+  , remote :: Maybe Remote
   , signing :: LockPublic
   , trust :: Trust
   , hub :: (T.Text, Int)
   , fixed :: [T.Text]
+  , island :: Allowed
+  , machines :: Map.Map T.Text T.Text
   , tables :: Tables
   }
 
@@ -63,21 +72,45 @@ data Tables = Tables
   , routed :: TVar (Set.Set T.Text)
   , pending :: TVar (Map.Map T.Text (T.Text, Integer, T.Text))
   , confirmed :: TVar (Map.Map T.Text T.Text)
+  , candidates :: TVar (Map.Map T.Text [Endpoint])
+  , taking :: TVar (Map.Map T.Text Endpoint)
+  , trials :: TVar (Map.Map T.Text Trial)
+  , addresses :: TVar [IpAddress]
   }
 
 newTables :: IO Tables
-newTables = Tables <$> newTVarIO Nothing <*> newTVarIO Map.empty <*> newTVarIO Map.empty <*> newTVarIO Set.empty <*> newTVarIO Set.empty <*> newTVarIO Map.empty <*> newTVarIO Map.empty
+newTables =
+  Tables
+    <$> newTVarIO Nothing
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Set.empty
+    <*> newTVarIO Set.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO []
 
 neighbours :: Mesh -> IO (Map.Map T.Text T.Text)
 neighbours mesh = do
   held <- readTVarIO mesh.tables.roster
-  pure (Map.fromList [(member.publicKey, member.address) | member <- foldMap (.roster.members) held, member.publicKey `notElem` (mesh.own : mesh.fixed)])
+  taking <- readTVarIO mesh.tables.taking
+  let members = Map.fromList [(member.publicKey, member.address) | member <- foldMap (.roster.members) held]
+  pure (Map.filterWithKey (\key _ -> key `notElem` (mesh.own : mesh.fixed)) (members <> Map.restrictKeys mesh.machines (Map.keysSet taking)))
+
+publicOf :: Mesh -> T.Text -> IO (Maybe Endpoint)
+publicOf mesh peer = (<|>) . Map.lookup peer <$> readTVarIO mesh.tables.endpoints <*> (Map.lookup peer <$> readTVarIO mesh.tables.taking)
 
 install :: Mesh -> T.Text -> IO ()
 install mesh peer = do
   key <- Map.lookup peer <$> readTVarIO mesh.tables.pairs
-  endpoint <- Map.lookup peer <$> readTVarIO mesh.tables.endpoints
-  for_ key \psk -> setPsk mesh peer psk endpoint
+  trial <- Map.lookup peer <$> readTVarIO mesh.tables.trials
+  public <- publicOf mesh peer
+  states <- mesh.wg.peers mesh.interface
+  let present = [at | Right listed <- [states], state <- listed, state.publicKey == peer, Just at <- [state.endpoint]]
+  for_ key \psk -> setPsk mesh peer psk (if null present then fmap chosen trial <|> public else Nothing)
 
 adopt :: Mesh -> T.Text -> Maybe T.Text -> T.Text -> IO ()
 adopt mesh peer previous key = do
@@ -91,6 +124,22 @@ adopt mesh peer previous key = do
       install mesh peer
   mesh.journal.write ((if peer == mesh.hubKey then "paired with the hub" else "paired with a neighbour ") <> (if peer == mesh.hubKey then "" else peer))
 
+prune :: Mesh -> IO ()
+prune mesh = do
+  wanted <- neighbours mesh
+  listed <- readTVarIO mesh.tables.pairs
+  for_ (Map.keys (Map.difference listed wanted)) \gone -> do
+    atomically do
+      modifyTVar' mesh.tables.pairs (Map.delete gone)
+      modifyTVar' mesh.tables.trials (Map.delete gone)
+    report mesh (mesh.wg.removePeer mesh.interface gone)
+
+forget :: Mesh -> IO ()
+forget mesh =
+  mesh.wg.peers mesh.interface >>= \case
+    Left failure -> mesh.journal.write (describeWgError failure)
+    Right states -> for_ [state.publicKey | state <- states, state.publicKey `notElem` (mesh.own : mesh.fixed)] (report mesh . mesh.wg.removePeer mesh.interface)
+
 meet :: Mesh -> Wire.WatchMembersResponse -> IO ()
 meet mesh message = do
   now <- systemClock.now
@@ -102,11 +151,8 @@ meet mesh message = do
     atomically (writeTVar mesh.tables.endpoints (Map.fromList [(entry ^. #publicKey, Endpoint{host = entry ^. #host, port = fromIntegral (entry ^. #port)}) | entry <- directory ^. #seen, entry ^. #publicKey /= mesh.own]))
     unless (T.null (directory ^. #hubHost)) do
       report mesh (mesh.wg.setEndpoint mesh.interface mesh.hubKey Endpoint{host = directory ^. #hubHost, port = fromIntegral (directory ^. #hubPort)} Nothing)
+  prune mesh
   wanted <- neighbours mesh
-  listed <- readTVarIO mesh.tables.pairs
-  for_ (Map.keys (Map.difference listed wanted)) \gone -> do
-    atomically (modifyTVar' mesh.tables.pairs (Map.delete gone))
-    report mesh (mesh.wg.removePeer mesh.interface gone)
   for_ (take 16 (message ^. #offers)) \offer -> do
     let from = offer ^. #fromKey
     fresh <- atomically do
@@ -124,7 +170,7 @@ meet mesh message = do
         encapsulated <- encapsulate (offer ^. #kemPublicKey) >>= either (throwIO . userError . show) pure
         key <- either (throwIO . userError . show) pure (paired mesh.own from encapsulated.secret)
         let bytes = answerBytes from mesh.own (offer ^. #kemPublicKey) encapsulated.ciphertext
-        void (calling mesh.remote "Answer" briefly \remote -> remote.answer (defMessage & #offer .~ offer ^. #offer & #kemCiphertext .~ encapsulated.ciphertext & #proof .~ fold (identity >>= (`answerProof` bytes))))
+        for_ mesh.remote \remote -> void (calling remote "Answer" briefly \relay -> relay.answer (defMessage & #offer .~ offer ^. #offer & #kemCiphertext .~ encapsulated.ciphertext & #proof .~ fold (identity >>= (`answerProof` bytes))))
         adopt mesh from current key
       either (\failure -> mesh.journal.write ("a neighbour's pair offer was not answered: " <> T.pack (show failure))) pure outcome
   for_ (Map.keys wanted) (install mesh)
@@ -134,12 +180,16 @@ pairNeighbours mesh = do
   wanted <- neighbours mesh
   kept <- readTVarIO mesh.tables.pairs
   now <- systemClock.now
-  for_ [peer | peer <- Map.keys wanted, Map.notMember peer kept, mesh.own < peer] \peer -> do
+  for_ [peer | peer <- Map.keys wanted, Map.notMember peer kept, mesh.own < peer || Map.member peer mesh.machines] \peer -> do
     outcome <- trySync do
       (public, private) <- keyPair >>= either (throwIO . userError . show) pure
       previous <- currentKey mesh peer
       identity <- identityKey mesh peer
-      response <- calling mesh.remote "Pair" briefly \remote -> remote.pair (defMessage & #peerKey .~ peer & #kemPublicKey .~ public & #issuedUnix .~ fromIntegral now & #proof .~ fold (identity >>= \key -> offerProof key mesh.own peer public now))
+      let offer = defMessage & #peerKey .~ peer & #kemPublicKey .~ public & #issuedUnix .~ fromIntegral now & #proof .~ fold (identity >>= \key -> offerProof key mesh.own peer public now)
+      response <- case (Map.lookup peer mesh.machines, mesh.remote) of
+        (Just address, _) -> withMachine address (snd mesh.hub) \machine -> (^. #answer) <$> machine.pair (defMessage & #offer .~ offer)
+        (Nothing, Just remote) -> calling remote "Pair" briefly \relay -> relay.pair offer
+        (Nothing, Nothing) -> throwIO (userError "no way to reach the neighbour")
       let bytes = answerBytes mesh.own peer public (response ^. #kemCiphertext)
           proven = any (\key -> answerProof key bytes == Just (response ^. #proof)) identity
       unless proven (throwIO (userError "the answer carries no valid proof"))
@@ -171,22 +221,6 @@ rollBack mesh = do
 
 handshakeOf :: Mesh -> T.Text -> IO Integer
 handshakeOf mesh peer = sum . lookup peer <$> handshakes mesh
-
-route :: Mesh -> IO ()
-route mesh = do
-  wanted <- neighbours mesh
-  kept <- readTVarIO mesh.tables.pairs
-  let known = Map.restrictKeys wanted (Map.keysSet kept)
-  seen <- handshakes mesh
-  now <- systemClock.now
-  let fresh = direct now [(key, handshake) | (key, handshake) <- seen, Map.member key known]
-  current <- readTVarIO mesh.tables.routed
-  for_ (Map.toList known) \(key, address) -> do
-    let should = Set.member key fresh
-    unless (should == Set.member key current) do
-      report mesh (if should then mesh.wg.setRoute mesh.interface key address else mesh.wg.clearRoute mesh.interface key)
-      mesh.journal.write ((if should then "direct to " else "through the hub to ") <> address)
-  atomically (writeTVar mesh.tables.routed fresh)
 
 handshakes :: Mesh -> IO [(T.Text, Integer)]
 handshakes mesh =

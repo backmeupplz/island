@@ -67,7 +67,7 @@ restore daemon each = do
         , again.owner == each.owner -> do
             still <- wantedBy daemon.settings.state again.owner
             gone <- null <$> ifNameToIndex (T.unpack daemon.settings.interface)
-            if still && gone then (held,) . Just <$> applyQuick daemon.settings.interface again.edge again.quick else pure (held, Nothing)
+            if still && gone then (held,) . Just <$> applyQuick daemon.settings.interface again.edge Nothing again.quick else pure (held, Nothing)
       _ -> pure (held, Nothing)
     case outcome of
       Just (Right ()) -> do
@@ -140,7 +140,7 @@ watchdog daemon = forever do
         | not current.trimmed
         , length current.quick.peers > 2 -> do
             let alone = keepPeers 2 current.quick
-            applyQuick daemon.settings.interface current.edge alone >>= \case
+            applyQuick daemon.settings.interface current.edge (Just current.quick) alone >>= \case
               Left problem -> do
                 note daemon current.owner "watchdog" True ("the neighbours could not be dropped: " <> describeApplyError problem)
                 pure (Just current)

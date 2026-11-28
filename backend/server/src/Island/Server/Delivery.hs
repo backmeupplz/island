@@ -25,6 +25,7 @@ import Island.Server.Hub (Hub (..), admittedOf, applyMembers)
 import Island.Server.HubService (HubServer (..))
 import Island.Server.Pairs (durably)
 import Island.Server.Roster (Verified (..), lockdown, verifySigned)
+import Island.Server.Sightings (directoryWith)
 import Island.Server.Tagged (briefly, calling)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -38,6 +39,7 @@ delivery hub current =
     , current = \_ _ -> (\held -> defMessage & #maybe'roster .~ fmap (.signed) held) <$> readTVarIO current
     , history = \_ request -> (\rosters -> defMessage & #rosters .~ rosters) <$> historyAfter hub (request ^. #after)
     , pair = pairDirect hub current
+    , directory = directoryWith hub current
     }
 
 pairDirect :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubPairRequest -> IO Wire.HubPairResponse

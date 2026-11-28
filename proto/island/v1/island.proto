@@ -84,6 +84,45 @@ service Hub {
   // A member's offer made straight to the hub over their working link, so the
   // edge cannot hold the link down by dropping the answer.
   rpc Pair(HubPairRequest) returns (HubPairResponse);
+
+  // Takes the caller's local candidates and returns the hub's directory with
+  // the candidates of every member and of every machine taking part, signed
+  // like the one the edge relays. Only for members and the machines the hub
+  // declares, never the edge, and never relayed by it, so the edge does not
+  // learn anyone's local network.
+  rpc Directory(HubDirectoryRequest) returns (HubDirectoryResponse);
+}
+
+// Served by a machine that takes part in direct links, on its island address
+// and the hub's port for `Hub`, so members agree a pair key with it over their
+// link through the hub, never through the edge.
+service Machine {
+  rpc Pair(MachinePairRequest) returns (MachinePairResponse);
+}
+
+message MachinePairRequest {
+  PairRequest offer = 1;
+}
+
+message MachinePairResponse {
+  // Proven under the pair's proof key, as a member's answer is.
+  PairResponse answer = 1;
+}
+
+message HubDirectoryRequest {
+  // The caller's addresses on its local networks, each with its WireGuard
+  // listen port: private and link-local IPv4, and unique local or global
+  // IPv6. The hub keeps at most eight and drops anything else.
+  repeated Candidate candidates = 1;
+}
+
+message HubDirectoryResponse {
+  SignedDirectory directory = 1;
+}
+
+message Candidate {
+  string host = 1;
+  uint32 port = 2;
 }
 
 message HubPairRequest {
@@ -253,6 +292,9 @@ message Seen {
   string public_key = 1;
   string host = 2;
   uint32 port = 3;
+  // The member's own local candidates, as it reported them to the hub; only
+  // in the directory the hub serves itself.
+  repeated Candidate candidates = 4;
 }
 
 message SignedDirectory {

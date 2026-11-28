@@ -1,0 +1,131 @@
+module Island.Server.Sightings
+  ( Sighting (..)
+  , View (..)
+  , signView
+  , sightingsOf
+  , verifyDirectory
+  , viewOf
+  , directoryWith
+  , islandOf
+  ) where
+
+import Control.Applicative ((<|>))
+import Control.Concurrent.STM (TVar, atomically, modifyTVar', readTVarIO)
+import Data.ByteString qualified as ByteString
+import Data.Foldable (find)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
+import Data.ProtoLens.Labels ()
+import Data.Set qualified as Set
+import Data.Text qualified as T
+import Data.Word (Word64)
+import Island.Core.Candidate (accepted, islandWith)
+import Island.Core.Dump (Endpoint (..), PeerState (..))
+import Island.Core.Roster (Admitted (..), Roster (..), directoryBytes, rosterDigest)
+import Island.Core.WireGuard (Allowed)
+import Island.Server.Caller (addressOf)
+import Island.Server.Config (Agent (..), Machine (..))
+import Island.Server.Env (Clock (..), systemClock)
+import Island.Server.Hub (Hub (..))
+import Island.Server.Lock (LockPrivate, LockPublic, Signature (..), sign, verify)
+import Island.Server.Roster (Verified (..))
+import Island.Server.Wg (Wg (..))
+import Lens.Family2 ((&), (.~), (^.))
+import Peculiar.Rpc qualified as Rpc
+import Proto.Island.V1.Island qualified as Wire
+
+data Sighting = Sighting
+  { publicKey :: T.Text
+  , endpoint :: Endpoint
+  , candidates :: [Endpoint]
+  }
+  deriving stock (Eq, Show)
+
+data View = View
+  { issued :: Integer
+  , seen :: [Sighting]
+  , version :: Word64
+  , digest :: ByteString.ByteString
+  , hub :: Maybe (T.Text, Int)
+  }
+  deriving stock (Eq, Show)
+
+signView :: LockPrivate -> View -> IO (Maybe Wire.SignedDirectory)
+signView private view = do
+  let directory =
+        encodeMessage
+          ( defMessage
+              & #issuedUnix .~ fromIntegral view.issued
+              & #seen .~ fmap seenOf view.seen
+              & #rosterVersion .~ view.version
+              & #rosterDigest .~ view.digest
+              & #hubHost .~ maybe "" fst view.hub
+              & #hubPort .~ maybe 0 (fromIntegral . snd) view.hub
+              :: Wire.Directory
+          )
+  fmap (\signature -> defMessage & #directory .~ directory & #ed25519Signature .~ signature.ed25519 & #mlDsaSignature .~ signature.mlDsa) <$> sign private (directoryBytes directory)
+ where
+  seenOf sighting =
+    defMessage
+      & #publicKey .~ sighting.publicKey
+      & #host .~ sighting.endpoint.host
+      & #port .~ fromIntegral sighting.endpoint.port
+      & #candidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- sighting.candidates]
+
+sightingsOf :: Allowed -> Wire.Directory -> [Sighting]
+sightingsOf island directory =
+  [ Sighting
+      { publicKey = entry ^. #publicKey
+      , endpoint = Endpoint{host = entry ^. #host, port = fromIntegral (entry ^. #port)}
+      , candidates = accepted island [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- entry ^. #candidates, candidate ^. #port <= 65535]
+      }
+  | entry <- directory ^. #seen
+  , entry ^. #port <= 65535
+  ]
+
+islandOf :: Agent -> Allowed
+islandOf config = islandWith config.hubAddress (fromMaybe 24 config.prefix)
+
+viewOf :: Hub -> Maybe Verified -> Bool -> IO View
+viewOf hub held local = do
+  now <- systemClock.now
+  members <- readTVarIO hub.members
+  states <- hub.wg.peers hub.config.interface
+  endpoint <- readTVarIO hub.publicEndpoint
+  reported <- if local then Map.filter (\(_, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
+  let declared = Set.fromList [machine.publicKey | machine <- hub.config.machines, machine.publicKey /= hub.config.edge.publicKey]
+      approved = Set.fromList (fmap (.publicKey) members) <> Set.intersection declared (Map.keysSet reported)
+      seen =
+        [ Sighting{publicKey = state.publicKey, endpoint = at, candidates = foldMap fst (Map.lookup state.publicKey reported)}
+        | Right listed <- [states]
+        , state <- listed
+        , Set.member state.publicKey approved
+        , now - state.latestHandshake < 180
+        , Just at <- [state.endpoint]
+        ]
+      (version, digest) = maybe (0, mempty) (\verified -> (verified.roster.version, rosterDigest (verified.signed ^. #roster))) held
+  pure View{issued = now, seen, version, digest, hub = endpoint}
+
+directoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubDirectoryRequest -> IO Wire.HubDirectoryResponse
+directoryWith hub current context request = do
+  members <- readTVarIO hub.members
+  let caller = addressOf context
+      machines = [machine | machine <- hub.config.machines, machine.address /= hub.config.edge.address, machine.publicKey /= hub.config.edge.publicKey]
+      key =
+        (.publicKey) <$> find (\member -> Just member.address == caller) members
+          <|> (.publicKey) <$> find (\machine -> Just machine.address == caller) machines
+  reporter <- maybe (Rpc.throwRpc Rpc.PermissionDenied "this call is for island members") pure key
+  now <- systemClock.now
+  let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- request ^. #candidates, candidate ^. #port <= 65535]
+  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, now) . Map.filter (\(_, at) -> now - at < 300)))
+  view <- readTVarIO current >>= \held -> viewOf hub held True
+  signed <- signView hub.signing view >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
+  pure (defMessage & #directory .~ signed)
+
+verifyDirectory :: LockPublic -> Integer -> Wire.SignedDirectory -> IO (Maybe Wire.Directory)
+verifyDirectory public now signed = do
+  genuine <- verify public (directoryBytes (signed ^. #directory)) Signature{ed25519 = signed ^. #ed25519Signature, mlDsa = signed ^. #mlDsaSignature}
+  pure case decodeMessage (signed ^. #directory) of
+    Right (directory :: Wire.Directory) | genuine && abs (now - fromIntegral (directory ^. #issuedUnix)) < 300 -> Just directory
+    _ -> Nothing

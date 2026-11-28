@@ -75,6 +75,9 @@ library
         Island.Server.Link
         Island.Server.Lock
         Island.Server.Lockdown
+        Island.Server.Machine
+        Island.Server.MachinePairs
+        Island.Server.MachineService
         Island.Server.Member
         Island.Server.Messages
         Island.Server.Neighbours
@@ -84,11 +87,13 @@ library
         Island.Server.Pairs
         Island.Server.Qr
         Island.Server.Random
+        Island.Server.Reach
         Island.Server.Relay
         Island.Server.Roster
         Island.Server.Rotation
         Island.Server.Serve
         Island.Server.Served
+        Island.Server.Sightings
         Island.Server.Store
         Island.Server.Tagged
         Island.Server.Trust
@@ -147,7 +152,7 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    other-modules:    Descriptor
+    other-modules:    Candidates, Descriptor
     ghc-options:      -threaded
     default-extensions: TemplateHaskell
     build-depends:
@@ -158,8 +163,11 @@ test-suite island-server-test
         filepath,
         hedgehog,
         island-core,
+        island-proto,
         island-server,
+        lens-family,
         peculiar-rpc,
+        proto-lens,
         temporary,
         text
 

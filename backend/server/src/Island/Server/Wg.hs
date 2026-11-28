@@ -18,6 +18,7 @@ import System.FilePath ((</>))
 import System.IO (hClose, hPutStr)
 import System.IO.Temp (withTempFile)
 import System.Process (readProcessWithExitCode)
+import Text.Read (readMaybe)
 
 data WgError
   = WgFailed [T.Text] T.Text
@@ -37,6 +38,7 @@ data Wg = Wg
   , privateKey :: T.Text -> IO (Either WgError T.Text)
   , presharedKeys :: T.Text -> IO (Either WgError (Map.Map T.Text T.Text))
   , secret :: IO (Either WgError T.Text)
+  , listenPort :: T.Text -> IO (Either WgError Int)
   }
 
 class HasWg env where
@@ -83,6 +85,7 @@ systemWg binary scratch =
     , ownKey = \interface -> fmap T.strip <$> run ["show", interface, "public-key"]
     , privateKey = \interface -> fmap T.strip <$> run ["show", interface, "private-key"]
     , secret = fmap T.strip <$> run ["genpsk"]
+    , listenPort = \interface -> (>>= \output -> maybe (Left (WgFailed ["show", interface, "listen-port"] output)) Right (readMaybe (T.unpack (T.strip output)))) <$> run ["show", interface, "listen-port"]
     }
  where
   keyed output = Map.fromList [(key, psk) | line <- T.lines output, [key, psk] <- [T.splitOn "\t" line], psk /= "(none)"]

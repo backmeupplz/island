@@ -48,12 +48,13 @@ runAgent config journal wg = do
   accepting <- newMVar ()
   pairLock <- newMVar ()
   publicEndpoint <- newTVarIO Nothing
+  candidates <- newTVarIO Map.empty
   started <- systemClock.now
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
   let remote = Remote{host = config.coordinator, port = config.port, base}
-      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started}
+      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates}
       link =
         Link
           { interface = config.interface
@@ -70,7 +71,7 @@ runAgent config journal wg = do
   running
     stop
     [Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.host = config.hubAddress, Rpc.port = config.deliver}) [Rpc.endpoint (delivery hub current)]]
-    [watching hub current, keepRotating systemClock journal wg link, keepPublishing hub current signing, keepLearning hub, keepRollingBack hub]
+    [watching hub current, keepRotating systemClock journal wg link, keepPublishing hub current, keepLearning hub, keepRollingBack hub]
  where
   untilKnown =
     wg.ownKey config.interface >>= \case

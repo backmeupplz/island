@@ -70,16 +70,19 @@ peerOf peer = do
 indexOf :: T.Text -> IO (Maybe Word32)
 indexOf interface = fmap fromIntegral <$> ifNameToIndex (T.unpack interface)
 
-applyQuick :: T.Text -> Maybe EdgeRule -> Quick -> IO (Either ApplyError ())
-applyQuick interface edge quick = try do
+applyQuick :: T.Text -> Maybe EdgeRule -> Maybe Quick -> Quick -> IO (Either ApplyError ())
+applyQuick interface edge previous quick = try do
   privateKey <- key quick.privateKey
   addresses <- traverse cidr quick.addresses
-  wanted <- traverse peerOf quick.peers
+  made <- traverse peerOf quick.peers
   present <- indexOf interface
   when (isNothing present) (void (routed linkKind (ackFlag .|. exclusiveFlags) (newLink interface)))
   index <- indexOf interface >>= maybe (throwIO (Rejected (NoInterface interface))) pure
   existing <- kernel (deviceOf interface)
-  let keys = Set.fromList (fmap (.publicKey) wanted)
+  let unmoved = Set.fromList [peer.publicKey | before <- foldMap (.peers) previous, peer <- quick.peers, peer.publicKey == before.publicKey, peer.endpoint == before.endpoint]
+      known = Set.fromList (fmap (.publicKey) existing.peers)
+      wanted = [if Set.member peer.publicKey unmoved && Set.member update.publicKey known then PeerUpdate{publicKey = update.publicKey, remove = update.remove, presharedKey = update.presharedKey, endpoint = Nothing, keepalive = update.keepalive, allowed = update.allowed} else update | (peer, update) <- zip quick.peers made]
+      keys = Set.fromList (fmap (.publicKey) wanted)
       stale = [(peerUpdate old.publicKey){remove = True} | old <- existing.peers, Set.notMember old.publicKey keys]
   kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = fromIntegral <$> quick.listenPort, peers = stale <> wanted})
   held <- addressesOn index <$> routed dumpAddressKind dumpFlags dumpRequest

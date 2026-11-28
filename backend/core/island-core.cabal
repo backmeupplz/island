@@ -48,6 +48,7 @@ library
     exposed-modules:
         Island.Core.Address
         Island.Core.Authority
+        Island.Core.Candidate
         Island.Core.Dump
         Island.Core.EdgeFilter
         Island.Core.Enum
@@ -104,5 +105,19 @@ test-suite island-core-netlink-test
     build-depends:
         base,
         bytestring,
+        hedgehog,
+        island-core
+
+test-suite island-core-candidate-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Candidates.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        bytestring,
+        containers,
         hedgehog,
         island-core

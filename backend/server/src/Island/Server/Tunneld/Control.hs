@@ -60,7 +60,7 @@ applying daemon caller text edge = case (parseQuick text, maybe (Right Nothing) 
       True -> modifyMVar daemon.applied \current -> do
         up <- present daemon
         let address = (.address) <$> rule
-        applyQuick daemon.settings.interface rule quick >>= \case
+        applyQuick daemon.settings.interface rule (if up then fmap (.quick) current else Nothing) quick >>= \case
           Left problem -> do
             note daemon caller.uid "tunnel" True ("applying failed: " <> describeApplyError problem)
             writeIORef daemon.failure (Just (describeApplyError problem))

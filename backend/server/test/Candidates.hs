@@ -1,0 +1,76 @@
+module Candidates
+  ( candidateTests
+  ) where
+
+import Data.ByteString qualified as ByteString
+import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
+import Data.ProtoLens.Labels ()
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Hedgehog
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Island.Core.Candidate (islandWith)
+import Island.Core.Dump (Endpoint (..))
+import Island.Server.Sightings (Sighting (..), View (..), sightingsOf, signView, verifyDirectory)
+import Island.Server.Lock (lockKeyPair)
+import Lens.Family2 ((&), (.~), (^.))
+import Proto.Island.V1.Island qualified as Wire
+
+candidateTests :: Group
+candidateTests = $$discover
+
+genLocal :: Gen Endpoint
+genLocal = do
+  host <-
+    Gen.choice
+      [ (\c d -> T.intercalate "." (fmap (T.pack . show) [192, 168, c, d :: Int])) <$> Gen.int (Range.linear 0 255) <*> Gen.int (Range.linear 1 254)
+      , (\b -> "fd00:" <> T.pack (show b) <> "::1") <$> Gen.int (Range.linear 1 9999)
+      ]
+  Endpoint host <$> Gen.word16 (Range.linear 1 65535)
+
+genSighting :: Gen Sighting
+genSighting =
+  Sighting
+    <$> (TE.decodeUtf8 <$> Gen.utf8 (Range.singleton 8) Gen.alphaNum)
+    <*> (Endpoint "198.51.100.7" <$> Gen.word16 (Range.linear 1 65535))
+    <*> (Gen.list (Range.linear 0 8) genLocal >>= \offered -> pure (dedupe offered))
+ where
+  dedupe = foldr (\endpoint kept -> endpoint : filter (/= endpoint) kept) []
+
+genView :: Integer -> Gen View
+genView now = View now <$> Gen.list (Range.linear 0 6) genSighting <*> Gen.word64 (Range.linear 0 99) <*> Gen.bytes (Range.singleton 32) <*> pure (Just ("203.0.113.4", 51820))
+
+prop_signed_candidates_reach_members_unchanged :: Property
+prop_signed_candidates_reach_members_unchanged = withTests 20 $ property do
+  (public, private) <- evalMaybe =<< evalIO lockKeyPair
+  view <- forAll (genView 1_800_000_000)
+  signed <- evalMaybe =<< evalIO (signView private view)
+  directory <- evalMaybe =<< evalIO (verifyDirectory public 1_800_000_000 signed)
+  sightingsOf (islandWith "10.66.0.1" 24) directory === view.seen
+
+prop_altered_candidates_are_refused :: Property
+prop_altered_candidates_are_refused = withTests 20 $ property do
+  (public, private) <- evalMaybe =<< evalIO lockKeyPair
+  view <- forAll (genView 1_800_000_000)
+  extra <- forAll genLocal
+  signed <- evalMaybe =<< evalIO (signView private view)
+  decoded <- evalEither (decodeMessage (signed ^. #directory) :: Either String Wire.Directory)
+  let moved = [candidateOf extra]
+      altered = decoded & #seen .~ (case decoded ^. #seen of first : rest -> (first & #candidates .~ moved) : rest; [] -> [(defMessage :: Wire.Seen) & #publicKey .~ "stranger" & #candidates .~ moved])
+      forged = signed & #directory .~ encodeMessage altered
+  if encodeMessage altered == signed ^. #directory
+    then success
+    else (=== Nothing) =<< evalIO (verifyDirectory public 1_800_000_000 forged)
+ where
+  candidateOf endpoint = (defMessage :: Wire.Candidate) & #host .~ endpoint.host & #port .~ fromIntegral endpoint.port
+
+prop_a_member_reads_only_local_candidates :: Property
+prop_a_member_reads_only_local_candidates = withTests 1 $ property do
+  (public, private) <- evalMaybe =<< evalIO lockKeyPair
+  let offered = [Endpoint "192.168.1.23" 51820, Endpoint "203.0.113.9" 51820, Endpoint "10.66.0.40" 51820, Endpoint "fe80::1" 51820]
+      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered] 3 (ByteString.replicate 32 1) Nothing
+  signed <- evalMaybe =<< evalIO (signView private view)
+  directory <- evalMaybe =<< evalIO (verifyDirectory public 1_800_000_000 signed)
+  fmap (.candidates) (sightingsOf (islandWith "10.66.0.1" 24) directory) === [[Endpoint "192.168.1.23" 51820]]
+  (=== Nothing) =<< evalIO (verifyDirectory public (1_800_000_000 + 400) signed)

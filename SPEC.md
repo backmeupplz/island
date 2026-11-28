@@ -63,6 +63,38 @@ No traffic but the coordinator's messages ever reaches the edge.
     fresh; its `/32` moves to the neighbour's peer only then, and back after
     the handshake goes stale. The hub is the only fallback. Nothing between
     members ever passes the edge.
+- **Local candidates.** Behind one router the hub sees every device at the
+  router's address, which leads nowhere from inside, so the hub's view alone
+  never links two devices on the same network. Every member, and every
+  machine taking part (below), reports its own local candidates to the hub
+  on `Hub.Directory`, over its link to the hub and so bound to the address
+  the tunnel authenticated: its private (RFC 1918) and link-local IPv4
+  addresses and its unique local or global IPv6 addresses, each with its
+  WireGuard listen port. IPv6 link-local addresses are left out, since they
+  mean nothing without the reporter's interface. The hub keeps at most
+  eight per reporter for five minutes, drops anything else and anything
+  inside the island's subnet, and answers with its directory carrying every
+  member's and every taking part machine's candidates beside the public
+  endpoints, signed as above. That copy goes only to members and the
+  machines the hub declares, never to or through the edge; the directory
+  the edge relays carries no candidates.
+  - What members learn about each other: the addresses each device has on
+    its local networks and its listen port, so a member knows which private
+    networks the others sit on. Members are the owner's devices; nothing
+    else sees them.
+  - A member tries a neighbour's endpoints as a ladder: its candidates
+    sharing a /24 (IPv4) or /64 (IPv6) with one of the member's own
+    addresses, then the public endpoint, then the other candidates, ten
+    seconds each, skipping any address the member holds itself (such as a
+    container bridge every Linux machine has). After the last it rests two
+    minutes on the public endpoint and starts again. A fresh handshake ends
+    the search and the endpoint stays as WireGuard roamed it; a re-applied
+    configuration never moves an endpoint that did not change. The /32 moves
+    to the neighbour only on a fresh handshake and back after 180 seconds
+    without one, as before, so a candidate that does not answer costs ten
+    seconds and the hub carries the traffic meanwhile.
+  - The apps listen on a fixed port, 51820 plus the last octet of their
+    island address, so their candidates name a port that stays the same.
 - **The hub's own endpoint.** Home routers often offer neither UPnP nor
   NAT-PMP, so the hub asks two independent HTTPS services for the home line's
   address and signs it into the directory only when they agree. The apps take
@@ -74,7 +106,7 @@ No traffic but the coordinator's messages ever reaches the edge.
 
 ## The contract
 
-`proto/island/v1/island.proto` has three services:
+`proto/island/v1/island.proto` has four services:
 
 - **`Island`**, on the edge's island address: over TLS pinned to the edge's
   certificate for the apps, in plaintext on the next port for the hub's agent
@@ -84,6 +116,8 @@ No traffic but the coordinator's messages ever reaches the edge.
 - **`Hub`**, served by the hub's agent on the hub's island address: members
   deliver signed rosters straight to the hub, so the edge cannot hold back a
   removal.
+- **`Machine`**, served on a machine taking part in direct links (below), on
+  its island address: members agree a pair key with it there.
 
 Every call to `Island` carries `island-call: <unix time>.<tag>`, an
 HMAC-SHA256 over `island/v1 call`, the method's path and the time, under a key
@@ -318,7 +352,10 @@ and short-lived:
     its own roster when it starts, so neither a crash nor a reboot leaves a
     link waiting on the edge;
   - caps what it accepts from the edge at 1 MiB a message, after
-    decompression, and runs within 512 MiB.
+    decompression, and runs within 512 MiB;
+  - serves `Hub.Directory` to members and to the machines it declares,
+    except the edge, keeping each caller's local candidates for five
+    minutes and signing them into the directory it answers with.
 - NixOS modules, `nixos/module.nix`, for the coordinator on the edge and the
   agent on the hub. Settings: interface name, hub public key, listen addresses,
   the island subnet, the machines' addresses. The deployment's own
@@ -340,10 +377,15 @@ Pure core first, tested on its own:
   three:
   - home: connected to home or not, any error in plain words with its
     technical text, and every machine and device on the island in one list:
-    this device, home with its public endpoint, the edge, the machines from
-    the network descriptor (named by their optional `name`, the edge by `edgeName`)
-    and every member, each with its island address and whether it is
-    reachable, direct or through home, or offline, and its last handshake;
+    this device, home, the edge, the machines from the network descriptor
+    (named by their optional `name`, the edge by `edgeName`) and every
+    member. Every row shows its island address and the same three facts: the
+    route (Direct, Direct, control only for the edge, or Via home), the
+    address used (marked "(local)" for a private one), and the last answer,
+    or, without a direct link, the plain reason ("no address outside home",
+    "direct to <address> not answering"). Nothing hides behind a tap;
+  - opening the app shows the last status the tunnel's task saved and asks it
+    for a fresh one, again whenever the app comes back to the foreground;
   - turn on and turn off;
   - **Add a device**, for full members: the QR code, its four digits and
     Copy invite;
@@ -447,6 +489,31 @@ in each machine's own configuration. A fixed machine on the hub's local
 network reaches the hub there. The edge gains a peer for each enrolled member,
 for the control link.
 
+**A machine taking part in direct links.** A fixed machine whose only static
+peer is the hub can opt in with `services.island.machine` (`island machine`),
+so members on its network reach it without the hub:
+
+- It reads the network descriptor from a file on the machine; its key must
+  be among the descriptor's machines. It verifies the roster from the
+  descriptor's pins, reading it from `Hub.History`, and calls
+  `Hub.Directory` every thirty seconds with its own candidates.
+- Members learn that it takes part only from the hub's directory, which
+  lists a declared machine while it reports. They then offer it a pair key
+  directly, on `Machine.Pair` at its island address and the hub's port for
+  `Hub` (740), through the hub until the direct link works; the edge never
+  carries it. The offer and the answer are MAC'd under the pair's proof key,
+  as between members, and the machine takes an offer only from the roster
+  member whose island address the call came from.
+- It adds a peer for each member that pairs, tries that member's ladder as
+  members do, and moves the member's `/32` to it only on a fresh handshake.
+  Its hub peer, and every peer the host configures (the module passes those
+  of `networking.wireguard.interfaces.<interface>.peers`), are never touched,
+  so the hub route always works. It removes the peers it added when it
+  starts and stops, and drops a member the roster removes.
+- The module opens the port on the island interface only; the WireGuard
+  port can stay closed, because the machine dials its neighbours' candidates
+  itself and their answers come back on that flow.
+
 ## Against the edge
 
 The edge is usually a rented machine, so the island assumes it may be hostile. These
@@ -479,6 +546,11 @@ hold whatever it does, and a change that weakens one is a defect:
    else can tell them.
 7. A member cannot act for another: the hub binds every call to the address
    the tunnel authenticated, and every offer to that member's key.
+8. It cannot learn or forge anyone's local network: members report local
+   candidates straight to the hub over their own link, the hub signs them
+   only into the directory it serves members and declared machines itself,
+   and devices take a candidate only from a directory the hub signed. A
+   candidate the edge invents is never tried.
 
 What it can do is stop enrolment, withhold the descriptor and stop serving
 the stream, which costs convenience, not the links already made.
@@ -535,6 +607,14 @@ Settled trade-offs, so reviews do not reopen them:
   refusal on the hub.
   A response past the client's receive limit is refused in peculiar-rpc's
   own tests.
+- **A NixOS VM test of one LAN** (`island-lan-vm`): two members and a
+  machine taking part sit behind a NAT router, the hub and the edge outside
+  it. The hub sees all three at the router's address; the members link
+  directly through their local candidates, skipping an address both hold,
+  and the machine links with a member the same way through its module
+  option. With the local path blocked they fall back through home and link
+  directly again once it opens; a machine that stops leaves its neighbours
+  and keeps its hub peer.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the
@@ -557,11 +637,12 @@ One flake, one `nix flake check`, every operation a `nix run .#<task>`.
 ## Not now
 
 - iOS.
-- Reaching the hub's neighbours without the hub. A fixed machine behind the
-  hub's router has no address of its own on the internet, so devices reach
-  it through the hub, and while the hub is down only the local network
-  reaches it. A port forwarded to it would give it direct links of its own;
-  that is left for later.
+- Reaching the hub's neighbours from outside without the hub. A fixed machine
+  behind the hub's router has no address of its own on the internet, so
+  devices away from home reach it through the hub (devices at home link to
+  it directly when it takes part), and while the hub is down only the local
+  network reaches it. A port forwarded to it would give it direct links from
+  anywhere; that is left for later.
 - Showing, for a machine or device reached through the hub, when the hub
   last heard from it, carried in the hub's signed directory, so the app can
   tell an indirect link from an absent one.
