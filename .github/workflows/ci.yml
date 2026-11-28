@@ -12,6 +12,7 @@ on:
       - flake.lock
       - buf.yaml
       - .hlint-local.yaml
+      - mobile/**
       - .github/workflows/ci.yml
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - flake.lock
       - buf.yaml
       - .hlint-local.yaml
+      - mobile/**
       - .github/workflows/ci.yml
 
 concurrency:
@@ -54,6 +56,14 @@ jobs:
             target: .#checks.x86_64-linux.island-vm
           - name: vm bundle
             target: .#checks.x86_64-linux.island-bundle-vm
+          - name: vm tunneld
+            target: .#checks.x86_64-linux.island-tunneld-vm
+          - name: scanner
+            target: .#checks.x86_64-linux.scanner-check
+          - name: pubspec lock
+            target: .#checks.x86_64-linux.pubspec-lock-check
+          - name: linux app
+            target: .#linux-app-bundle
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
