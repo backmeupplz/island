@@ -49,6 +49,7 @@ library
         Island.Core.Address
         Island.Core.Authority
         Island.Core.Dump
+        Island.Core.EdgeFilter
         Island.Core.Enum
         Island.Core.Hub
         Island.Core.Invite
@@ -57,6 +58,7 @@ library
         Island.Core.Netlink
         Island.Core.Peers
         Island.Core.Phrase
+        Island.Core.Quick
         Island.Core.Roster
         Island.Core.Route
         Island.Core.WireGuard
@@ -68,6 +70,7 @@ library
         bytestring,
         containers,
         crypton,
+        extra,
         memory,
         text
 

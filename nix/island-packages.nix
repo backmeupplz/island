@@ -27,6 +27,7 @@ let
       bytestring,
       containers,
       crypton,
+      extra,
       hedgehog,
       memory,
       text,
@@ -43,6 +44,7 @@ let
         bytestring
         containers
         crypton
+        extra
         memory
         text
       ];
@@ -178,8 +180,10 @@ let
       testHaskellDepends = [
         base
         bytestring
+        containers
         filepath
         hedgehog
+        island-core
         peculiar-rpc
         temporary
         text
