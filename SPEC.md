@@ -205,6 +205,8 @@ and short-lived:
   ephemeral key is dropped. A device that never hears the confirmation keeps
   the previous key as a fallback; when a link stays silent, both ends fall
   back to the base, and the edge adopts it once a handshake succeeds on it.
+  A link counts as silent only from a real reading: a peer the tunnel has just
+  (re)created gets 200 seconds to handshake before its key moves.
 - **Pairs.** Members pair with the hub at once and every two minutes after,
   and again whenever the hub link goes quiet; members pair with each other
   the same way. The new key comes from ML-KEM between the two ends. Each
@@ -322,7 +324,38 @@ Pure core first, tested on its own:
 - **Inbound from the edge.** The tunnel drops every packet from the edge's
   island address except TCP replies from its gRPC port, so the edge cannot
   open a connection into a device.
-- DNS while connected: the hub's island resolver.
+- **DNS follows home's link, inside the tunnel.** While home's link is alive
+  (a handshake within 180 seconds, WireGuard's reject-after time: past it no
+  session with home can carry a packet) every name goes to the hub's island
+  resolver, so its filtering applies. When home goes silent the tunnel itself
+  hands names back to the network, so a device never loses the internet to an
+  unreachable home; island names wait until home answers again. On macOS the
+  extension sets its network settings again without DNS, routes and addresses
+  unchanged; on Android, where DNS cannot change without rebuilding the VPN
+  interface, the tunnel answers queries to home's resolver from the network's
+  own resolvers instead. A tunnel starts with the network's DNS and takes
+  home's at the first handshake. The Linux helper does not switch yet: it
+  keeps every domain on home's resolver.
+- **Off means off.** The owner's on/off choice is kept on the device and is
+  the only thing that starts a tunnel: rotation, pairing, directory updates
+  and the watchdog only update a running tunnel, and a tunnel the system shows
+  up while island is off is taken down. The home screen shows the tunnel as
+  the system reports it, and says so plainly when that disagrees with the
+  choice. On Linux the choice is not yet kept by the helper.
+- **The watchdog** restarts the tunnel when neither home nor the edge has
+  answered for five minutes, at most once every ten minutes, or when one of
+  them has been silent for fifteen while the other works, once for that
+  silence. One silent link is first left to pairing (home) and the key cycle
+  (the edge), which a restart would only set back.
+- **Logs, never keys.** The macOS and Android apps log tunnel starts and
+  stops with their
+  reasons, DNS switches, every link's handshake age each minute and whenever
+  a link goes silent or comes back, watchdog decisions, applies with what
+  changed (counts and short public-key prefixes) and errors. macOS writes to
+  the unified log (subsystem `org.purplenoodlesoop.island`, categories
+  `tunnel`, `follow`, `watchdog`) and Android to logcat (tag `island`); both
+  also keep a file of at most two 1 MB parts, on macOS in the app group the
+  app and its extension share. **Copy log** puts it on the clipboard.
 - Works with Android's always-on VPN. On macOS the tunnel is started from the
   app; there are no on-demand rules.
 - **Distribution:**

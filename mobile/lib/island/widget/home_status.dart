@@ -6,6 +6,7 @@ import "package:island/island/model/status.dart";
 import "package:island/island/store/following.dart";
 import "package:island/island/widget/leave.dart";
 import "package:island/lock/model/roster_check.dart";
+import "package:island_tunnel/island_tunnel.dart";
 import "package:material_ui/material_ui.dart";
 
 class HomeStatus extends StatelessWidget {
@@ -15,7 +16,17 @@ class HomeStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final waiting = context.state(approved) ? null : context.state(ownKey);
+    final shown = context.state(system);
     return switch ((context.state(following), waiting)) {
+      (StatusStopped(), _) when shown != null && shown.up => _Shown(
+        dot: colors.onSurfaceVariant,
+        label: "Off",
+        headline: "island is off",
+        body: Text(
+          "The system still shows island's tunnel ${shown.name}. "
+          "island is taking it down.",
+        ),
+      ),
       (StatusStopped(), _) => _Shown(
         dot: colors.onSurfaceVariant,
         label: "Off",
@@ -27,6 +38,19 @@ class HomeStatus extends StatelessWidget {
         label: "One moment",
         headline: what,
       ),
+      (final StatusRunning running, _)
+          when shown == TunnelState.disconnected ||
+              shown == TunnelState.disconnecting =>
+        _Shown(
+          dot: colors.tertiary,
+          label: "Starting",
+          headline: "The tunnel is down",
+          body: Text(
+            "The system shows island's tunnel ${shown?.name}. "
+            "island is starting it again.",
+          ),
+          more: _Trouble(running),
+        ),
       (StatusRunning(), final String own) => _Shown(
         dot: colors.tertiary,
         label: "Waiting",

@@ -34,6 +34,7 @@ final kept = Store<({String edge, String hub})?>.accum((ctx) {
 
 final rotation = Store<Rotation>.accum((ctx) {
   final timer = Timer.periodic(Rotation.every, (_) => rotationDue(ctx));
+  DateTime? unheardSince;
   ctx
     ..on(ctx.dispose, (_) async* {
       timer.cancel();
@@ -61,35 +62,57 @@ final rotation = Store<Rotation>.accum((ctx) {
               await keeper(ctx).keepPendingEdge(null);
               yield const Rotation();
             case RotatedUnanswered(:final key):
+              note(
+                ctx,
+                "follow",
+                "the edge did not confirm the new key: using it, the old one "
+                    "kept as a fallback",
+              );
               edgeRekeyed(ctx, key);
               yield Rotation(
                 fallback: current.edge.presharedKey,
                 switched: DateTime.now(),
               );
             case RotatedRefused():
+              note(ctx, "follow", "the edge refused to confirm a new key");
               await keeper(ctx).keepPendingEdge(null);
           }
-        } on Object catch (_) {
+        } on Object catch (error) {
+          note(ctx, "follow", "rotating the edge's key: ${described(error)}");
           return;
         }
       }
     }, concurrency: Concurrency.drop)
+    ..on(active, (_) async* {
+      unheardSince = null;
+    })
     ..on(handshakesRead, (handshakes) async* {
       final current = ctx.read(plan);
-      if (current == null) {
+      if (current == null || !ctx.read(active)) {
         return;
       }
       final handshake = handshakes[current.edge.publicKey] ?? 0;
       final now = DateTime.now();
+      final unheard = handshake > 0 ? null : unheardSince ?? now;
+      unheardSince = unheard;
+      final judged = unheard?.millisecondsSinceEpoch ?? handshake;
       if (ctx.current.heard(handshake)) {
         await keeper(ctx).keepPendingEdge(null);
         yield const Rotation();
       } else if (held(ctx) case HeldMember(:final edgeBase)
-          when ctx.current.stale(handshake, now)) {
+          when ctx.current.stale(judged, now)) {
         final turned = ctx.current.cycled(
           current.edge.presharedKey,
           edgeBase,
           now,
+        );
+        note(
+          ctx,
+          "follow",
+          "no handshake with the edge for "
+              "${Rotation.staleAfter.inSeconds} s: trying key "
+              "${turned.next.cycle.indexOf(turned.key) + 1} of "
+              "${turned.next.cycle.length}",
         );
         edgeRekeyed(ctx, turned.key);
         yield turned.next;
@@ -170,12 +193,25 @@ final pairing = Store<String?>.accum((ctx) {
           in waiting.entries.toList()) {
         if (now.difference(pending.at) > const Duration(minutes: 3)) {
           waiting.remove(peer);
+          note(
+            ctx,
+            "follow",
+            "no handshake on the new key with ${PlanChanges.short(peer)} "
+                "for three minutes: back to the previous key",
+          );
           if (peer == current?.hub.publicKey) {
             hubRekeyed(ctx, pending.previous);
           } else {
             fellowRekeyed(ctx, (publicKey: peer, key: pending.previous));
           }
         }
+      }
+      final home = current == null ? 0 : read[current.hub.publicKey] ?? 0;
+      if (ctx.current != null &&
+          home > 0 &&
+          now.difference(DateTime.fromMillisecondsSinceEpoch(home)) <
+              Plan.freshFor) {
+        yield null;
       }
       if (current != null &&
           !current.hubFresh &&
@@ -207,11 +243,13 @@ final pairing = Store<String?>.accum((ctx) {
             hub: at.hubSigning,
           ),
         );
+        note(ctx, "follow", "paired with home: a new key for the home link");
         yield null;
       } on Object catch (error) {
         final reason = error is GrpcError
             ? error.message ?? error.codeName
             : "$error";
+        note(ctx, "follow", "pairing with home failed: ${described(error)}");
         yield "Pairing with home failed: $reason";
       }
       for (final fellow in current.neighbours) {

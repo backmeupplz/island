@@ -1,5 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:island/app/copy_log.dart";
 import "package:island/app/island_mark.dart";
 import "package:island/app/screen_body.dart";
 import "package:island/follow/follower.dart";
@@ -24,6 +25,8 @@ class HomeScreen extends StatelessWidget {
         HomeStatus(),
         SizedBox(height: 32),
         IslandList(),
+        SizedBox(height: 8),
+        CopyLog(),
         Spacer(),
         SizedBox(height: 24),
         _Power(),

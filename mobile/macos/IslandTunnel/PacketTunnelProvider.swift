@@ -1,6 +1,8 @@
 import CryptoKit
 import Foundation
+import Network
 import NetworkExtension
+import os
 import Security
 import WireGuardKit
 
@@ -10,40 +12,69 @@ enum IslandError: Error {
 }
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private lazy var adapter = WireGuardAdapter(with: self) { _, _ in }
+    static let aliveFor: TimeInterval = 180
+    static let lookEvery: TimeInterval = 5
+    static let agesEvery: TimeInterval = 60
+
+    private lazy var adapter = WireGuardAdapter(with: self) { level, message in
+        if level == .error {
+            IslandLog.recordSometimes(.tunnel, "wireguard: \(message)")
+        }
+    }
     private var running: TunnelConfiguration?
     private var pending: TunnelConfiguration?
     private var runningText = ""
     private var pendingText = ""
     private var lastHeard = Date()
     private var watchdog: DispatchSourceTimer?
+    private var looking: DispatchSourceTimer?
+    private var homeDNS = false
+    private var switching = false
+    private var links: [String: Bool] = [:]
+    private var agesLogged = Date.distantPast
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        IslandLog.record(.tunnel, "start asked\(options == nil ? "" : " with options from the system")")
         let text = TunnelKeychain.config()
             ?? (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["config"] as? String
         guard let text, let configuration = WgQuick.configuration(text) else {
+            IslandLog.record(.tunnel, "start failed: no configuration in the keychain", error: true)
             completionHandler(IslandError.noConfiguration)
             return
         }
         guard case .found(let edge?) = TunnelKeychain.read("edge"), !edge.isEmpty, WireGuardAdapter.filterEdge(edge) else {
+            IslandLog.record(.tunnel, "start failed: the edge's address is missing or not an IPv4 address", error: true)
             completionHandler(IslandError.badEdge)
             return
         }
         adapter.start(tunnelConfiguration: configuration) { error in
-            self.running = error == nil ? configuration : nil
-            self.runningText = error == nil ? text : ""
-            completionHandler(error)
-            if error == nil {
-                self.watch()
-            }
-            if error == nil, let waiting = self.pending {
-                self.pending = nil
-                self.apply(waiting, text: self.pendingText) {}
+            DispatchQueue.main.async {
+                self.running = error == nil ? configuration : nil
+                self.runningText = error == nil ? text : ""
+                self.homeDNS = false
+                self.links = [:]
+                if let error {
+                    IslandLog.record(.tunnel, "start failed: \(error)", error: true)
+                } else {
+                    IslandLog.record(.tunnel, "started: \(WgQuick.changes(from: nil, to: configuration, edge: edge)); DNS stays with the network until home answers")
+                }
+                completionHandler(error)
+                if error == nil {
+                    self.watch()
+                    self.look()
+                }
+                if error == nil, let waiting = self.pending {
+                    self.pending = nil
+                    self.apply(waiting, text: self.pendingText) {}
+                }
             }
         }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        IslandLog.record(.tunnel, "stop: \(WgQuick.reason(reason))")
+        watchdog?.cancel()
+        looking?.cancel()
         adapter.stop { _ in completionHandler() }
     }
 
@@ -61,7 +92,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if case .found(let edge) = TunnelKeychain.read("edge") {
                 _ = WireGuardAdapter.filterEdge(edge)
             }
-            apply(configuration, text: message) { completionHandler?(nil) }
+            DispatchQueue.main.async {
+                self.apply(configuration, text: message) { completionHandler?(nil) }
+            }
         } else {
             completionHandler?(nil)
         }
@@ -78,42 +111,126 @@ extension PacketTunnelProvider {
             else {
                 return
             }
+            IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping \(running.peers.count - 2) neighbours")
             let alone = TunnelConfiguration(name: running.name, interface: running.interface, peers: Array(running.peers.prefix(2)))
-            self.update(alone, text: "") {}
+            self.update(alone, text: "", why: "neighbours dropped") {}
         }
         timer.resume()
         watchdog = timer
     }
 
+    private func look() {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 1, repeating: Self.lookEvery)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.running != nil else {
+                return
+            }
+            self.adapter.getRuntimeConfiguration { runtime in
+                let heard = WgQuick.lastHandshakes(runtime ?? "")
+                DispatchQueue.main.async {
+                    self.judge(heard)
+                }
+            }
+        }
+        timer.resume()
+        looking = timer
+    }
+
+    private func judge(_ heard: [String: Int]) {
+        guard let running else {
+            return
+        }
+        let now = Date()
+        let edge = TunnelKeychain.edgeAddress()
+        var ages: [String] = []
+        for peer in running.peers {
+            let key = peer.publicKey.base64Key
+            let at = heard[peer.publicKey.hexKey] ?? 0
+            let alive = WgQuick.alive(at, now: now)
+            let name = "\(WgQuick.role(peer, in: running, edge: edge)) \(key.prefix(8))"
+            ages.append("\(name) \(WgQuick.age(at, now: now))")
+            if links[key] != alive {
+                if links[key] != nil || alive {
+                    IslandLog.record(.tunnel, "\(name) is \(alive ? "alive" : "silent"): last handshake \(WgQuick.age(at, now: now))")
+                }
+                links[key] = alive
+            }
+        }
+        let kept = Set(running.peers.map(\.publicKey.base64Key))
+        links = links.filter { kept.contains($0.key) }
+        if now.timeIntervalSince(agesLogged) >= Self.agesEvery {
+            agesLogged = now
+            IslandLog.record(.tunnel, "handshakes: \(ages.joined(separator: ", ")); DNS \(homeDNS ? "through home" : "from the network")")
+        }
+        guard let home = WgQuick.home(of: running), !switching else {
+            return
+        }
+        let at = heard[home.publicKey.hexKey] ?? 0
+        let wanted = WgQuick.alive(at, now: now)
+        guard wanted != homeDNS else {
+            return
+        }
+        switching = true
+        adapter.setHomeDNS(wanted) { error in
+            DispatchQueue.main.async {
+                self.switching = false
+                if let error {
+                    IslandLog.record(.tunnel, "DNS could not switch \(wanted ? "to home" : "to the network"): \(error)", error: true)
+                    return
+                }
+                self.homeDNS = wanted
+                IslandLog.record(
+                    .tunnel,
+                    wanted
+                        ? "DNS through home's resolver: home's last handshake \(WgQuick.age(at, now: now))"
+                        : "DNS from the network: home's last handshake \(WgQuick.age(at, now: now)), island names do not resolve until home is back"
+                )
+            }
+        }
+    }
+
     private func apply(_ configuration: TunnelConfiguration, text: String, done: @escaping () -> Void) {
         guard running != nil else {
+            IslandLog.record(.tunnel, "apply waits for the tunnel to start")
             pending = configuration
             pendingText = text
             done()
             return
         }
+        let changes = WgQuick.changes(from: running, to: configuration, edge: TunnelKeychain.edgeAddress())
         guard let running, let uapi = WgQuick.peersOnly(from: running, to: configuration) else {
-            update(configuration, text: text, done: done)
+            update(configuration, text: text, why: changes, done: done)
             return
         }
         adapter.updatePeers(tunnelConfiguration: configuration, uapi: uapi) { applied in
-            if applied {
-                self.running = configuration
-                self.runningText = text
-                done()
-            } else {
-                self.update(configuration, text: text, done: done)
+            DispatchQueue.main.async {
+                if applied {
+                    self.running = configuration
+                    self.runningText = text
+                    IslandLog.record(.tunnel, "applied in place: \(changes)")
+                    done()
+                } else {
+                    IslandLog.record(.tunnel, "applying in place failed: setting the whole tunnel again", error: true)
+                    self.update(configuration, text: text, why: changes, done: done)
+                }
             }
         }
     }
 
-    private func update(_ configuration: TunnelConfiguration, text: String, done: @escaping () -> Void) {
+    private func update(_ configuration: TunnelConfiguration, text: String, why: String, done: @escaping () -> Void) {
         adapter.update(tunnelConfiguration: configuration) { error in
-            if error == nil {
-                self.running = configuration
-                self.runningText = text
+            DispatchQueue.main.async {
+                if let error {
+                    IslandLog.record(.tunnel, "applying the whole tunnel failed: \(error)", error: true)
+                } else {
+                    self.running = configuration
+                    self.runningText = text
+                    self.links = [:]
+                    IslandLog.record(.tunnel, "applied the whole tunnel, every handshake starts again: \(why)")
+                }
+                done()
             }
-            done()
         }
     }
 }
@@ -129,6 +246,13 @@ enum TunnelKeychain {
             return nil
         }
         return text
+    }
+
+    static func edgeAddress() -> String? {
+        guard case .found(let edge?) = read("edge") else {
+            return nil
+        }
+        return edge
     }
 
     static func read(_ account: String) -> Kept {
@@ -182,8 +306,105 @@ enum WgQuick {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    private static func routes(_ configuration: TunnelConfiguration) -> Set<String> {
-        Set(configuration.peers.flatMap { $0.allowedIPs.map(\.stringRepresentation) })
+    static func routes(_ configuration: TunnelConfiguration) -> Set<String> {
+        let ranges = configuration.interface.addresses.map(\.masked) + configuration.peers.flatMap(\.allowedIPs)
+        return Set(ranges.filter { range in
+            !ranges.contains { other in other.networkPrefixLength < range.networkPrefixLength && other.holds(range.address) }
+        }.map(\.masked.stringRepresentation))
+    }
+
+    static func home(of configuration: TunnelConfiguration) -> PeerConfiguration? {
+        guard let resolver = configuration.interface.dns.first?.address else {
+            return nil
+        }
+        return configuration.peers
+            .compactMap { peer in peer.allowedIPs.filter { $0.holds(resolver) }.map(\.networkPrefixLength).max().map { (peer, $0) } }
+            .max { $0.1 < $1.1 }?.0
+    }
+
+    static func role(_ peer: PeerConfiguration, in configuration: TunnelConfiguration, edge: String?) -> String {
+        if peer.publicKey == home(of: configuration)?.publicKey {
+            return "home"
+        }
+        if let edge, let address = IPv4Address(edge), peer.allowedIPs.contains(where: { $0.holds(address) && $0.networkPrefixLength == 32 }) {
+            return "edge"
+        }
+        return "neighbour"
+    }
+
+    static func changes(from running: TunnelConfiguration?, to wanted: TunnelConfiguration, edge: String?) -> String {
+        let name = { (peer: PeerConfiguration) in "\(role(peer, in: wanted, edge: edge)) \(peer.publicKey.base64Key.prefix(8))" }
+        guard let running else {
+            return "\(wanted.peers.count) peers (\(wanted.peers.map(name).joined(separator: ", ")))"
+        }
+        var said: [String] = []
+        if running.interface.privateKey != wanted.interface.privateKey {
+            said.append("own key changed")
+        }
+        if running.interface.addresses != wanted.interface.addresses {
+            said.append("address now \(wanted.interface.addresses.map(\.stringRepresentation).joined(separator: ", "))")
+        }
+        if running.interface.dns != wanted.interface.dns {
+            said.append("resolver now \(wanted.interface.dns.map(\.stringRepresentation).joined(separator: ", "))")
+        }
+        let before = Dictionary(running.peers.map { ($0.publicKey, $0) }, uniquingKeysWith: { first, _ in first })
+        let after = Set(wanted.peers.map(\.publicKey))
+        let added = wanted.peers.filter { before[$0.publicKey] == nil }
+        let removed = running.peers.filter { !after.contains($0.publicKey) }
+        if !added.isEmpty {
+            said.append("\(added.count) added (\(added.map(name).joined(separator: ", ")))")
+        }
+        if !removed.isEmpty {
+            said.append("\(removed.count) removed (\(removed.map { $0.publicKey.base64Key.prefix(8) }.joined(separator: ", ")))")
+        }
+        for peer in wanted.peers {
+            guard let old = before[peer.publicKey] else { continue }
+            if old.preSharedKey != peer.preSharedKey {
+                said.append("key rotated for \(name(peer))")
+            }
+            if old.endpoint != peer.endpoint {
+                said.append("endpoint of \(name(peer)) now \(peer.endpoint?.stringRepresentation ?? "none")")
+            }
+            if Set(old.allowedIPs) != Set(peer.allowedIPs) {
+                said.append("routes of \(name(peer)) now \(peer.allowedIPs.map(\.stringRepresentation).joined(separator: ", ").ifEmpty("none"))")
+            }
+        }
+        return said.isEmpty ? "nothing changed" : said.joined(separator: "; ")
+    }
+
+    static func alive(_ handshake: Int, now: Date) -> Bool {
+        handshake > 0 && now.timeIntervalSince1970 - TimeInterval(handshake) < PacketTunnelProvider.aliveFor
+    }
+
+    static func age(_ handshake: Int, now: Date) -> String {
+        guard handshake > 0 else {
+            return "never"
+        }
+        let seconds = max(0, Int(now.timeIntervalSince1970) - handshake)
+        return seconds < 120 ? "\(seconds) s ago" : "\(seconds / 60) min ago"
+    }
+
+    static func reason(_ reason: NEProviderStopReason) -> String {
+        switch reason {
+        case .none: return "no reason given"
+        case .userInitiated: return "asked by the app or from System Settings"
+        case .providerFailed: return "the tunnel failed"
+        case .noNetworkAvailable: return "no network"
+        case .unrecoverableNetworkChange: return "the network changed beyond recovery"
+        case .providerDisabled: return "the tunnel was disabled"
+        case .authenticationCanceled: return "authentication was cancelled"
+        case .configurationFailed: return "the configuration failed"
+        case .idleTimeout: return "idle too long"
+        case .configurationDisabled: return "the VPN configuration was turned off"
+        case .configurationRemoved: return "the VPN configuration was removed"
+        case .superceded: return "another VPN took over"
+        case .userLogout: return "the user logged out"
+        case .userSwitch: return "the user switched"
+        case .connectionFailed: return "the connection failed"
+        case .sleep: return "the Mac went to sleep"
+        case .appUpdate: return "the app is being updated"
+        @unknown default: return "reason \(reason.rawValue)"
+        }
     }
 
     static func configuration(_ text: String) -> TunnelConfiguration? {
@@ -221,15 +442,25 @@ enum WgQuick {
         return interface.map { TunnelConfiguration(name: "island", interface: $0, peers: peers) }
     }
 
-    static func handshakes(_ runtime: String) -> String {
+    static func lastHandshakes(_ runtime: String) -> [String: Int] {
         var result: [String: Int] = [:]
         var key: String?
         for line in runtime.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
             if parts[0] == "public_key" {
-                key = Data(hex: parts[1])?.base64EncodedString()
+                key = parts[1]
             } else if parts[0] == "last_handshake_time_sec", let key, let seconds = Int(parts[1]) {
+                result[key] = seconds
+            }
+        }
+        return result
+    }
+
+    static func handshakes(_ runtime: String) -> String {
+        var result: [String: Int] = [:]
+        for (hex, seconds) in lastHandshakes(runtime) {
+            if let key = Data(hex: hex)?.base64EncodedString() {
                 result[key] = seconds * 1000
             }
         }
@@ -239,6 +470,35 @@ enum WgQuick {
 
     private static func list(_ value: String?) -> [String] {
         (value ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}
+
+extension IPAddressRange {
+    var masked: IPAddressRange {
+        IPAddressRange(from: "\(maskedAddress())/\(networkPrefixLength)") ?? self
+    }
+
+    func holds(_ other: IPAddress) -> Bool {
+        let mine = address.rawValue
+        let theirs = other.rawValue
+        guard mine.count == theirs.count else {
+            return false
+        }
+        let bits = Int(networkPrefixLength)
+        for index in 0..<mine.count {
+            let left = max(0, min(8, bits - index * 8))
+            let mask = left == 0 ? UInt8(0) : UInt8(truncatingIfNeeded: 0xff << (8 - left))
+            if mine[mine.startIndex + index] & mask != theirs[theirs.startIndex + index] & mask {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+extension String {
+    func ifEmpty(_ other: String) -> String {
+        isEmpty ? other : self
     }
 }
 
@@ -254,5 +514,90 @@ extension Data {
             index = next
         }
         self.init(bytes)
+    }
+}
+
+enum IslandLog {
+    enum Category: String {
+        case tunnel
+        case follow
+        case watchdog
+    }
+
+    static let subsystem = "org.purplenoodlesoop.island"
+    static let limit: off_t = 1_000_000
+    static let queue = DispatchQueue(label: "org.purplenoodlesoop.island.log", qos: .utility)
+    static let loggers: [Category: Logger] = [
+        .tunnel: Logger(subsystem: subsystem, category: Category.tunnel.rawValue),
+        .follow: Logger(subsystem: subsystem, category: Category.follow.rawValue),
+        .watchdog: Logger(subsystem: subsystem, category: Category.watchdog.rawValue),
+    ]
+    static let stamp: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = .current
+        return formatter
+    }()
+    static let folder: URL? = {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
+              let group = groups.first
+        else {
+            return nil
+        }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+    }()
+
+    private static var lastSaid: [String: Date] = [:]
+
+    static func recordSometimes(_ category: Category, _ message: String) {
+        let shape = message.filter { !$0.isNumber }
+        queue.async {
+            let now = Date()
+            if let said = lastSaid[shape], now.timeIntervalSince(said) < 60 {
+                return
+            }
+            if lastSaid.count > 256 {
+                lastSaid = [:]
+            }
+            lastSaid[shape] = now
+            record(category, message, error: true)
+        }
+    }
+
+    static func record(_ category: Category, _ message: String, error: Bool = false, from origin: String = "tunnel") {
+        let logger = loggers[category] ?? Logger(subsystem: subsystem, category: category.rawValue)
+        if error {
+            logger.error("\(message, privacy: .public)")
+        } else {
+            logger.notice("\(message, privacy: .public)")
+        }
+        let line = "\(stamp.string(from: Date())) \(origin) \(category.rawValue)\(error ? " error" : ""): \(message)\n"
+        queue.async { append(line) }
+    }
+
+    private static func append(_ line: String) {
+        guard let folder else {
+            return
+        }
+        let path = folder.appendingPathComponent("island.log").path
+        let lock = open(folder.appendingPathComponent("island.log.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lock >= 0 else {
+            return
+        }
+        defer { close(lock) }
+        flock(lock, LOCK_EX)
+        defer { flock(lock, LOCK_UN) }
+        var info = stat()
+        if stat(path, &info) == 0, info.st_size >= limit {
+            rename(path, path + ".1")
+        }
+        let file = open(path, O_CREAT | O_WRONLY | O_APPEND, 0o600)
+        guard file >= 0 else {
+            return
+        }
+        defer { close(file) }
+        let bytes = Array(line.utf8)
+        _ = bytes.withUnsafeBufferPointer { write(file, $0.baseAddress, $0.count) }
     }
 }

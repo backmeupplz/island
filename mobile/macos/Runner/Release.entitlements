@@ -15,6 +15,10 @@
 		<string>$(AppIdentifierPrefix)org.purplenoodlesoop.island</string>
 		<string>$(AppIdentifierPrefix)org.purplenoodlesoop.island.shared</string>
 	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)org.purplenoodlesoop.island</string>
+	</array>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 </dict>

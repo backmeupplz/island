@@ -227,4 +227,20 @@ void main() {
     expect(second.key, "base");
     expect(second.next.cycled("base", "base", now).key, "new");
   });
+
+  test("an apply says what changed, never a key", () {
+    const other = "mPmfWm5e2q6sW3T+fK8rmRsl3Nmz6c4ZQ6DR3Uso0EE=";
+    expect(plan.changesFrom(null), contains("home wRs65914"));
+    expect(plan.changesFrom(plan), "nothing the tunnel sees changed");
+    final rotated = plan.rekeyedEdge(other).rekeyedHub(other);
+    final said = rotated.changesFrom(plan);
+    expect(said, contains("the edge's key rotated"));
+    expect(said, contains("home's key changed"));
+    expect(said, isNot(contains(other.substring(0, 8))));
+    expect(said, isNot(contains(psk.substring(0, 8))));
+    expect(
+      plan.located(seen({}, hub: "198.51.100.2:51820")).changesFrom(plan),
+      "home's endpoint now 198.51.100.2:51820",
+    );
+  });
 }

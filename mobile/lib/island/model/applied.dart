@@ -8,5 +8,7 @@ abstract class Applied with _$Applied {
 
   static const silentFor = Duration(minutes: 5);
 
+  static const oneSilentFor = Duration(minutes: 15);
+
   static const restartEvery = Duration(minutes: 10);
 }

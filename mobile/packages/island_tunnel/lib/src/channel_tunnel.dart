@@ -1,7 +1,7 @@
 import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
-final class ChannelTunnel implements TunnelPlatform {
+final class ChannelTunnel implements TunnelPlatform, TunnelSystem {
   const ChannelTunnel();
 
   static const _channel = MethodChannel("island/tunnel");
@@ -128,10 +128,15 @@ final class ChannelTunnel implements TunnelPlatform {
 
   @override
   Future<void> apply(String config, {String? edge}) =>
-      _channel.invokeMethod<void>("apply", {
+      applyChosen(config, edge: edge);
+
+  @override
+  Future<bool> applyChosen(String config, {String? edge}) async =>
+      await _channel.invokeMethod<bool>("apply", {
         "config": config,
         if (edge != null) "edge": edge,
-      });
+      }) ??
+      true;
 
   @override
   Future<void> down() => _channel.invokeMethod<void>("down");
@@ -142,4 +147,48 @@ final class ChannelTunnel implements TunnelPlatform {
   @override
   Future<Map<String, int>> handshakes() async =>
       await _channel.invokeMapMethod<String, int>("handshakes") ?? const {};
+
+  @override
+  Future<bool> wanted() async {
+    try {
+      return await _channel.invokeMethod<bool>("wanted") ?? true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> setWanted({required bool on}) async {
+    try {
+      await _channel.invokeMethod<void>("setWanted", on);
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  @override
+  Future<TunnelState?> state() async {
+    try {
+      return TunnelState.named(await _channel.invokeMethod<String>("state"));
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> log(String category, String message, {bool error = false}) =>
+      _channel.invokeMethod<void>("log", {
+        "category": category,
+        "message": message,
+        "error": error,
+      });
+
+  @override
+  Future<String> readLog() async {
+    try {
+      return await _channel.invokeMethod<String>("readLog") ?? "";
+    } on MissingPluginException {
+      return "";
+    }
+  }
 }

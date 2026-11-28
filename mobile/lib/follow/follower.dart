@@ -1,13 +1,13 @@
 import "dart:async";
 import "dart:convert";
-import "dart:io";
-import "dart:math";
 
 import "package:caffeine/caffeine.dart";
 import "package:collection/collection.dart";
 import "package:crypto/crypto.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
+import "package:flutter/services.dart";
+import "package:grpc/grpc.dart";
 import "package:island/follow/directory.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/edge.dart";
@@ -52,6 +52,7 @@ final homeDigest = Store<List<int>?>.accum((ctx) {
 }, debugLabel: "homeDigest");
 const pairsAsked = Event<void>(debugLabel: "pairsAsked");
 const handshakesRead = Event<Map<String, int>>(debugLabel: "handshakesRead");
+const handshakesMissed = Event<void>(debugLabel: "handshakesMissed");
 const tunnelRead = Event<({String? digest})>(debugLabel: "tunnelRead");
 const heldChanged = Event<Held>(debugLabel: "heldChanged");
 const activeSet = Event<bool>(debugLabel: "activeSet");
@@ -63,11 +64,24 @@ final tunnel = Store<IslandTunnel>.accum(
 
 final keeper = Store<Keeper>.accum((_) => const Keeper(), debugLabel: "keeper");
 
+void note(
+  StoreAcc<Object?> ctx,
+  String category,
+  String message, {
+  bool error = false,
+}) => unawaited(tunnel(ctx).log(category, message, error: error));
+
+String described(Object error) => switch (error) {
+  GrpcError(:final message, :final codeName) => message ?? codeName,
+  PlatformException(:final message, :final code) => message ?? code,
+  _ => "${error.runtimeType}",
+};
+
 final active = Store<bool>.accum((ctx) {
   ctx.on(activeSet, (on) async* {
     yield on;
   });
-  return !Platform.isAndroid;
+  return false;
 }, debugLabel: "active");
 
 final held = Store<Held>.accum((ctx) {
@@ -308,21 +322,97 @@ final applied = Store<Applied>.accum((ctx) {
   Timer? again;
   var since = DateTime.now();
   var restarted = DateTime.fromMillisecondsSinceEpoch(0);
+  var deferred = DateTime.fromMillisecondsSinceEpoch(0);
+  var drifted = false;
+  Plan? last;
   Stream<Applied> apply(Plan? next) async* {
     final config = next?.config;
-    if (config == null || config == ctx.current.config) {
+    if (!ctx.read(active) ||
+        next == null ||
+        config == null ||
+        config == ctx.current.config) {
       return;
     }
+    final changes = next.changesFrom(last);
     try {
-      await tunnel(ctx)
-          .apply(config, edge: next?.edge.allowedIps.first.split("/").first);
+      final done = await tunnel(ctx)
+          .apply(config, edge: next.edge.allowedIps.first.split("/").first);
+      if (!done || !ctx.read(active)) {
+        yield const Applied();
+        return;
+      }
       since = DateTime.now();
+      last = next;
+      note(ctx, "follow", "applied: $changes");
       yield Applied(config: config);
     } on Object catch (error) {
+      note(
+        ctx,
+        "follow",
+        "applying failed, again in five seconds: ${described(error)}",
+        error: true,
+      );
       yield Applied(config: ctx.current.config, failure: "$error");
       again?.cancel();
       again = Timer(const Duration(seconds: 5), () => applyAsked(ctx));
     }
+  }
+
+  Stream<Applied> watch(Map<String, int> read) async* {
+    final current = ctx.read(plan);
+    if (!ctx.read(active) || current == null || ctx.current.config == null) {
+      return;
+    }
+    final now = DateTime.now();
+    DateTime quiet(String key) {
+      final heard = DateTime.fromMillisecondsSinceEpoch(read[key] ?? 0);
+      return heard.isAfter(since) ? heard : since;
+    }
+
+    final home = quiet(current.hub.publicKey);
+    final edge = quiet(current.edge.publicKey);
+    final latest = home.isAfter(edge) ? home : edge;
+    final oldest = home.isAfter(edge) ? edge : home;
+    final silentKey = oldest == home
+        ? current.hub.publicKey
+        : current.edge.publicKey;
+    final heardSinceRestart = DateTime.fromMillisecondsSinceEpoch(
+      read[silentKey] ?? 0,
+    ).isAfter(restarted);
+    final reason = now.difference(latest) > Applied.silentFor
+        ? "neither home nor the edge has answered for "
+              "${now.difference(latest).inMinutes} min"
+        : now.difference(oldest) > Applied.oneSilentFor &&
+              (heardSinceRestart || restarted.millisecondsSinceEpoch == 0)
+        ? "${oldest == home ? "home" : "the edge"} has not answered for "
+              "${now.difference(oldest).inMinutes} min while the other link "
+              "works"
+        : null;
+    if (reason == null) {
+      return;
+    }
+    if (now.difference(restarted) <= Applied.restartEvery) {
+      if (now.difference(deferred) > Applied.restartEvery) {
+        deferred = now;
+        note(
+          ctx,
+          "watchdog",
+          "$reason; the last restart was "
+              "${now.difference(restarted).inMinutes} min ago, so it waits",
+        );
+      }
+      return;
+    }
+    restarted = now;
+    note(ctx, "watchdog", "restarting the tunnel: $reason");
+    await tunnel(ctx).down();
+    if (!ctx.read(active)) {
+      note(ctx, "watchdog", "island was turned off meanwhile: not starting");
+      yield const Applied();
+      return;
+    }
+    yield const Applied();
+    applyAsked(ctx);
   }
 
   ctx
@@ -335,33 +425,41 @@ final applied = Store<Applied>.accum((ctx) {
       (_) => apply(ctx.read(plan)),
       concurrency: Concurrency.queue,
     )
-    ..on(handshakesRead, (read) async* {
-      final current = ctx.read(plan);
-      if (current == null || ctx.current.config == null) {
-        return;
-      }
-      final now = DateTime.now();
-      final heard = DateTime.fromMillisecondsSinceEpoch(
-        [
-          current.hub.publicKey,
-          current.edge.publicKey,
-        ].map((key) => read[key] ?? 0).reduce(min),
-      );
-      final quiet = heard.isAfter(since) ? heard : since;
-      if (now.difference(quiet) > Applied.silentFor &&
-          now.difference(restarted) > Applied.restartEvery) {
-        restarted = now;
-        await tunnel(ctx).down();
-        yield const Applied();
+    ..on(active, (on) async* {
+      again?.cancel();
+      yield const Applied();
+      if (on) {
+        since = DateTime.now();
         applyAsked(ctx);
       }
-    }, concurrency: Concurrency.drop)
+    })
+    ..on(handshakesRead, watch, concurrency: Concurrency.drop)
+    ..on(
+      handshakesMissed,
+      (_) => watch(const {}),
+      concurrency: Concurrency.drop,
+    )
     ..on(tunnelRead, (running) async* {
       final config = ctx.read(plan)?.config;
-      if (config != null && running.digest != config.digest) {
-        yield const Applied();
-        applyAsked(ctx);
+      if (!ctx.read(active) || config == null) {
+        return;
       }
+      if (running.digest == config.digest) {
+        drifted = false;
+        return;
+      }
+      if (!drifted) {
+        drifted = true;
+        note(
+          ctx,
+          "follow",
+          running.digest == null
+              ? "the tunnel is not running while island is on: starting it"
+              : "the tunnel runs another configuration: applying again",
+        );
+      }
+      yield const Applied();
+      applyAsked(ctx);
     }, concurrency: Concurrency.drop);
   applyAsked(ctx);
   return const Applied();

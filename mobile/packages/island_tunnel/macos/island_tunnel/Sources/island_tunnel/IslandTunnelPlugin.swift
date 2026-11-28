@@ -10,6 +10,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     static let extensionIdentifier = "org.purplenoodlesoop.island.tunnel"
     static let kemLifetime: TimeInterval = 120
     static let lockQueue = DispatchQueue(label: "org.purplenoodlesoop.island.lock", qos: .userInitiated)
+    static let wantedKey = "island.wanted"
     private var kemKeys: [Int: (key: Any, born: TimeInterval)] = [:]
     private var nextKem = 1
 
@@ -106,15 +107,51 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             Task { result(await self.apply(text, edge: edge)) }
         case "down":
             Task {
-                await self.manager(save: false)?.connection.stopVPNTunnel()
+                let manager = await self.manager(save: false)
+                IslandLog.record(.tunnel, "stop asked while the system shows \(Self.named(manager?.connection.status))")
+                manager?.connection.stopVPNTunnel()
                 result(nil)
             }
         case "running":
             Task { result(await self.running()) }
         case "handshakes":
             Task { result(await self.handshakes()) }
+        case "wanted":
+            result(Self.wanted)
+        case "setWanted":
+            let on = call.arguments as? Bool ?? false
+            if Self.wanted != on {
+                IslandLog.record(.follow, on ? "turned on by the owner" : "turned off by the owner")
+            }
+            UserDefaults.standard.set(on, forKey: Self.wantedKey)
+            result(nil)
+        case "state":
+            Task { result(Self.named(await self.existing()?.connection.status)) }
+        case "log":
+            let arguments = call.arguments as? [String: Any]
+            let category = (arguments?["category"] as? String).flatMap(IslandLog.Category.init(rawValue:)) ?? .follow
+            IslandLog.record(category, arguments?["message"] as? String ?? "", error: arguments?["error"] as? Bool ?? false)
+            result(nil)
+        case "readLog":
+            DispatchQueue.global(qos: .userInitiated).async {
+                let text = IslandLog.read()
+                DispatchQueue.main.async { result(text) }
+            }
         default:
             result(FlutterMethodNotImplemented)
+        }
+    }
+
+    static var wanted: Bool {
+        UserDefaults.standard.object(forKey: wantedKey) == nil || UserDefaults.standard.bool(forKey: wantedKey)
+    }
+
+    static func named(_ status: NEVPNStatus?) -> String {
+        switch status {
+        case .connected: return "connected"
+        case .connecting, .reasserting: return "connecting"
+        case .disconnecting: return "disconnecting"
+        default: return "disconnected"
         }
     }
 
@@ -320,11 +357,15 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             }
             if session.status == .connected {
                 try? session.sendProviderMessage(Data(text.utf8)) { _ in }
-                return stored == errSecSuccess ? nil : unstored
+                return stored == errSecSuccess ? true : unstored
             }
         }
         guard stored == errSecSuccess else {
             return unstored
+        }
+        guard Self.wanted else {
+            IslandLog.record(.follow, "not starting the tunnel: the owner turned island off")
+            return false
         }
         guard let manager = await manager(save: true),
               let session = manager.connection as? NETunnelProviderSession
@@ -334,16 +375,32 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         for _ in 0..<50 where session.status == .disconnecting {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        do {
-            try session.startVPNTunnel()
-            return nil
-        } catch {
-            return FlutterError(code: "tunnel", message: error.localizedDescription, details: nil)
+        let failure: String? = await MainActor.run {
+            guard Self.wanted else {
+                return "off"
+            }
+            do {
+                try session.startVPNTunnel()
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }
+        switch failure {
+        case nil:
+            IslandLog.record(.tunnel, "start asked while the system showed \(Self.named(session.status))")
+            return true
+        case "off":
+            IslandLog.record(.follow, "not starting the tunnel: the owner turned island off")
+            return false
+        case let failure?:
+            IslandLog.record(.tunnel, "starting the tunnel failed: \(failure)", error: true)
+            return FlutterError(code: "tunnel", message: failure, details: nil)
         }
     }
 
     private func running() async -> String? {
-        guard let session = await existing()?.connection as? NETunnelProviderSession, session.status == .connected else {
+        guard let session = await existing()?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
             return nil
         }
         return await withCheckedContinuation { continuation in
@@ -357,21 +414,21 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
-    private func handshakes() async -> [String: Int] {
+    private func handshakes() async -> [String: Int]? {
         guard let manager = try? await NETunnelProviderManager.loadAllFromPreferences().first,
               let session = manager.connection as? NETunnelProviderSession,
-              session.status == .connected
+              [.connected, .reasserting].contains(session.status)
         else {
-            return [:]
+            return nil
         }
         return await withCheckedContinuation { continuation in
             do {
                 try session.sendProviderMessage(Data("handshakes".utf8)) { data in
                     let decoded = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Int] }
-                    continuation.resume(returning: decoded ?? [:])
+                    continuation.resume(returning: decoded.flatMap { $0.isEmpty ? nil : $0 })
                 }
             } catch {
-                continuation.resume(returning: [:])
+                continuation.resume(returning: nil)
             }
         }
     }

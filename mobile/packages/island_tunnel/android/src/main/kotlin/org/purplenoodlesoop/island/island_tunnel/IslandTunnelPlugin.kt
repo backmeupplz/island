@@ -6,8 +6,11 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.net.ConnectivityManager
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -17,11 +20,13 @@ import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
 import com.wireguard.config.InetNetwork
 import com.wireguard.config.Interface
@@ -43,12 +48,18 @@ import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters
 import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters
 import org.bouncycastle.math.ec.rfc7748.X25519
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -101,6 +112,17 @@ class IslandTunnelPlugin :
             "down" -> Island.work(result, main) { Island.down() }
             "handshakes" -> Island.work(result, main) { Island.handshakes() }
             "running" -> Island.work(result, main) { Island.running() }
+            "wanted" -> result.success(Island.wanted)
+            "setWanted" -> {
+                Island.choose(call.arguments as? Boolean ?: false)
+                result.success(null)
+            }
+            "state" -> Island.work(result, main) { Island.state() }
+            "log" -> {
+                IslandLog.record(call.argument<String>("category") ?: "follow", call.argument<String>("message").orEmpty(), call.argument<Boolean>("error") == true, "app")
+                result.success(null)
+            }
+            "readLog" -> Island.work(result, main) { IslandLog.read() }
             else -> result.notImplemented()
         }
     }
@@ -317,6 +339,18 @@ class IslandTunnelPlugin :
 
 object Island : Tunnel {
     private var backend: GoBackend? = null
+    private lateinit var context: Context
+    private lateinit var choices: SharedPreferences
+    @Volatile private var chosen = true
+    private val ticks = Executors.newSingleThreadScheduledExecutor()
+    private var homeDns: Boolean? = null
+    private var divertedTo = ""
+    private val links = HashMap<String, Boolean>()
+    private var agesLogged = 0L
+    private const val ALIVE_FOR = 180_000L
+    private const val LOOK_EVERY = 5L
+    private const val AGES_EVERY = 60_000L
+    private const val WANTED = "island.wanted"
     private lateinit var saved: Sealed
     private lateinit var sockets: File
     private lateinit var edgeFile: File
@@ -336,6 +370,10 @@ object Island : Tunnel {
 
     fun attach(context: Context) {
         if (backend != null) return
+        this.context = context
+        IslandLog.attach(context)
+        choices = context.getSharedPreferences("island", Context.MODE_PRIVATE)
+        chosen = choices.getBoolean(WANTED, true)
         saved = Sealed(File(context.noBackupFilesDir, "island.conf"), "island.tunnel.wrap")
         sockets = File(context.cacheDir, "wireguard")
         edgeFile = File(context.noBackupFilesDir, "island.edge")
@@ -344,30 +382,194 @@ object Island : Tunnel {
         executor.execute {
             if (plain.exists()) runCatching { saved.write(plain.readBytes()) }.onSuccess { plain.delete() }
         }
-        GoBackend.setAlwaysOnCallback { executor.execute { runCatching { saved.read()?.let { apply(String(it), keptEdge()) } } } }
+        GoBackend.setAlwaysOnCallback {
+            executor.execute {
+                runCatching {
+                    saved.read()?.let {
+                        IslandLog.record("tunnel", "always-on asks for the tunnel")
+                        apply(String(it), keptEdge())
+                    }
+                }
+            }
+        }
+        ticks.scheduleWithFixedDelay(
+            { executor.execute { runCatching { look() }.onFailure { IslandLog.record("tunnel", "reading the links failed: ${describe(it)}", true) } } },
+            LOOK_EVERY,
+            LOOK_EVERY,
+            TimeUnit.SECONDS,
+        )
     }
 
-    fun apply(text: String, edge: String?) {
+    val wanted get() = chosen
+
+    fun choose(on: Boolean) {
+        if (chosen != on) IslandLog.record("follow", if (on) "turned on by the owner" else "turned off by the owner")
+        chosen = on
+        choices.edit().putBoolean(WANTED, on).apply()
+    }
+
+    fun state(): String = if (backend!!.getState(this) == Tunnel.State.UP) "connected" else "disconnected"
+
+    fun apply(text: String, edge: String?): Boolean {
         require(!edge.isNullOrEmpty()) { "the tunnel does not start without the edge's address" }
         val config = Config.parse(text.byteInputStream())
         filterEdge(edge)
         val previous = running
-        if (previous == null || !reconfigure(previous, config)) {
+        val changes = changes(previous, config, edge)
+        if (previous != null && reconfigure(previous, config)) {
+            IslandLog.record("tunnel", "applied in place: $changes")
+        } else {
+            if (!chosen) {
+                IslandLog.record("follow", "not starting the tunnel: the owner turned island off")
+                return false
+            }
             running = null
+            homeDns = null
+            links.clear()
             backend!!.setState(this, Tunnel.State.UP, config)
+            IslandLog.record("tunnel", if (previous == null) "started: $changes" else "applied the whole tunnel, every handshake starts again: $changes")
         }
         running = config
         saved.write(text.toByteArray())
         keepEdge(edge)
+        return true
     }
 
     fun down() {
         running = null
+        homeDns = null
+        divertedTo = ""
+        links.clear()
+        wgSetDns("", "")
         backend!!.setState(this, Tunnel.State.DOWN, null)
         saved.delete()
         keepEdge(null)
         filterEdge(null)
+        IslandLog.record("tunnel", "stopped")
     }
+
+    @JvmStatic
+    private external fun wgSetDns(resolver: String, servers: String): Int
+
+    private fun look() {
+        val config = running ?: return
+        if (backend!!.getState(this) != Tunnel.State.UP) return
+        val statistics = backend!!.getStatistics(this)
+        val now = System.currentTimeMillis()
+        val edge = keptEdge()
+        val heard = config.peers.associate { it.publicKey.toBase64() to (statistics.peer(it.publicKey)?.latestHandshakeEpochMillis ?: 0L) }
+        val ages = mutableListOf<String>()
+        config.peers.forEach { peer ->
+            val key = peer.publicKey.toBase64()
+            val at = heard[key] ?: 0L
+            val alive = alive(at, now)
+            val name = "${role(peer, config, edge)} ${key.take(8)}"
+            ages += "$name ${age(at, now)}"
+            if (links[key] != alive) {
+                if (links[key] != null || alive) IslandLog.record("tunnel", "$name is ${if (alive) "alive" else "silent"}: last handshake ${age(at, now)}")
+                links[key] = alive
+            }
+        }
+        links.keys.retainAll(heard.keys)
+        if (now - agesLogged >= AGES_EVERY) {
+            agesLogged = now
+            IslandLog.record("tunnel", "handshakes: ${ages.joinToString(", ")}; DNS ${if (homeDns == false) "from the network" else "through home"}")
+        }
+        val resolver = config.`interface`.dnsServers.firstOrNull() ?: return
+        val home = home(config, resolver) ?: return
+        val at = heard[home.publicKey.toBase64()] ?: 0L
+        val through = alive(at, now)
+        val servers = if (through) "" else underlyingDns().joinToString(",")
+        if (homeDns == through && servers == divertedTo) return
+        if (wgSetDns(resolver.hostAddress.orEmpty(), servers) != 0) {
+            IslandLog.record("tunnel", "DNS could not switch: the network's resolvers did not parse", true)
+            return
+        }
+        val switched = homeDns != through
+        homeDns = through
+        divertedTo = servers
+        when {
+            through && switched -> IslandLog.record("tunnel", "DNS through home's resolver: home's last handshake ${age(at, now)}")
+            !through && servers.isEmpty() -> IslandLog.record("tunnel", "DNS: home is silent (last handshake ${age(at, now)}) and the network names no resolver, so names wait for home")
+            !through && switched -> IslandLog.record("tunnel", "DNS from the network's ${servers.split(',').size} resolvers: home's last handshake ${age(at, now)}, island names do not resolve until home is back")
+            !through -> IslandLog.record("tunnel", "DNS from the network: its resolvers changed, now ${servers.split(',').size}")
+        }
+    }
+
+    private fun alive(handshake: Long, now: Long) = handshake > 0 && now - handshake < ALIVE_FOR
+
+    private fun age(handshake: Long, now: Long): String {
+        if (handshake <= 0) return "never"
+        val seconds = ((now - handshake) / 1000).coerceAtLeast(0)
+        return if (seconds < 120) "$seconds s ago" else "${seconds / 60} min ago"
+    }
+
+    private fun holds(network: InetNetwork, address: InetAddress): Boolean {
+        val mine = network.address.address
+        val theirs = address.address
+        if (mine.size != theirs.size) return false
+        for (index in mine.indices) {
+            val left = (network.mask - index * 8).coerceIn(0, 8)
+            val mask = if (left == 0) 0 else (0xff shl (8 - left)) and 0xff
+            if ((mine[index].toInt() and mask) != (theirs[index].toInt() and mask)) return false
+        }
+        return true
+    }
+
+    private fun home(config: Config, resolver: InetAddress): Peer? =
+        config.peers
+            .mapNotNull { peer -> peer.allowedIps.filter { holds(it, resolver) }.maxOfOrNull { it.mask }?.let { peer to it } }
+            .maxByOrNull { it.second }
+            ?.first
+
+    private fun role(peer: Peer, config: Config, edge: String?): String {
+        val resolver = config.`interface`.dnsServers.firstOrNull()
+        if (resolver != null && home(config, resolver)?.publicKey == peer.publicKey) return "home"
+        val address = edge?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
+        if (address != null && peer.allowedIps.any { it.mask == 32 && holds(it, address) }) return "edge"
+        return "neighbour"
+    }
+
+    private fun changes(previous: Config?, config: Config, edge: String?): String {
+        fun name(peer: Peer) = "${role(peer, config, edge)} ${peer.publicKey.toBase64().take(8)}"
+        if (previous == null) return "${config.peers.size} peers (${config.peers.joinToString(", ") { name(it) }})"
+        val said = mutableListOf<String>()
+        if (previous.`interface`.keyPair.privateKey != config.`interface`.keyPair.privateKey) said += "own key changed"
+        if (previous.`interface`.addresses != config.`interface`.addresses) said += "address now ${config.`interface`.addresses.joinToString(", ")}"
+        if (previous.`interface`.dnsServers != config.`interface`.dnsServers) said += "resolver now ${config.`interface`.dnsServers.joinToString(", ") { it.hostAddress.orEmpty() }}"
+        val before = previous.peers.associateBy { it.publicKey }
+        val after = config.peers.map { it.publicKey }.toSet()
+        val added = config.peers.filter { it.publicKey !in before }
+        val removed = previous.peers.filter { it.publicKey !in after }
+        if (added.isNotEmpty()) said += "${added.size} added (${added.joinToString(", ") { name(it) }})"
+        if (removed.isNotEmpty()) said += "${removed.size} removed (${removed.joinToString(", ") { it.publicKey.toBase64().take(8) }})"
+        config.peers.forEach { peer ->
+            val old = before[peer.publicKey] ?: return@forEach
+            if (old.preSharedKey != peer.preSharedKey) said += "key rotated for ${name(peer)}"
+            if (old.endpoint != peer.endpoint) said += "endpoint of ${name(peer)} now ${peer.endpoint.map { it.toString() }.orElse("none")}"
+            if (old.allowedIps != peer.allowedIps) said += "routes of ${name(peer)} now ${peer.allowedIps.joinToString(", ").ifEmpty { "none" }}"
+        }
+        return if (said.isEmpty()) "nothing changed" else said.joinToString("; ")
+    }
+
+    private fun underlyingDns(): List<String> {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+        @Suppress("DEPRECATION")
+        val networks = connectivity.allNetworks
+        return networks
+            .mapNotNull { network -> connectivity.getNetworkCapabilities(network)?.let { network to it } }
+            .filter { (_, capabilities) -> !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+            .sortedByDescending { (_, capabilities) -> capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+            .flatMap { (network, _) -> connectivity.getLinkProperties(network)?.dnsServers.orEmpty() }
+            .mapNotNull { it.hostAddress }
+            .distinct()
+    }
+
+    fun describe(failure: Throwable): String =
+        when (failure) {
+            is BadConfigException -> "the configuration did not parse (${failure.section}, ${failure.location}, ${failure.reason})"
+            else -> failure.message ?: failure.javaClass.simpleName
+        }
 
     @JvmStatic
     private external fun wgSetEdge(edge: String): Int
@@ -397,9 +599,10 @@ object Island : Tunnel {
             null
         }
 
-    fun handshakes(): Map<String, Long> {
+    fun handshakes(): Map<String, Long>? {
+        if (backend!!.getState(this) != Tunnel.State.UP) return null
         val statistics = backend!!.getStatistics(this)
-        return statistics.peers().associate { key -> key.toBase64() to (statistics.peer(key)?.latestHandshakeEpochMillis ?: 0L) }
+        return statistics.peers().associate { key -> key.toBase64() to (statistics.peer(key)?.latestHandshakeEpochMillis ?: 0L) }.takeIf { it.isNotEmpty() }
     }
 
     private class Kem(val key: MLKEMPrivateKeyParameters, val born: Long)
@@ -436,8 +639,9 @@ object Island : Tunnel {
     fun work(result: MethodChannel.Result, main: Handler, action: () -> Any?) {
         executor.execute {
             val outcome = runCatching(action)
+            outcome.onFailure { IslandLog.record("tunnel", "failed: ${describe(it)}", true) }
             main.post {
-                outcome.fold({ result.success(if (it == Unit) null else it) }, { result.error("tunnel", it.message, null) })
+                outcome.fold({ result.success(if (it == Unit) null else it) }, { result.error("tunnel", describe(it), null) })
             }
         }
     }
@@ -462,7 +666,9 @@ object Island : Tunnel {
 
     private fun routes(config: Config): Pair<Set<InetNetwork>, Boolean> {
         val networks = config.peers.flatMap { it.allowedIps }.toSet()
-        return networks to (config.peers.size == 1 && networks.any { it.mask == 0 })
+        val covering = networks + config.`interface`.addresses
+        val outermost = networks.filter { network -> covering.none { it.mask < network.mask && holds(it, network.address) } }.toSet()
+        return outermost to (config.peers.size == 1 && networks.any { it.mask == 0 })
     }
 
     private fun peerChanges(previous: Config, config: Config): String {
@@ -548,5 +754,34 @@ class Sealed(private val file: File, private val alias: String) {
         const val TAG_BITS = 128
         const val IV_BYTES = 12
         const val KEY_BITS = 256
+    }
+}
+
+object IslandLog {
+    private const val TAG = "island"
+    private const val LIMIT = 1_000_000L
+    private var file: File? = null
+    private val stamp = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.ROOT) }
+
+    fun attach(context: Context) {
+        if (file == null) file = File(context.noBackupFilesDir, "island.log")
+    }
+
+    @Synchronized
+    fun record(category: String, message: String, error: Boolean = false, origin: String = "tunnel") {
+        if (error) Log.e(TAG, "$origin $category: $message") else Log.i(TAG, "$origin $category: $message")
+        val target = file ?: return
+        runCatching {
+            if (target.length() >= LIMIT) target.renameTo(File("${target.path}.1"))
+            FileOutputStream(target, true).use {
+                it.write("${stamp.get()!!.format(Date())} $origin $category${if (error) " error" else ""}: $message\n".toByteArray())
+            }
+        }
+    }
+
+    @Synchronized
+    fun read(): String {
+        val target = file ?: return ""
+        return listOf(File("${target.path}.1"), target).filter { it.exists() }.joinToString("") { it.readText() }
     }
 }

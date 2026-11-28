@@ -40,6 +40,32 @@ final class Encapsulation {
   final Uint8List secret;
 }
 
+enum TunnelState {
+  connected,
+  connecting,
+  disconnecting,
+  disconnected;
+
+  static TunnelState? named(String? name) =>
+      values.where((state) => state.name == name).firstOrNull;
+
+  bool get up => this == connected || this == connecting;
+}
+
+abstract interface class TunnelSystem {
+  Future<bool> applyChosen(String config, {String? edge});
+
+  Future<bool> wanted();
+
+  Future<void> setWanted({required bool on});
+
+  Future<TunnelState?> state();
+
+  Future<void> log(String category, String message, {bool error = false});
+
+  Future<String> readLog();
+}
+
 abstract interface class TunnelPlatform {
   Future<KeyPair> keyPair();
 
@@ -136,16 +162,61 @@ final class IslandTunnel {
 
   Future<bool> prepare() => platform.prepare();
 
-  Future<void> apply(String config, {String? edge}) =>
-      platform.apply(config, edge: edge);
+  Future<bool> apply(String config, {String? edge}) => switch (platform) {
+    final TunnelSystem system => system.applyChosen(config, edge: edge),
+    final other => other.apply(config, edge: edge).then((_) => true),
+  };
 
   Future<void> down() => platform.down();
 
   Future<String?> running() =>
       platform.running().timeout(answerWithin, onTimeout: () => null);
 
-  Future<Map<String, int>> handshakes() =>
-      platform.handshakes().timeout(answerWithin, onTimeout: () => const {});
+  Future<Map<String, int>?> handshakes() async {
+    final read = await platform.handshakes().timeout(
+      answerWithin,
+      onTimeout: () => const {},
+    );
+    return read.isEmpty ? null : read;
+  }
+
+  Future<bool> wanted() async => switch (platform) {
+    final TunnelSystem system => await system.wanted(),
+    _ => true,
+  };
+
+  Future<void> setWanted({required bool on}) async {
+    if (platform case final TunnelSystem system) {
+      await system.setWanted(on: on);
+    }
+  }
+
+  Future<TunnelState?> state() async => switch (platform) {
+    final TunnelSystem system => await system.state().timeout(
+      answerWithin,
+      onTimeout: () => null,
+    ),
+    _ => null,
+  };
+
+  Future<void> log(
+    String category,
+    String message, {
+    bool error = false,
+  }) async {
+    if (platform case final TunnelSystem system) {
+      try {
+        await system.log(category, message, error: error);
+      } on Object catch (_) {
+        return;
+      }
+    }
+  }
+
+  Future<String> readLog() async => switch (platform) {
+    final TunnelSystem system => await system.readLog(),
+    _ => "",
+  };
 
   static const answerWithin = Duration(seconds: 10);
 }

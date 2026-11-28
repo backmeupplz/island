@@ -56,6 +56,8 @@ public class WireGuardAdapter {
     /// Adapter state.
     private var state: State = .stopped
 
+    private var homeDNS = false
+
     /// Tunnel device file descriptor.
     private var tunnelFileDescriptor: Int32? {
         var ctlInfo = ctl_info()
@@ -193,7 +195,8 @@ public class WireGuardAdapter {
 
             do {
                 let settingsGenerator = try self.makeSettingsGenerator(with: tunnelConfiguration)
-                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings())
+                self.homeDNS = false
+                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: false))
 
                 let (wgConfig, resolutionResults) = settingsGenerator.uapiConfiguration()
                 self.logEndpointResolutionResults(resolutionResults)
@@ -233,6 +236,7 @@ public class WireGuardAdapter {
             self.networkMonitor = nil
 
             self.state = .stopped
+            self.homeDNS = false
 
             completionHandler(nil)
         }
@@ -259,7 +263,7 @@ public class WireGuardAdapter {
 
             do {
                 let settingsGenerator = try self.makeSettingsGenerator(with: tunnelConfiguration)
-                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings())
+                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: self.homeDNS))
 
                 switch self.state {
                 case .started(let handle, _):
@@ -302,6 +306,28 @@ public class WireGuardAdapter {
                 self.state = .started(handle, settingsGenerator)
             }
             completionHandler(applied)
+        }
+    }
+
+    public func setHomeDNS(_ on: Bool, completionHandler: @escaping (WireGuardAdapterError?) -> Void) {
+        workQueue.async {
+            guard case .started(_, let settingsGenerator) = self.state else {
+                completionHandler(.invalidState)
+                return
+            }
+            guard self.homeDNS != on else {
+                completionHandler(nil)
+                return
+            }
+            do {
+                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: on))
+                self.homeDNS = on
+                completionHandler(nil)
+            } catch let error as WireGuardAdapterError {
+                completionHandler(error)
+            } catch {
+                fatalError()
+            }
         }
     }
 
@@ -463,7 +489,7 @@ public class WireGuardAdapter {
             self.logHandler(.verbose, "Connectivity online, resuming backend.")
 
             do {
-                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings())
+                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: self.homeDNS))
 
                 let (wgConfig, resolutionResults) = settingsGenerator.uapiConfiguration()
                 self.logEndpointResolutionResults(resolutionResults)
