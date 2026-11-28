@@ -43,6 +43,7 @@
         ./nix/proto.nix
         ./nix/haskell.nix
         ./nix/bundle.nix
+        ./nix/bundle-darwin.nix
         ./nix/bundle-vm-test.nix
         ./nix/lint.nix
         ./nix/fmt.nix

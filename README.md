@@ -144,9 +144,11 @@ See `nixos/module.nix` for every option.
 
 ### Any Linux
 
-`nix build .#release` produces three single-file programs for x86_64 Linux,
-with every library inside them: `island-agent`, `island-coordinator` and
-`island`. They need nothing from Nix on the machine that runs them.
+`nix build .#release` produces three single-file programs for the Linux
+machine's architecture, with every library inside them: `island-agent`,
+`island-coordinator` and `island`. They need nothing from Nix on the machine
+that runs them. Each tagged release attaches them for x86_64 and aarch64
+Linux, the `island` command for Apple silicon Macs, and their SHA-256 sums.
 `install` writes a configuration and a hardened systemd unit, brings up the
 WireGuard interface and starts the service.
 
@@ -260,8 +262,6 @@ island is young. Expect rough edges and breaking changes. Not done yet:
   only from the local network while the hub is down;
 - the app cannot yet tell a device reached through the hub from one that is
   offline;
-- the single-file bundles are built for x86_64 only; aarch64 needs a native
-  builder;
 - no app store builds: you build and sign the apps yourself.
 
 ## License

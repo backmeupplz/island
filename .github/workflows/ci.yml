@@ -96,4 +96,4 @@ jobs:
           name: island-vpn
           authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
           skipPush: ${{ github.event_name != 'push' }}
-      - run: nix build -L --no-link .#packages.aarch64-darwin.island-cli
+      - run: nix build -L --no-link .#packages.aarch64-darwin.release
