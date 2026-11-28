@@ -54,6 +54,7 @@ library
         Island.Core.Hub
         Island.Core.Invite
         Island.Core.Keys
+        Island.Core.Links
         Island.Core.Mesh
         Island.Core.Netlink
         Island.Core.Peers

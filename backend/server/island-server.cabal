@@ -93,11 +93,15 @@ library
         Island.Server.Tagged
         Island.Server.Trust
         Island.Server.Tunnel
+        Island.Server.Tunneld.Control
         Island.Server.Tunneld.Crypto
+        Island.Server.Tunneld.Daemon
         Island.Server.Tunneld.Device
         Island.Server.Tunneld.Install
         Island.Server.Tunneld.Interface
+        Island.Server.Tunneld.Logbook
         Island.Server.Tunneld.Message
+        Island.Server.Tunneld.Monitor
         Island.Server.Tunneld.Secrets
         Island.Server.Tunneld.Serve
         Island.Server.Wg

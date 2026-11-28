@@ -26,6 +26,7 @@ import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either.Extra (mapLeft)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word64)
@@ -66,6 +67,12 @@ data Request
   | SecretRead T.Text
   | SecretWrite T.Text T.Text
   | SecretDelete T.Text
+  | Wanted
+  | SetWanted Bool
+  | State
+  | Log T.Text T.Text Bool
+  | ReadLog
+  | LastError
   deriving stock (Eq, Show)
 
 data Problem
@@ -91,6 +98,11 @@ data Reply
   | Signed Pair
   | Valid Bool
   | Kept (Maybe T.Text)
+  | Started Bool
+  | Choice Bool
+  | Shown T.Text
+  | Logged T.Text
+  | Missed (Maybe T.Text)
   | Failed Problem T.Text
   deriving stock (Eq, Show)
 
@@ -154,6 +166,12 @@ encodeRequest =
     SecretRead key -> call "secretRead" ["key" .= key]
     SecretWrite key value -> call "secretWrite" ["key" .= key, "value" .= value]
     SecretDelete key -> call "secretDelete" ["key" .= key]
+    Wanted -> call "wanted" []
+    SetWanted on -> call "setWanted" ["on" .= on]
+    State -> call "state" []
+    Log category message failed -> call "log" ["category" .= category, "message" .= message, "error" .= failed]
+    ReadLog -> call "readLog" []
+    LastError -> call "lastError" []
 
 decodeRequest :: Lazy.ByteString -> Either T.Text Request
 decodeRequest body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parser)
@@ -179,6 +197,12 @@ decodeRequest body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither par
       "secretRead" -> SecretRead <$> fields .: "key"
       "secretWrite" -> SecretWrite <$> fields .: "key" <*> fields .: "value"
       "secretDelete" -> SecretDelete <$> fields .: "key"
+      "wanted" -> pure Wanted
+      "setWanted" -> SetWanted <$> fields .: "on"
+      "state" -> pure State
+      "log" -> Log <$> fields .: "category" <*> fields .: "message" <*> (fromMaybe False <$> fields .:? "error")
+      "readLog" -> pure ReadLog
+      "lastError" -> pure LastError
       other -> fail ("no such call: " <> T.unpack other)
 
 answer :: T.Text -> [(Aeson.Key, Value)] -> Value
@@ -200,6 +224,11 @@ encodeReply =
     Signed signature -> answer "signature" (pairFields "ed25519" "mlDsa" signature)
     Valid valid -> answer "valid" ["valid" .= valid]
     Kept value -> answer "kept" ["value" .= value]
+    Started started -> answer "applied" ["started" .= started]
+    Choice on -> answer "wanted" ["on" .= on]
+    Shown shown -> answer "state" ["state" .= shown]
+    Logged text -> answer "log" ["text" .= text]
+    Missed failure -> answer "lastError" ["error" .= failure]
     Failed problem text -> answer "error" ["code" .= problemCode problem, "message" .= text]
 
 decodeReply :: Lazy.ByteString -> Either T.Text Reply
@@ -220,6 +249,11 @@ decodeReply body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parse
       "signature" -> Signed <$> pairFrom fields "ed25519" "mlDsa"
       "valid" -> Valid <$> fields .: "valid"
       "kept" -> Kept <$> fields .:? "value"
+      "applied" -> Started <$> fields .: "started"
+      "wanted" -> Choice <$> fields .: "on"
+      "state" -> Shown <$> fields .: "state"
+      "log" -> Logged <$> fields .: "text"
+      "lastError" -> Missed <$> fields .:? "error"
       "error" -> Failed <$> (fields .: "code" >>= problemFrom) <*> fields .: "message"
       other -> fail ("no such reply: " <> T.unpack other)
   problemFrom code = maybe (fail ("no such code: " <> T.unpack code)) pure (lookup code [(problemCode problem, problem) | problem <- enumerate])

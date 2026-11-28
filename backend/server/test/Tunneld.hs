@@ -13,8 +13,11 @@ import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
 import Island.Core.EdgeFilter (EdgeRule (..), filterBatch, parseEdge)
 import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage)
+import Island.Core.Links (age, alive, changes, homeOf, named, started)
 import Island.Core.Quick (Quick (..), QuickPeer (..), keepPeers, parseQuick, renderQuick)
 import Island.Server.Tunneld.Install (renderTunnelUnit, signPolicy, tunnelUnit)
+import Island.Server.Env (Journal (..))
+import Island.Server.Tunneld.Logbook (Entry (..), logLimit, newLogbook, readLog, record, setWantedBy, wantedBy)
 import Island.Server.Tunneld.Message
 import Island.Server.Tunneld.Secrets (secretDelete, secretFile, secretRead, secretWrite)
 import System.IO.Temp (withSystemTempDirectory)
@@ -53,6 +56,12 @@ request =
     , SecretRead <$> word
     , SecretWrite <$> word <*> Gen.text (Range.linear 0 200) Gen.unicode
     , SecretDelete <$> word
+    , pure Wanted
+    , SetWanted <$> Gen.bool
+    , pure State
+    , Log <$> word <*> Gen.text (Range.linear 0 200) Gen.unicode <*> Gen.bool
+    , pure ReadLog
+    , pure LastError
     ]
 
 reply :: Gen Reply
@@ -71,6 +80,11 @@ reply =
     , Signed <$> pair
     , Valid <$> Gen.bool
     , Kept <$> Gen.maybe (Gen.text (Range.linear 0 200) Gen.unicode)
+    , Started <$> Gen.bool
+    , Choice <$> Gen.bool
+    , Shown <$> word
+    , Logged <$> Gen.text (Range.linear 0 400) Gen.unicode
+    , Missed <$> Gen.maybe word
     , Failed <$> Gen.enumBounded <*> Gen.text (Range.linear 0 60) Gen.unicode
     ]
 
@@ -218,3 +232,44 @@ prop_secrets_stay_with_their_user = withTests 20 $ property do
   secretFile "/state" 1000 "" === Nothing
   secretFile "/state" 1000 (T.replicate 129 "k") === Nothing
   secretFile "/state" 1000 "a/b" === Just "/state/secrets-1000/612f62"
+
+prop_links_have_roles_and_ages :: Property
+prop_links_have_roles_and_ages = withTests 1 $ property do
+  let peer key allowed = QuickPeer{publicKey = key, presharedKey = Nothing, allowedIps = allowed, endpoint = Nothing, keepalive = Nothing}
+      home = peer "homekey1234" ["10.66.0.0/24"]
+      edge = peer "edgekey5678" ["10.66.0.3/32"]
+      fellow = peer "fellowkey90" ["10.66.0.11/32"]
+      island = Quick{privateKey = "own", addresses = ["10.66.0.10/24"], dns = ["10.66.0.1"], listenPort = Nothing, peers = [home, edge, fellow]}
+      edgeAddress = Just 0x0a420003
+  fmap (.publicKey) (homeOf island) === Just "homekey1234"
+  homeOf island{dns = []} === Nothing
+  fmap (named island edgeAddress) island.peers === ["home homekey1", "edge edgekey5", "neighbour fellowke"]
+  started island edgeAddress === "3 peers (home homekey1, edge edgekey5, neighbour fellowke)"
+  changes island island edgeAddress === "nothing changed"
+  changes island island{peers = [home{presharedKey = Just "fresh"}, edge]} edgeAddress === "1 removed (fellowke); key rotated for home homekey1"
+  assert (alive 1000 900)
+  assert (not (alive 1000 820))
+  assert (not (alive 1000 0))
+  age 1000 0 === "never"
+  age 1000 990 === "10 s ago"
+  age 1000 700 === "5 min ago"
+
+prop_the_log_keeps_two_parts_of_a_megabyte :: Property
+prop_the_log_keeps_two_parts_of_a_megabyte = withTests 1 $ property do
+  (text, other, before, after) <- evalIO $ withSystemTempDirectory "island-log" \state -> do
+    book <- newLogbook state Journal{write = const (pure ())}
+    for_ [1 .. 30_000 :: Int] \count -> record book Entry{uid = 1000, origin = "tunnel", category = "tunnel", failed = False, message = "line " <> T.pack (show count) <> " " <> T.replicate 60 "x"}
+    record book Entry{uid = 1000, origin = "app", category = "follow", failed = True, message = "the last line"}
+    text <- readLog book 1000
+    other <- readLog book 1001
+    before <- wantedBy state 1000
+    setWantedBy state 1000 False
+    after <- wantedBy state 1000
+    pure (text, other, before, after)
+  assert (T.length text <= 2 * fromIntegral logLimit + 200)
+  assert (T.length text > fromIntegral logLimit)
+  assert (" app follow error: the last line\n" `T.isSuffixOf` text)
+  assert (not ("line 1 " `T.isInfixOf` text))
+  other === ""
+  before === True
+  after === False
