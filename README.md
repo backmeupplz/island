@@ -1,6 +1,8 @@
-# island
+<p align="center"><img src="mobile/linux/island.png" width="128" alt="The island icon: a pixel palm on an island over green waves"></p>
 
-A small, private WireGuard network that you run entirely yourself.
+<h1 align="center">island</h1>
+
+<p align="center">A small, private WireGuard network that you run entirely yourself.</p>
 
 island connects a handful of machines and your own devices (laptops, phones, a
 server or two) into one network. There is no hosted coordinator, no account
