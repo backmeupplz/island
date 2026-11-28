@@ -7,10 +7,8 @@
 let
   inherit (lib.fileset) toSource unions;
 
-  example = ../mobile/assets/deployment.example.json;
-
   given = builtins.getEnv "ISLAND_DEPLOYMENT";
-  deployment = if given == "" then example else /. + given;
+  deployment = lib.optionalString (given != "") "cp ${/. + given} assets/deployment.json";
 
   source = toSource {
     root = ../mobile;
@@ -38,7 +36,7 @@ let
       mkdir -p lib/gen assets
       cp -r ${config.flake.packages.proto-dart}/. lib/gen/
       chmod -R u+w lib/gen
-      cp ${deployment} assets/deployment.json
+      ${deployment}
     '';
     postInstall = ''
       install -Dm644 linux/island.png "$out/share/icons/hicolor/256x256/apps/org.purplenoodlesoop.island.png"
@@ -117,15 +115,16 @@ in
   };
 
   tasks.linux-app = {
-    description = "Build the island app for Linux as one file with its helper; mobile/assets/deployment.json names the edge";
+    description = "Build the island app for Linux as one file with its helper; with mobile/assets/deployment.json it is pinned to that island, without it it joins any island from an invitation";
     body = ''
       set -euo pipefail
       cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
-      if [ ! -s mobile/assets/deployment.json ]; then
-        echo "mobile/assets/deployment.json is missing: the edge's address and certificate." >&2
-        exit 1
+      if [ -s mobile/assets/deployment.json ]; then
+        built=$(ISLAND_DEPLOYMENT="$PWD/mobile/assets/deployment.json" nix build --impure --no-link --print-out-paths .#linux-app-bundle)
+      else
+        echo "No mobile/assets/deployment.json: building the public app, which joins from an invitation." >&2
+        built=$(nix build --no-link --print-out-paths .#linux-app-bundle)
       fi
-      built=$(ISLAND_DEPLOYMENT="$PWD/mobile/assets/deployment.json" nix build --impure --no-link --print-out-paths .#linux-app-bundle)
       mkdir -p mobile/build/linux
       install -m 755 "$built/bin/island-linux" mobile/build/linux/island-linux-${pkgs.stdenv.hostPlatform.system}
       printf '%s\n' "$PWD/mobile/build/linux/island-linux-${pkgs.stdenv.hostPlatform.system}"

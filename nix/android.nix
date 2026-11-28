@@ -45,7 +45,7 @@ in
 {
 
   tasks.apk = {
-    description = "Build the island app's APK; mobile/assets/deployment.json names the edge";
+    description = "Build the island app's APK; with mobile/assets/deployment.json it is pinned to that island, without it it joins any island from an invitation";
     body = ''
       set -euo pipefail
       cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
@@ -70,9 +70,10 @@ in
       if [ -z "''${ISLAND_KEYSTORE:-}" ]; then
         echo "ISLAND_KEYSTORE is not set: signing with the debug key." >&2
       fi
-      if [ ! -s mobile/assets/deployment.json ]; then
-        echo "mobile/assets/deployment.json is missing: the edge's address and certificate." >&2
-        exit 1
+      if [ -s mobile/assets/deployment.json ]; then
+        echo "Pinning the island in mobile/assets/deployment.json." >&2
+      else
+        echo "No mobile/assets/deployment.json: building the public app, which joins from an invitation." >&2
       fi
 
       cd mobile

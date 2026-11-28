@@ -62,7 +62,7 @@ let
 in
 {
   tasks.macos-app = {
-    description = "Build the island app for macOS with its VPN extension; mobile/assets/deployment.json names the edge";
+    description = "Build the island app for macOS with its VPN extension; with mobile/assets/deployment.json it is pinned to that island, without it it joins any island from an invitation";
     body = if pkgs.stdenv.hostPlatform.isDarwin then build else needsAMac;
   };
 }
