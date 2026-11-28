@@ -111,17 +111,19 @@ in
               call("alice", {"call": "apply", "config": config}, ok=False)
               call("alice", {"call": "apply", "config": config.replace("10.66.0.3/32", "0.0.0.0/0"), "edge": "10.66.0.3"}, ok=False)
               member.fail("ip link show island")
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["reply"] == "done"
+              assert "default route" in call("bob", {"call": "lastError"})["error"]
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is True
+              assert call("bob", {"call": "lastError"}).get("error") is None
               member.succeed("ip -4 -o addr show island | grep -q '10.66.0.10/24'")
               member.succeed("ip route show dev island | grep -q '^10.66.0.3 '")
               member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=60)
               hub.succeed("ping -c1 -W2 10.66.0.10")
               assert call("bob", {"call": "running"})["digest"] == hashlib.sha256(config.encode()).hexdigest()
-              member.succeed("resolvectl dns island | grep -q '10.66.0.1'")
+              member.wait_until_succeeds("resolvectl dns island | grep -q '10.66.0.1'", timeout=20)
               member.succeed("resolvectl domain island | grep -qF '~.'")
               seen = call("alice", {"call": "handshakes"})["handshakes"]
               assert seen["${hubKey}"] > 1_000_000_000_000, seen
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["reply"] == "done"
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is True
               member.succeed("ping -c1 -W2 10.66.0.1")
 
           with subtest("the edge filter lets out only the coordinator's port and lets in only its replies"):
@@ -199,6 +201,63 @@ in
               member.succeed("[ \"$(wg show island peers | wc -l)\" = 2 ]")
               member.succeed("ping -c1 -W2 10.66.0.1")
               assert call("alice", {"call": "running"})["digest"] is None
+
+          with subtest("home's resolver answers only while home's link is alive"):
+              member.wait_until_succeeds("resolvectl dns island | grep -q '10.66.0.1'", timeout=20)
+              member.succeed("nft add table inet block && nft add chain inet block input '{ type filter hook input priority -10 ; }' && nft add rule inet block input ip saddr ${hubIp} udp sport 51820 drop")
+              member.wait_until_succeeds("! resolvectl dns island | grep -q '10.66.0.1'", timeout=260)
+              member.succeed("nft delete table inet block")
+              member.wait_until_succeeds("resolvectl dns island | grep -q '10.66.0.1'", timeout=60)
+
+          with subtest("a link that goes away while island is on comes back within seconds"):
+              since = member.succeed("date +%s").strip()
+              member.succeed("ip link del island")
+              member.wait_until_succeeds("ip link show island", timeout=15)
+              member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=30)
+              member.succeed(f"journalctl -u island-tunnel --since @{since} | grep -q 'starting it again'")
+              assert call("alice", {"call": "state"})["state"] == "connected"
+
+          with subtest("off stays off, across a restart of the helper"):
+              assert call("alice", {"call": "setWanted", "on": False})["reply"] == "done"
+              assert call("alice", {"call": "wanted"})["on"] is False
+              assert call("bob", {"call": "wanted"})["on"] is True
+              member.succeed("ip link del island")
+              member.sleep(15)
+              member.fail("ip link show island")
+              assert call("alice", {"call": "state"})["state"] == "disconnected"
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is False
+              member.fail("ip link show island")
+              member.succeed("systemctl restart island-tunnel")
+              member.wait_until_succeeds("echo '{\"call\":\"wanted\"}' | runuser -u alice -- island tunneld call", timeout=30)
+              assert call("alice", {"call": "wanted"})["on"] is False
+              member.succeed(f"[ \"$(cat /var/lib/island-tunnel/wanted-{uid})\" = off ]")
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is False
+              member.sleep(10)
+              member.fail("ip link show island")
+              assert call("alice", {"call": "setWanted", "on": True})["reply"] == "done"
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is True
+              member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=30)
+
+          with subtest("the log keeps what the tunnel did, per user, root only"):
+              assert call("alice", {"call": "log", "category": "follow", "message": "applied: from the test"})["reply"] == "done"
+              text = call("alice", {"call": "readLog"})["text"]
+              for expected in [
+                  "tunnel tunnel: started: 2 peers (home ",
+                  "DNS through home's resolver",
+                  "DNS from the network",
+                  " is silent: last handshake ",
+                  "the tunnel's interface is gone while island is on: starting it again",
+                  "started again: ",
+                  "follow: turned off by the owner",
+                  "not starting the tunnel: the owner turned island off",
+                  "watchdog: the app has not spoken for five minutes",
+                  "app follow: applied: from the test",
+              ]:
+                  assert expected in text, expected
+              assert private not in text and "${psk}" not in text
+              assert "from the test" not in call("bob", {"call": "readLog"})["text"]
+              member.succeed(f"[ \"$(stat -c '%a %U' /var/lib/island-tunnel/log-{uid})\" = '600 root' ]")
+              member.succeed("journalctl -u island-tunnel | grep -q 'app follow: applied: from the test'")
 
           with subtest("down removes the interface and the filter"):
               assert call("bob", {"call": "down"})["reply"] == "done"
