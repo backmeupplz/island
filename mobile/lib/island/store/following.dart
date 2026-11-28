@@ -107,6 +107,7 @@ final following = Store<Status>.accum((ctx) {
       await tunnel(ctx).setWanted(on: true);
       on = true;
       if (inProcess) {
+        ctx.read(active);
         activeSet(ctx, true);
         ctx
           ..read(streams)
@@ -132,6 +133,7 @@ final following = Store<Status>.accum((ctx) {
               current.message(
                 failure: ctx.read(applied).failure,
                 pairing: ctx.read(pairing),
+                restart: ctx.read(restart),
               ),
             );
           }

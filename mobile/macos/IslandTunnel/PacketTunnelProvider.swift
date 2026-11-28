@@ -286,7 +286,7 @@ enum TunnelKeychain {
 enum WgQuick {
     static func peersOnly(from running: TunnelConfiguration, to wanted: TunnelConfiguration) -> String? {
         guard running.interface == wanted.interface, routes(running) == routes(wanted) else { return nil }
-        var lines = ["set=1"]
+        var lines: [String] = []
         for peer in wanted.peers {
             lines.append("public_key=\(peer.publicKey.hexKey)")
             lines.append("preshared_key=\(peer.preSharedKey?.hexKey ?? String(repeating: "0", count: 64))")

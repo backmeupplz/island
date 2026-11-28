@@ -132,6 +132,8 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             let category = (arguments?["category"] as? String).flatMap(IslandLog.Category.init(rawValue:)) ?? .follow
             IslandLog.record(category, arguments?["message"] as? String ?? "", error: arguments?["error"] as? Bool ?? false)
             result(nil)
+        case "lastError":
+            Task { result(await self.lastError()) }
         case "readLog":
             DispatchQueue.global(qos: .userInitiated).async {
                 let text = IslandLog.read()
@@ -396,6 +398,17 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         case let failure?:
             IslandLog.record(.tunnel, "starting the tunnel failed: \(failure)", error: true)
             return FlutterError(code: "tunnel", message: failure, details: nil)
+        }
+    }
+
+    private func lastError() async -> String? {
+        guard #available(macOS 13.0, *), let connection = await existing()?.connection else {
+            return nil
+        }
+        return await withCheckedContinuation { continuation in
+            connection.fetchLastDisconnectError { error in
+                continuation.resume(returning: error.map { ($0 as NSError).localizedDescription })
+            }
         }
     }
 

@@ -55,6 +55,7 @@ class FollowTask extends TaskHandler {
         current.message(
           failure: _scope.read(applied).failure,
           pairing: _scope.read(pairing),
+          restart: _scope.read(restart),
         ),
       );
     }

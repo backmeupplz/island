@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:convert";
+import "dart:math";
 
 import "package:caffeine/caffeine.dart";
 import "package:collection/collection.dart";
@@ -16,6 +17,7 @@ import "package:island/island/model/applied.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/plan.dart";
+import "package:island/island/model/status.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
@@ -317,9 +319,32 @@ final plan = Store<Plan?>.accum((ctx) {
 }, debugLabel: "plan");
 
 const applyAsked = Event<void>(debugLabel: "applyAsked");
+const restartSet = Event<Restart>(debugLabel: "restartSet");
+
+final restart = Store<Restart>.accum((ctx) {
+  ctx.on(restartSet, (next) async* {
+    yield next;
+  });
+  return noRestart;
+}, debugLabel: "restart");
+
+Duration restartBackoff(int attempt) =>
+    Duration(seconds: min(60, 5 * pow(2, max(0, attempt - 1)).toInt()));
 
 final applied = Store<Applied>.accum((ctx) {
+  ctx
+    ..read(active)
+    ..read(restart);
   Timer? again;
+  var attempts = 0;
+  var starting = false;
+  var triedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  var retryAt = DateTime.fromMillisecondsSinceEpoch(0);
+  void restarting() => restartSet(ctx, (
+    attempt: attempts,
+    starting: starting,
+    retryAt: attempts == 0 ? 0 : retryAt.millisecondsSinceEpoch,
+  ));
   var since = DateTime.now();
   var restarted = DateTime.fromMillisecondsSinceEpoch(0);
   var deferred = DateTime.fromMillisecondsSinceEpoch(0);
@@ -338,6 +363,11 @@ final applied = Store<Applied>.accum((ctx) {
       final done = await tunnel(ctx)
           .apply(config, edge: next.edge.allowedIps.first.split("/").first);
       if (!done || !ctx.read(active)) {
+        note(
+          ctx,
+          "follow",
+          "not applied: island is off (the saved choice says off)",
+        );
         yield const Applied();
         return;
       }
@@ -352,9 +382,11 @@ final applied = Store<Applied>.accum((ctx) {
         "applying failed, again in five seconds: ${described(error)}",
         error: true,
       );
-      yield Applied(config: ctx.current.config, failure: "$error");
+      yield Applied(config: ctx.current.config, failure: described(error));
       again?.cancel();
-      again = Timer(const Duration(seconds: 5), () => applyAsked(ctx));
+      if (attempts == 0) {
+        again = Timer(const Duration(seconds: 5), () => applyAsked(ctx));
+      }
     }
   }
 
@@ -427,6 +459,9 @@ final applied = Store<Applied>.accum((ctx) {
     )
     ..on(active, (on) async* {
       again?.cancel();
+      attempts = 0;
+      starting = false;
+      restarting();
       yield const Applied();
       if (on) {
         since = DateTime.now();
@@ -446,19 +481,72 @@ final applied = Store<Applied>.accum((ctx) {
       }
       if (running.digest == config.digest) {
         drifted = false;
+        if (attempts > 0) {
+          note(
+            ctx,
+            "follow",
+            "the tunnel is back after $attempts "
+                "${attempts == 1 ? "attempt" : "attempts"}",
+          );
+          attempts = 0;
+          starting = false;
+          restarting();
+        }
         return;
       }
-      if (!drifted) {
-        drifted = true;
+      if (running.digest != null) {
+        if (!drifted) {
+          drifted = true;
+          note(
+            ctx,
+            "follow",
+            "the tunnel runs another configuration: applying again",
+          );
+        }
+        yield const Applied();
+        applyAsked(ctx);
+        return;
+      }
+      final now = DateTime.now();
+      if (starting) {
+        if (now.difference(triedAt) < const Duration(seconds: 5)) {
+          return;
+        }
+        final why =
+            await tunnel(ctx).lastError() ??
+            ctx.current.failure ??
+            "the system did not bring the tunnel up";
+        starting = false;
+        retryAt = triedAt.add(restartBackoff(attempts));
         note(
           ctx,
           "follow",
-          running.digest == null
-              ? "the tunnel is not running while island is on: starting it"
-              : "the tunnel runs another configuration: applying again",
+          "attempt $attempts did not bring the tunnel up: $why; next in "
+              "${retryAt.difference(now).inSeconds.clamp(0, 60)} s",
+          error: true,
+        );
+        restarting();
+        yield Applied(failure: why);
+        return;
+      }
+      if (now.isBefore(retryAt) && attempts > 0) {
+        return;
+      }
+      if (attempts == 0) {
+        final shows = (await tunnel(ctx).state())?.name ?? "unknown";
+        note(
+          ctx,
+          "follow",
+          "the tunnel stopped while island is on (the system shows it "
+              "$shows)",
         );
       }
-      yield const Applied();
+      attempts++;
+      starting = true;
+      triedAt = now;
+      note(ctx, "follow", "starting the tunnel again: attempt $attempts");
+      restarting();
+      yield Applied(failure: ctx.current.failure);
       applyAsked(ctx);
     }, concurrency: Concurrency.drop);
   applyAsked(ctx);

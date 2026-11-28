@@ -48,6 +48,10 @@ abstract class FellowStatus with _$FellowStatus {
   };
 }
 
+typedef Restart = ({int attempt, bool starting, int retryAt});
+
+const Restart noRestart = (attempt: 0, starting: false, retryAt: 0);
+
 @freezed
 sealed class Status with _$Status {
   const factory Status.stopped() = StatusStopped;
@@ -65,6 +69,9 @@ sealed class Status with _$Status {
     @Default(IListConst<FellowStatus>([])) IList<FellowStatus> fellows,
     String? failure,
     String? pairing,
+    @Default(false) bool starting,
+    @Default(0) int attempt,
+    @Default(0) int retryAt,
   }) = StatusRunning;
 
   const Status._();
@@ -81,6 +88,9 @@ sealed class Status with _$Status {
         edgeHeard: message["edgeHeard"] as int? ?? 0,
         failure: message["failure"] as String?,
         pairing: message["pairing"] as String?,
+        starting: message["starting"] == true,
+        attempt: message["attempt"] as int? ?? 0,
+        retryAt: message["retryAt"] as int? ?? 0,
         fellows: fellows.map(FellowStatus.fromMessage).nonNulls.toIList(),
       ),
     _ => const Status.stopped(),
@@ -88,7 +98,11 @@ sealed class Status with _$Status {
 }
 
 extension PlanMessage on Plan {
-  Map<String, Object?> message({String? failure, String? pairing}) => {
+  Map<String, Object?> message({
+    String? failure,
+    String? pairing,
+    Restart restart = noRestart,
+  }) => {
     "address": address,
     "hub": hub.endpoint,
     "hubHeard": heard[hub.publicKey] ?? 0,
@@ -98,6 +112,9 @@ extension PlanMessage on Plan {
     "edgeHeard": heard[edge.publicKey] ?? 0,
     "failure": failure,
     "pairing": pairing,
+    "starting": restart.starting,
+    "attempt": restart.attempt,
+    "retryAt": restart.retryAt,
     "fellows": [
       for (final fellow in neighbours)
         FellowStatus(

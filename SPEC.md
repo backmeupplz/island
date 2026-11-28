@@ -341,7 +341,12 @@ Pure core first, tested on its own:
   and the watchdog only update a running tunnel, and a tunnel the system shows
   up while island is off is taken down. The home screen shows the tunnel as
   the system reports it, and says so plainly when that disagrees with the
-  choice. On Linux the choice is not yet kept by the helper.
+  choice. While island is on, a tunnel stopped by anything but Turn off is
+  started again within five seconds, and while that keeps failing after 5,
+  10, 20, 40 and then every 60 seconds, each attempt logged with the
+  system's reason; the screen says "starting" only while an attempt is under
+  way, and otherwise shows the error and when the next one comes. On Linux
+  the choice is not yet kept by the helper.
 - **The watchdog** restarts the tunnel when neither home nor the edge has
   answered for five minutes, at most once every ten minutes, or when one of
   them has been silent for fifteen while the other works, once for that

@@ -184,6 +184,15 @@ final class ChannelTunnel implements TunnelPlatform, TunnelSystem {
       });
 
   @override
+  Future<String?> lastError() async {
+    try {
+      return await _channel.invokeMethod<String>("lastError");
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
   Future<String> readLog() async {
     try {
       return await _channel.invokeMethod<String>("readLog") ?? "";

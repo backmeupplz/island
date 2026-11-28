@@ -64,6 +64,8 @@ abstract interface class TunnelSystem {
   Future<void> log(String category, String message, {bool error = false});
 
   Future<String> readLog();
+
+  Future<String?> lastError();
 }
 
 abstract interface class TunnelPlatform {
@@ -211,6 +213,20 @@ final class IslandTunnel {
         return;
       }
     }
+  }
+
+  Future<String?> lastError() async {
+    if (platform case final TunnelSystem system) {
+      try {
+        return await system.lastError().timeout(
+          answerWithin,
+          onTimeout: () => null,
+        );
+      } on Object catch (_) {
+        return null;
+      }
+    }
+    return null;
   }
 
   Future<String> readLog() async => switch (platform) {

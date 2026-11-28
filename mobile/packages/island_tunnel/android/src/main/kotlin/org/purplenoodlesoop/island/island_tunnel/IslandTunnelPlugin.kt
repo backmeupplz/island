@@ -123,6 +123,7 @@ class IslandTunnelPlugin :
                 result.success(null)
             }
             "readLog" -> Island.work(result, main) { IslandLog.read() }
+            "lastError" -> result.success(null)
             else -> result.notImplemented()
         }
     }

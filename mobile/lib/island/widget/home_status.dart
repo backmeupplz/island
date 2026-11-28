@@ -43,12 +43,9 @@ class HomeStatus extends StatelessWidget {
               shown == TunnelState.disconnecting =>
         _Shown(
           dot: colors.tertiary,
-          label: "Starting",
+          label: running.starting ? "Starting" : "Down",
           headline: "The tunnel is down",
-          body: Text(
-            "The system shows island's tunnel ${shown?.name}. "
-            "island is starting it again.",
-          ),
+          body: Text(running.down),
           more: _Trouble(running),
         ),
       (StatusRunning(), final String own) => _Shown(
@@ -101,6 +98,23 @@ class HomeStatus extends StatelessWidget {
         more: _Trouble(running),
       ),
     };
+  }
+}
+
+extension on StatusRunning {
+  String get down {
+    if (starting) {
+      return "island is starting it again, attempt $attempt.";
+    }
+    final wait = DateTime.fromMillisecondsSinceEpoch(retryAt)
+        .difference(DateTime.now())
+        .inSeconds;
+    if (attempt > 0 && failure != null) {
+      return wait > 0
+          ? "island could not start it. It tries again in $wait s."
+          : "island could not start it and tries again in a moment.";
+    }
+    return "The system stopped island's tunnel.";
   }
 }
 
