@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - proto/**
+      - nix/**
+      - nixos/**
+      - flake.nix
+      - flake.lock
+      - buf.yaml
+      - .hlint-local.yaml
+      - .github/workflows/ci.yml
+  pull_request:
+    paths:
+      - backend/**
+      - proto/**
+      - nix/**
+      - nixos/**
+      - flake.nix
+      - flake.lock
+      - buf.yaml
+      - .hlint-local.yaml
+      - .github/workflows/ci.yml
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: core tests
+            target: .#island-core
+          - name: server tests
+            target: .#island
+          - name: fmt
+            target: .#checks.x86_64-linux.fmt-check
+          - name: lint
+            target: .#checks.x86_64-linux.lint-check
+          - name: proto
+            target: .#checks.x86_64-linux.proto-check
+          - name: vm island
+            target: .#checks.x86_64-linux.island-vm
+          - name: vm bundle
+            target: .#checks.x86_64-linux.island-bundle-vm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name != 'push' }}
+      - run: nix build -L --no-link ${{ matrix.target }}
+
+  bundles:
+    name: bundles ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name != 'push' }}
+      - run: nix build -L --no-link .#packages.${{ matrix.system }}.release
+
+  cli-macos:
+    name: island cli aarch64-darwin
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name != 'push' }}
+      - run: nix build -L --no-link .#packages.aarch64-darwin.island-cli
