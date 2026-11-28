@@ -2,6 +2,7 @@ import "dart:typed_data";
 
 import "package:island_tunnel/src/channel_tunnel.dart";
 
+export "package:island_tunnel/src/linux_scanner.dart" show IslandScanner;
 export "package:island_tunnel/src/linux_tunnel.dart" show IslandTunnelLinux;
 
 final class KeyPair {

@@ -33,7 +33,7 @@ let
     version = "0.1.0";
     src = source;
     pubspecLock = lib.importJSON ../mobile/pubspec.lock.json;
-    buildInputs = [ pkgs.libsecret ];
+    buildInputs = [ pkgs.libsecret ] ++ scannerLibraries;
     postPatch = ''
       mkdir -p lib/gen assets
       cp -r ${config.flake.packages.proto-dart}/. lib/gen/
@@ -45,6 +45,46 @@ let
     '';
     meta.mainProgram = "island";
   };
+
+  gst = pkgs.gst_all_1;
+
+  scannerLibraries = [
+    gst.gstreamer
+    gst.gst-plugins-base
+    gst.gst-plugins-good
+    pkgs.zbar
+  ];
+
+  scannerSource = toSource {
+    root = ../mobile/packages/island_tunnel/linux;
+    fileset = unions [
+      ../mobile/packages/island_tunnel/linux/scanner.h
+      ../mobile/packages/island_tunnel/linux/scanner.cc
+      ../mobile/packages/island_tunnel/linux/scanner_test.cc
+    ];
+  };
+
+  invitation = "island:enrol?code=Zm9yIHRoZSBzY2FubmVyIHRlc3Q";
+
+  scannerCheck =
+    pkgs.runCommandCC "scanner-check"
+      {
+        nativeBuildInputs = [
+          pkgs.pkg-config
+          pkgs.qrencode
+        ];
+        buildInputs = scannerLibraries;
+      }
+      ''
+        c++ -std=c++17 -Wall -Werror -o scanner-test ${scannerSource}/scanner.cc ${scannerSource}/scanner_test.cc \
+          $(pkg-config --cflags --libs gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 zbar)
+        export GST_PLUGIN_SYSTEM_PATH_1_0=${gst.gstreamer.out}/lib/gstreamer-1.0:${gst.gst-plugins-base}/lib/gstreamer-1.0:${gst.gst-plugins-good}/lib/gstreamer-1.0
+        export GST_REGISTRY_1_0=$PWD/registry.bin HOME=$PWD
+        qrencode -s 8 -m 4 -o invitation.png '${invitation}'
+        ./scanner-test "filesrc location=invitation.png ! pngdec ! imagefreeze num-buffers=5" '${invitation}'
+        ./scanner-test "videotestsrc pattern=smpte num-buffers=5" ""
+        touch $out
+      '';
 
   lockSource = toSource {
     root = ../mobile;
@@ -60,6 +100,7 @@ in
   };
 
   flake.output.checks = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+    scanner-check = scannerCheck;
     pubspec-lock-check =
       pkgs.runCommandLocal "pubspec-lock-check"
         {

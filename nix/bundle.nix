@@ -117,6 +117,16 @@ let
     "libOpenGL.so.0"
   ];
 
+  gstPlugins = [
+    "${pkgs.gst_all_1.gstreamer.out}/lib/gstreamer-1.0/libgstcoreelements.so"
+    "${pkgs.gst_all_1.gst-plugins-base}/lib/gstreamer-1.0/libgstapp.so"
+    "${pkgs.gst_all_1.gst-plugins-base}/lib/gstreamer-1.0/libgstvideoconvertscale.so"
+    "${pkgs.gst_all_1.gst-plugins-base}/lib/gstreamer-1.0/libgstvideotestsrc.so"
+    "${pkgs.gst_all_1.gst-plugins-good}/lib/gstreamer-1.0/libgstvideo4linux2.so"
+    "${pkgs.gst_all_1.gst-plugins-good}/lib/gstreamer-1.0/libgstpng.so"
+    "${pkgs.gst_all_1.gst-plugins-good}/lib/gstreamer-1.0/libgstimagefreeze.so"
+  ];
+
   appBundle =
     app:
     pkgs.runCommand "island-linux-bundle"
@@ -141,10 +151,20 @@ let
         ) glvnd}
         chmod -R u+w "$root"
         ${collect}
-        collect "$root/app/lib" "$root/app/island" "$root"/app/lib/*.so*
+        mkdir -p "$root/app/gst"
+        cp -L ${lib.concatStringsSep " " gstPlugins} "$root/app/gst/"
+        chmod -R u+w "$root"
+        collect "$root/app/lib" "$root/app/island" "$root"/app/lib/*.so* "$root"/app/gst/*.so
         mv "$root/app/lib/$loader" "$root/app/$loader"
         chmod -R u+w "$root"
-        for object in "$root/app/island" "$root"/app/lib/*; do
+        for object in "$root"/app/gst/*; do
+          for needed in $(patchelf --print-needed "$object"); do
+            if [ "''${needed:0:1}" = / ]; then
+              patchelf --replace-needed "$needed" "$(basename "$needed")" "$object"
+            fi
+          done
+        done
+        for object in "$root/app/island" "$root"/app/lib/* "$root"/app/gst/*; do
           patchelf --remove-rpath "$object" 2>/dev/null || true
         done
         tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$root" -cf - . | xz -9 -T0 > payload.tar.xz
