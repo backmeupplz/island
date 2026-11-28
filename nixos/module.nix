@@ -254,6 +254,26 @@ in
       };
     };
 
+    tunnel = {
+      enable = mkEnableOption "the island app's tunnel helper, on a Linux desktop: the app's WireGuard interface, its keys and this device's lock keys, behind /run/island/tunnel.sock for the group island";
+      inherit package;
+      interface = mkOption {
+        type = types.str;
+        default = "island";
+        description = "The WireGuard interface the helper creates and owns.";
+      };
+      users = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Users who may run the app's tunnel: they join the group island.";
+      };
+      forgetAfter = mkOption {
+        type = types.ints.positive;
+        default = 300;
+        description = "Seconds without a word from the app before the tunnel drops its direct neighbours, so a removal cannot be outlived by a stale peer.";
+      };
+    };
+
     agent = {
       enable = mkEnableOption "the island's agent, on the hub";
       inherit package interface;
@@ -351,6 +371,45 @@ in
         };
       };
       environment.systemPackages = [ cfg.coordinator.package ];
+    })
+
+    (mkIf cfg.tunnel.enable {
+      users.groups.island.members = cfg.tunnel.users;
+      security.polkit.enable = true;
+      environment.systemPackages = [
+        cfg.tunnel.package
+        (pkgs.runCommand "island-sign-policy" { } ''
+          mkdir -p "$out/share/polkit-1/actions"
+          ${cfg.tunnel.package}/bin/island tunneld policy > "$out/share/polkit-1/actions/dev.island.sign.policy"
+        '')
+      ];
+      systemd.services.island-tunnel = {
+        description = "The island app's tunnel helper";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        path = [
+          config.security.polkit.package.bin
+          config.systemd.package
+        ];
+        serviceConfig =
+          removeAttrs hardening [
+            "ProtectProc"
+            "ProcSubset"
+          ]
+          // {
+            ExecStart = "${cfg.tunnel.package}/bin/island tunneld run --interface ${cfg.tunnel.interface} --group island --forget-after ${toString cfg.tunnel.forgetAfter}";
+            Group = "island";
+            StateDirectory = "island-tunnel";
+            StateDirectoryMode = "0700";
+            RuntimeDirectory = "island";
+            RuntimeDirectoryMode = "0750";
+            AmbientCapabilities = [ "CAP_NET_ADMIN" ];
+            CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
+            Restart = "always";
+            RestartSec = 5;
+          };
+      };
     })
 
     (mkIf cfg.agent.enable {

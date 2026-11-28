@@ -48,6 +48,7 @@
         ./nix/lint.nix
         ./nix/fmt.nix
         ./nix/vm-test.nix
+        ./nix/tunneld-vm-test.nix
         ./nix/android.nix
         ./nix/macos.nix
         ./nix/release.nix
