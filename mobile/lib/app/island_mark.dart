@@ -27,18 +27,24 @@ class _Mark extends CustomPainter {
   final Color land;
   final Color sea;
 
-  static const _land = [
+  static const _fronds = [
     (3, 0, 3, 1),
     (8, 0, 3, 1),
     (1, 1, 2, 1),
     (6, 1, 3, 1),
     (11, 1, 2, 1),
     (0, 2, 1, 1),
-    (5, 2, 4, 1),
+    (5, 2, 2, 1),
+    (8, 2, 1, 1),
     (13, 2, 1, 1),
     (0, 3, 1, 1),
-    (6, 3, 2, 1),
+    (6, 3, 1, 1),
     (13, 3, 1, 1),
+  ];
+
+  static const _land = [
+    (7, 2, 1, 1),
+    (7, 3, 1, 1),
     (7, 4, 1, 1),
     (7, 5, 1, 1),
     (6, 6, 1, 1),
@@ -70,6 +76,7 @@ class _Mark extends CustomPainter {
       }
     }
 
+    fill(_fronds, sea);
     fill(_land, land);
     fill(_sea, sea);
   }

@@ -2,8 +2,8 @@
   <title id="title">How island fits together</title>
   <desc id="desc">Every device is a WireGuard peer of the hub and of the edge. All traffic goes to the hub, or directly between devices once they share a pair key. The edge peer carries only control messages: its AllowedIPs is the edge's own address. The hub is also a WireGuard peer of the edge and dials it, so the edge learns the hub's current address and passes the hub's signed directory on.</desc>
   <defs>
-    <marker id="teal-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/>
+    <marker id="accent-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3F7D2C"/>
     </marker>
     <marker id="ink-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#1B1B19"/>
@@ -12,10 +12,10 @@
   <style>
     text { font-family: Inter, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1B1B19; }
     .title { font-size: 17px; font-weight: 600; }
-    .role { font-size: 11.5px; fill: #1F6F78; font-weight: 600; letter-spacing: 0.05em; }
+    .role { font-size: 11.5px; fill: #3F7D2C; font-weight: 600; letter-spacing: 0.05em; }
     .body { font-size: 12.5px; fill: #4A4A45; }
     .label { font-size: 12.5px; font-weight: 500; }
-    .teal { fill: #1F6F78; }
+    .accent { fill: #3F7D2C; }
     .device { font-size: 13.5px; font-weight: 500; }
     .note { font-size: 11.5px; fill: #4A4A45; }
   </style>
@@ -37,9 +37,9 @@
   <text x="72" y="294" class="device">server</text>
   <text x="72" y="312" class="note">island join, then follow</text>
 
-  <path d="M56 116 C 40 144, 40 170, 56 196" fill="none" stroke="#1F6F78" stroke-width="1.5" stroke-dasharray="3 4"/>
-  <path d="M56 212 C 40 238, 40 264, 56 290" fill="none" stroke="#1F6F78" stroke-width="1.5" stroke-dasharray="3 4"/>
-  <path d="M228 104 C 249 170, 249 236, 228 302" fill="none" stroke="#1F6F78" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <path d="M56 116 C 40 144, 40 170, 56 196" fill="none" stroke="#3F7D2C" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <path d="M56 212 C 40 238, 40 264, 56 290" fill="none" stroke="#3F7D2C" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <path d="M228 104 C 249 170, 249 236, 228 302" fill="none" stroke="#3F7D2C" stroke-width="1.5" stroke-dasharray="3 4"/>
 
   <rect x="488" y="56" width="288" height="132" rx="14" fill="#FFFFFF" stroke="#1B1B19" stroke-width="1.5"/>
   <text x="508" y="86" class="title">hub</text>
@@ -55,11 +55,11 @@
   <text x="508" y="318" class="body">A fixed public address. Enrols devices</text>
   <text x="508" y="336" class="body">and relays rosters, key offers and the</text>
   <text x="508" y="354" class="body">hub's signed directory.</text>
-  <text x="508" y="380" class="body teal">Assumed hostile: it cannot read,</text>
-  <text x="508" y="398" class="body teal">redirect or admit anything.</text>
+  <text x="508" y="380" class="body accent">Assumed hostile: it cannot read,</text>
+  <text x="508" y="398" class="body accent">redirect or admit anything.</text>
 
-  <line x1="250" y1="122" x2="484" y2="122" stroke="#1F6F78" stroke-width="3" marker-end="url(#teal-head)" marker-start="url(#teal-head)"/>
-  <text x="367" y="108" class="label teal" text-anchor="middle">WireGuard peer · all traffic</text>
+  <line x1="250" y1="122" x2="484" y2="122" stroke="#3F7D2C" stroke-width="3" marker-end="url(#accent-head)" marker-start="url(#accent-head)"/>
+  <text x="367" y="108" class="label accent" text-anchor="middle">WireGuard peer · all traffic</text>
 
   <line x1="250" y1="300" x2="484" y2="300" stroke="#1B1B19" stroke-width="1.75" stroke-dasharray="7 5" marker-end="url(#ink-head)" marker-start="url(#ink-head)"/>
   <text x="367" y="286" class="label" text-anchor="middle">WireGuard peer · control only</text>
