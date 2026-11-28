@@ -71,6 +71,15 @@ class Keeper {
   static const _history = "island.history";
   static const _hubEndpoint = "island.hub-endpoint";
   static const _confirmed = "island.confirmed";
+  static const _network = "island.network";
+
+  Future<Uint8List?> network() async {
+    final stored = await _storage.read(key: _network);
+    return stored == null ? null : base64Decode(stored);
+  }
+
+  Future<void> keepNetwork(List<int> encoded) =>
+      _storage.write(key: _network, value: base64Encode(encoded));
 
   Future<Held> read() async {
     final privateKey = await _storage.read(key: _privateKey);

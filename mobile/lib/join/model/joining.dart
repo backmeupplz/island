@@ -11,6 +11,27 @@ abstract class JoinForm with _$JoinForm {
   }) = _JoinForm;
 }
 
+final class JoinRefused implements Exception {
+  const JoinRefused(this.problem);
+
+  final String problem;
+
+  static const unknown =
+      "This device doesn't know your island yet. Scan the code or paste the "
+      "invite instead.";
+
+  static const another =
+      "This invite is for another island than the one this app was built for.";
+
+  static const mismatch =
+      "The island that answered isn't the one this invite names. Make a new "
+      "code and try again.";
+
+  static const unreadable =
+      "That isn't an island invite. Copy it again from the device that made "
+      "it.";
+}
+
 @freezed
 sealed class Joining with _$Joining {
   const factory Joining.idle() = JoiningIdle;

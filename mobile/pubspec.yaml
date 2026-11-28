@@ -38,7 +38,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/deployment.json
+    - assets/
     - assets/bip39/english.txt
     - assets/fonts/OFL.txt
   fonts:

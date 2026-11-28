@@ -1,8 +1,10 @@
 import "package:caffeine/caffeine.dart";
+import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:island/app/details.dart";
 import "package:island/app/island_mark.dart";
 import "package:island/app/screen_body.dart";
+import "package:island/follow/follower.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/join/model/joining.dart";
 import "package:island/join/store/fields.dart";
@@ -35,7 +37,7 @@ class JoinScreen extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             "On a device that's already in, tap Add a device. Then scan the "
-            "code it shows.",
+            "code it shows, or copy its invite and paste it here.",
             style: text.bodyLarge?.copyWith(color: muted),
           ),
           const SizedBox(height: 28),
@@ -66,7 +68,8 @@ class _Fields extends StatelessWidget {
           controller: context.state(nameField, listen: false),
           enabled: !working,
         ),
-        if (context.state(digitsShown)) ...[
+        if (context.state(digitsShown) &&
+            context.state(deployment) != null) ...[
           const SizedBox(height: 10),
           Text("The 4 digits under the code", style: label),
           TextField(
@@ -74,7 +77,8 @@ class _Fields extends StatelessWidget {
             enabled: !working,
             keyboardType: TextInputType.number,
             maxLength: 4,
-            onSubmitted: (value) => _join(context, Invitation.typed(value)),
+            onSubmitted: (value) =>
+                _join(context, Invitation.typed(value), quiet: true),
           ),
         ],
         switch (state) {
@@ -107,7 +111,8 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final working = context.state(joining) is JoiningWorking;
-    final digits = context.state(digitsShown);
+    final known = context.state(deployment) != null;
+    final digits = known && context.state(digitsShown);
     final pin = context.state(pinField, listen: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,7 +122,7 @@ class _Actions extends StatelessWidget {
           onPressed: working
               ? null
               : digits
-              ? () => _join(context, Invitation.typed(pin.text))
+              ? () => _join(context, Invitation.typed(pin.text), quiet: true)
               : () async {
                   final scanned = await Navigator.of(context).push<String>(
                     MaterialPageRoute(builder: (_) => const ScanScreen()),
@@ -128,20 +133,39 @@ class _Actions extends StatelessWidget {
                 },
           child: Text(digits ? "Join" : "Scan code"),
         ),
-        TextButton(
-          onPressed: working ? null : () => digitsToggled(Caffeine.of(context)),
-          child: Text(
-            digits ? "Scan a code instead" : "Enter 4 digits instead",
+        if (!digits)
+          TextButton(
+            onPressed: working
+                ? null
+                : () async {
+                    final pasted = await Clipboard.getData(
+                      Clipboard.kTextPlain,
+                    );
+                    if (context.mounted) {
+                      _join(context, Invitation.scanned(pasted?.text ?? ""));
+                    }
+                  },
+            child: const Text("Paste invite"),
           ),
-        ),
+        if (known)
+          TextButton(
+            onPressed: working
+                ? null
+                : () => digitsToggled(Caffeine.of(context)),
+            child: Text(
+              digits ? "Scan a code instead" : "Enter 4 digits instead",
+            ),
+          ),
       ],
     );
   }
 }
 
-void _join(BuildContext context, Invitation? invitation) {
+void _join(BuildContext context, Invitation? invitation, {bool quiet = false}) {
   final name = context.state(nameField, listen: false).text.trim();
-  if (invitation != null && name.isNotEmpty) {
+  if (invitation == null && !quiet) {
+    inviteUnreadable(Caffeine.of(context));
+  } else if (invitation != null && name.isNotEmpty) {
     joinAsked(
       Caffeine.of(context),
       JoinForm(invitation: invitation, name: name),

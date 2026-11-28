@@ -1,26 +1,109 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:collection/collection.dart";
 import "package:crypto/crypto.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter/services.dart";
 import "package:grpc/grpc.dart";
 import "package:island/gen/island/v1/island.pbgrpc.dart";
+import "package:island/island/keeper.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/keys.dart";
+import "package:island/island/model/network.dart";
+import "package:island/join/model/invitation.dart";
+import "package:island/join/model/joining.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 class Edge {
-  const Edge();
+  const Edge({this.keeper = const Keeper(), this.baked = bakedAsset});
+
+  final Keeper keeper;
+  final Future<String?> Function() baked;
 
   static const asset = "assets/deployment.json";
 
-  Future<Deployment> deployment() async => Deployment.fromJson(
-    jsonDecode(await rootBundle.loadString(asset)) as Map<String, Object?>,
-  );
+  static Future<String?> bakedAsset() async {
+    try {
+      return await rootBundle.loadString(asset);
+    } on Object {
+      return null;
+    }
+  }
 
-  Future<Membership> enrol(IslandTunnel tunnel, EnrolSecrets secrets) async {
-    final at = await deployment();
+  Future<Deployment?> bakedDeployment() async {
+    final text = await baked();
+    return text == null || text.trim().isEmpty
+        ? null
+        : Deployment.fromJson(jsonDecode(text) as Map<String, Object?>);
+  }
+
+  Future<Deployment?> deployment() async {
+    if (await bakedDeployment() case final Deployment pinned) {
+      final encoded = pinned.encoded;
+      final stored = await keeper.network();
+      if (stored == null ||
+          !const ListEquality<int>().equals(stored, encoded)) {
+        await keeper.keepNetwork(encoded);
+      }
+      return pinned;
+    }
+    final stored = await keeper.network();
+    return stored == null ? null : DeploymentNetwork.decoded(stored);
+  }
+
+  Future<({Deployment at, Uint8List? fetched})> target(
+    Invitation invitation,
+  ) async {
+    final known = await deployment();
+    final (code, pointer) = switch (invitation) {
+      InvitationCode(:final code, :final network) => (code, network),
+      InvitationPin() => (null, null),
+    };
+    if (pointer == null || code == null || known?.digest == pointer.digest) {
+      return known == null
+          ? throw const JoinRefused(JoinRefused.unknown)
+          : (at: known, fetched: null);
+    }
+    if (await bakedDeployment() != null) {
+      throw const JoinRefused(JoinRefused.another);
+    }
+    final fetched = await network(pointer, code);
+    final at = NetworkBytes.digestText(fetched) == pointer.digest
+        ? DeploymentNetwork.decoded(fetched)
+        : null;
+    return at == null
+        ? throw const JoinRefused(JoinRefused.mismatch)
+        : (at: at, fetched: fetched);
+  }
+
+  Future<Uint8List> network(NetworkPointer pointer, String code) async {
+    final channel = ClientChannel(
+      pointer.host,
+      port: pointer.port,
+      options: ChannelOptions(
+        credentials: ChannelCredentials.secure(
+          onBadCertificate: (_, _) => true,
+        ),
+        connectTimeout: const Duration(seconds: 10),
+      ),
+    );
+    try {
+      final reply = await EnrolmentClient(channel).network(
+        NetworkRequest(token: requestToken(code)),
+        options: CallOptions(timeout: const Duration(seconds: 20)),
+      );
+      return Uint8List.fromList(reply.network);
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  Future<Membership> enrol(
+    IslandTunnel tunnel,
+    EnrolSecrets secrets,
+    Deployment at,
+  ) async {
     final sealing = await tunnel.kemEncapsulate(base64Decode(at.edgeKem));
     final channel = pinned(at, at.host, at.port);
     try {

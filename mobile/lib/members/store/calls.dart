@@ -9,6 +9,9 @@ import "package:island/island/model/held.dart";
 extension IslandCalls on StoreAcc<Object?> {
   Future<T> island<T>(Future<T> Function(IslandClient client) call) async {
     final at = read(deployment) ?? await const Edge().deployment();
+    if (at == null) {
+      throw const FormatException("this device does not know its island");
+    }
     final kept = read(held);
     if (kept is! HeldMember) {
       throw const FormatException("this device is not on the island");

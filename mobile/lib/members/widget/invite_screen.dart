@@ -2,6 +2,7 @@ import "package:caffeine/caffeine.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:island/app/details.dart";
 import "package:island/app/screen_body.dart";
+import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/members/model/listing.dart";
@@ -54,6 +55,10 @@ class _Open extends StatelessWidget {
       height: 1.6,
       color: colors.onSurfaceVariant,
     );
+    final text = Invitation.payload(
+      invitation.code,
+      at: context.state(deployment),
+    );
     return ScreenBody(
       spacing: 24,
       children: [
@@ -73,7 +78,7 @@ class _Open extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: QrImageView(
-                data: Invitation.payload(invitation.code),
+                data: text,
                 size: 208,
                 padding: EdgeInsets.zero,
               ),
@@ -104,6 +109,20 @@ class _Open extends StatelessWidget {
           ),
           textAlign: TextAlign.center,
           style: muted,
+        ),
+        Center(
+          child: TextButton.icon(
+            onPressed: () {
+              inviteCopied(Caffeine.of(context), text);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text("Copied. The clipboard clears in ten minutes."),
+                ),
+              );
+            },
+            icon: const Icon(Icons.copy_outlined, size: 18),
+            label: const Text("Copy invite"),
+          ),
         ),
         const Spacer(),
       ],
