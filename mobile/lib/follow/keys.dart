@@ -1,0 +1,283 @@
+import "dart:async";
+
+import "package:caffeine/caffeine.dart";
+import "package:collection/collection.dart";
+import "package:crypto/crypto.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:grpc/grpc.dart";
+import "package:island/follow/follower.dart";
+import "package:island/follow/model/rotation.dart";
+import "package:island/follow/pairer.dart";
+import "package:island/follow/rotator.dart";
+import "package:island/gen/island/v1/island.pb.dart";
+import "package:island/island/model/held.dart";
+import "package:island/island/model/keys.dart";
+import "package:island/island/model/plan.dart";
+
+const pairsOffered = Event<IList<PairOffer>>(debugLabel: "pairsOffered");
+const rotationDue = Event<void>(debugLabel: "rotationDue");
+const pairingDue = Event<void>(debugLabel: "pairingDue");
+
+final kept = Store<({String edge, String hub})?>.accum((ctx) {
+  ctx.on(plan, (next) async* {
+    if (next == null) {
+      return;
+    }
+    final keys = (edge: next.edge.presharedKey, hub: next.hub.presharedKey);
+    if (keys != ctx.current) {
+      await keeper(ctx).rekeyed(edge: keys.edge, hub: keys.hub);
+      yield keys;
+    }
+  }, concurrency: Concurrency.queue);
+  return null;
+}, debugLabel: "kept");
+
+final rotation = Store<Rotation>.accum((ctx) {
+  final timer = Timer.periodic(Rotation.every, (_) => rotationDue(ctx));
+  ctx
+    ..on(ctx.dispose, (_) async* {
+      timer.cancel();
+    })
+    ..on(held, (kept) async* {
+      if (kept is HeldMember) {
+        if (await keeper(ctx).pendingEdge() case final String left) {
+          yield Rotation(fallback: left, switched: DateTime.now());
+        }
+      }
+    })
+    ..on(rotationDue, (_) async* {
+      final current = ctx.read(plan);
+      final at = ctx.read(deployment);
+      if (!ctx.read(active) || current == null || at == null) {
+        return;
+      }
+      if (held(ctx) case HeldMember(:final edgeBase)) {
+        try {
+          final rotated = await Rotator(tunnel(ctx))
+              .rotate(at, edgeBase, keeper(ctx).keepPendingEdge);
+          switch (rotated) {
+            case RotatedConfirmed(:final key):
+              edgeRekeyed(ctx, key);
+              await keeper(ctx).keepPendingEdge(null);
+              yield const Rotation();
+            case RotatedUnanswered(:final key):
+              edgeRekeyed(ctx, key);
+              yield Rotation(
+                fallback: current.edge.presharedKey,
+                switched: DateTime.now(),
+              );
+            case RotatedRefused():
+              await keeper(ctx).keepPendingEdge(null);
+          }
+        } on Object catch (_) {
+          return;
+        }
+      }
+    }, concurrency: Concurrency.drop)
+    ..on(handshakesRead, (handshakes) async* {
+      final current = ctx.read(plan);
+      if (current == null) {
+        return;
+      }
+      final handshake = handshakes[current.edge.publicKey] ?? 0;
+      final now = DateTime.now();
+      if (ctx.current.heard(handshake)) {
+        await keeper(ctx).keepPendingEdge(null);
+        yield const Rotation();
+      } else if (held(ctx) case HeldMember(:final edgeBase)
+          when ctx.current.stale(handshake, now)) {
+        final turned = ctx.current.cycled(
+          current.edge.presharedKey,
+          edgeBase,
+          now,
+        );
+        edgeRekeyed(ctx, turned.key);
+        yield turned.next;
+      }
+    });
+  return const Rotation();
+}, debugLabel: "rotation");
+
+final pairing = Store<String?>.accum((ctx) {
+  final answered = <String>{};
+  final waiting = <String, ({String previous, DateTime at, String key})>{};
+  final confirmed = <String, String>{};
+  unawaited(keeper(ctx).confirmed().then(confirmed.addAll));
+  var handshakeTimes = const <String, int>{};
+  final timer = Timer.periodic(Rotation.every, (_) => pairingDue(ctx));
+  final first = Timer(const Duration(seconds: 2), () => pairingDue(ctx));
+  var tried = DateTime.fromMillisecondsSinceEpoch(0);
+  Pairer? pairer() {
+    final at = ctx.read(deployment);
+    final own = ctx.read(ownKey);
+    final kept = held(ctx);
+    return at == null || own == null || kept is! HeldMember
+        ? null
+        : Pairer(tunnel(ctx), at, own, kept.privateKey, kept.edgeBase);
+  }
+
+  bool silent(String peer, DateTime now) =>
+      now.difference(
+        DateTime.fromMillisecondsSinceEpoch(handshakeTimes[peer] ?? 0),
+      ) >
+      const Duration(minutes: 3);
+
+  void adopted(String peer, String previous, String key) {
+    waiting[peer] = (
+      previous: waiting[peer]?.previous ?? confirmed[peer] ?? previous,
+      at: DateTime.now(),
+      key: key,
+    );
+    final current = ctx.read(plan);
+    if (peer == current?.hub.publicKey) {
+      hubRekeyed(ctx, key);
+    } else {
+      fellowRekeyed(ctx, (publicKey: peer, key: key));
+    }
+  }
+
+  ctx
+    ..on(ctx.dispose, (_) async* {
+      timer.cancel();
+      first.cancel();
+    })
+    ..on(handshakesRead, (read) async* {
+      handshakeTimes = read;
+      final current = ctx.read(plan);
+      final now = DateTime.now();
+      final keys = {
+        if (current != null) current.hub.publicKey: current.hub.presharedKey,
+        for (final fellow in current?.neighbours ?? const <Fellow>[])
+          fellow.publicKey: fellow.presharedKey,
+      };
+      for (final MapEntry(key: peer, value: key) in keys.entries) {
+        final last = DateTime.fromMillisecondsSinceEpoch(read[peer] ?? 0);
+        final expecting = waiting[peer];
+        final after = expecting != null
+            ? last.isAfter(expecting.at) && key == expecting.key
+            : !confirmed.containsKey(peer) &&
+                  (read[peer] ?? 0) > 0 &&
+                  now.difference(last) < const Duration(minutes: 2);
+        if (after) {
+          if (confirmed[peer] != key) {
+            confirmed[peer] = key;
+            unawaited(keeper(ctx).keepConfirmed(Map.of(confirmed)));
+          }
+          waiting.remove(peer);
+        }
+      }
+      for (final MapEntry(key: peer, value: pending)
+          in waiting.entries.toList()) {
+        if (now.difference(pending.at) > const Duration(minutes: 3)) {
+          waiting.remove(peer);
+          if (peer == current?.hub.publicKey) {
+            hubRekeyed(ctx, pending.previous);
+          } else {
+            fellowRekeyed(ctx, (publicKey: peer, key: pending.previous));
+          }
+        }
+      }
+      if (current != null &&
+          !current.hubFresh &&
+          now.difference(tried) > const Duration(seconds: 30)) {
+        pairingDue(ctx);
+      }
+    })
+    ..on(pairingDue, (_) async* {
+      final current = ctx.read(plan);
+      final made = pairer();
+      final at = ctx.read(deployment);
+      if (!ctx.read(active) ||
+          !ctx.read(approved) ||
+          current == null ||
+          made == null ||
+          at == null) {
+        return;
+      }
+      final now = DateTime.now();
+      tried = now;
+      try {
+        final previous = current.hub.presharedKey;
+        adopted(
+          current.hub.publicKey,
+          previous,
+          await made.initiate(
+            current.hub.publicKey,
+            silent: silent(current.hub.publicKey, now),
+            hub: at.hubSigning,
+          ),
+        );
+        yield null;
+      } on Object catch (error) {
+        final reason = error is GrpcError
+            ? error.message ?? error.codeName
+            : "$error";
+        yield "Pairing with home failed: $reason";
+      }
+      for (final fellow in current.neighbours) {
+        if (made.own.compareTo(fellow.publicKey) < 0) {
+          try {
+            adopted(
+              fellow.publicKey,
+              fellow.presharedKey,
+              await made.initiate(fellow.publicKey),
+            );
+          } on Object catch (_) {}
+        }
+      }
+    }, concurrency: Concurrency.drop)
+    ..on(pairsOffered, (offers) async* {
+      final known = ctx
+          .read(plan)
+          ?.neighbours
+          .map((fellow) => fellow.publicKey);
+      final made = pairer();
+      if (made == null || known == null) {
+        return;
+      }
+      final fellows = {
+        for (final fellow in ctx.read(plan)?.neighbours ?? const <Fellow>[])
+          fellow.publicKey: fellow.presharedKey,
+      };
+      final now = DateTime.now();
+      for (final offer in offers.take(16)) {
+        final current = fellows[offer.fromKey] ?? "";
+        final String identity;
+        try {
+          identity = await made.proofKey(offer.fromKey);
+        } on Object catch (_) {
+          continue;
+        }
+        final issued = offer.issuedUnix.toInt();
+        final timely =
+            (now.millisecondsSinceEpoch ~/ 1000 - issued).abs() <= 30;
+        final proven = const ListEquality<int>().equals(
+          identity.pairMac(
+            PairProof.offerBytes(
+              offer.fromKey,
+              made.own,
+              offer.kemPublicKey,
+              issued,
+            ),
+          ),
+          offer.proof,
+        );
+        if (answered.length > 1024) {
+          answered.clear();
+        }
+        if (answered.add(sha256.convert(offer.kemPublicKey).toString()) &&
+            timely &&
+            known.contains(offer.fromKey) &&
+            proven) {
+          try {
+            await made.respond(
+              offer,
+              identity,
+              (key) => adopted(offer.fromKey, current, key),
+            );
+          } on Object catch (_) {}
+        }
+      }
+    }, concurrency: Concurrency.queue);
+  return null;
+}, debugLabel: "pairing");

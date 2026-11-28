@@ -1,0 +1,137 @@
+import "package:caffeine/caffeine.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:fixnum/fixnum.dart";
+import "package:flutter/services.dart";
+import "package:grpc/grpc.dart";
+import "package:island/follow/follower.dart";
+import "package:island/gen/island/v1/island.pbgrpc.dart";
+import "package:island/island/edge.dart";
+import "package:island/lock/model/roster_check.dart";
+import "package:island/members/model/listing.dart";
+import "package:island/members/store/calls.dart";
+import "package:island/members/store/lock.dart";
+
+const listingUnsigned = "This device can't approve yet.";
+const listingWaiting = "Waiting for your fingerprint or Touch ID…";
+
+extension ListingSteps on StoreAcc<Listing> {
+  Stream<Listing> listed([String? problem, String? detail]) async* {
+    try {
+      final response = await island(
+        (client) => client.members(MembersRequest()),
+      );
+      if (response.hasRoster()) {
+        rosterHeard(this, response.roster);
+      }
+      yield Listing.listed(
+        members: response.members.toIList(),
+        offered: response.offeredLockKeys.toIList(),
+        proposal: response.hasProposal() ? response.proposal : null,
+        problem: problem,
+        detail: detail,
+      );
+    } on GrpcError catch (error) {
+      yield Listing.failed(error.message ?? error.codeName);
+    } on Object catch (error) {
+      yield Listing.failed("$error");
+    }
+  }
+
+  Listing busy(String what) => switch (current) {
+    final ListingListed listed => listed.copyWith(
+      working: what,
+      problem: null,
+      detail: null,
+    ),
+    final other => other,
+  };
+
+  Stream<Listing> submitted(SignedRoster signed) async* {
+    yield busy("Saving the change…");
+    final at = read(deployment);
+    String? home;
+    if (at != null) {
+      try {
+        await Edge.deliver(at, signed);
+      } on GrpcError catch (error) {
+        home = error.code == StatusCode.failedPrecondition
+            ? "refused"
+            : "unreachable";
+      } on Object catch (_) {
+        home = "unreachable";
+      }
+    }
+    try {
+      await island((client) => client.sign(SignRequest(roster: signed)));
+    } on GrpcError catch (error) {
+      if (error.code == StatusCode.failedPrecondition &&
+          (error.message ?? "").contains("second trusted device")) {
+        yield* listed(
+          "Saved. It takes effect once a second device that can approve "
+          "confirms it.",
+        );
+        return;
+      }
+      if (home != null) {
+        yield* listed("The change was not saved.", error.message);
+        return;
+      }
+    }
+    rosterHeard(this, signed);
+    yield* listed(switch (home) {
+      "refused" => "Home refused this change. Nothing changed there.",
+      "unreachable" => "Home was not reached. It picks the change up later.",
+      _ => null,
+    });
+  }
+
+  Stream<Listing> signing(
+    String reason,
+    void Function(Roster next, LockKey mine) change,
+  ) async* {
+    yield busy("Asking home for the current list…");
+    final mine = read(ownLock);
+    final at = read(deployment);
+    if (mine == null || at == null || !read(canSign)) {
+      yield* listed(listingUnsigned);
+      return;
+    }
+    final SignedRoster? held;
+    try {
+      held = await homeRoster(at);
+    } on Object catch (error) {
+      yield* listed("Can't reach home right now. Try again soon.", "$error");
+      return;
+    }
+    final base = held == null ? null : Roster.fromBuffer(held.roster);
+    final next = base == null
+        ? Roster(lockKeys: at.genesis)
+        : Roster.fromBuffer(base.writeToBuffer());
+    change(next, mine);
+    next
+      ..version = (base?.version ?? Int64.ZERO) + 1
+      ..previous = held == null
+          ? const <int>[]
+          : SignedRosterCheck.digest(held.roster);
+    if (!next.wellFormed(at)) {
+      yield* listed("Home would refuse this change, so it was not made.");
+      return;
+    }
+    yield busy(listingWaiting);
+    final bytes = next.writeToBuffer();
+    try {
+      final signature = await tunnel(this)
+          .lockSign(SignedRosterCheck.signedBytes(bytes), reason);
+      yield* submitted(
+        SignedRoster(
+          roster: bytes,
+          signer: mine.fingerprint,
+          ed25519Signature: signature.ed25519,
+          mlDsaSignature: signature.mlDsa,
+        ),
+      );
+    } on PlatformException catch (error) {
+      yield* listed("Not approved.", error.message ?? error.code);
+    }
+  }
+}

@@ -1,0 +1,8 @@
+result
+result-*
+gen/
+backend/proto/gen/
+dist-newstyle/
+.direnv/
+mobile/lib/gen/
+mobile/assets/deployment.json

@@ -1,0 +1,176 @@
+module Island.Server.Store
+  ( Stored (..)
+  , Store (..)
+  , HasStore (..)
+  , openStore
+  ) where
+
+import Control.Monad (unless, when)
+import Data.ByteString qualified as ByteString
+import Data.Int (Int64)
+import Data.Text qualified as T
+import Database.Beam
+import Database.Beam.Sqlite (SqliteM, runBeamSqlite)
+import Database.SQLite.Simple qualified as Sqlite
+
+data MemberT f = MemberT
+  { publicKey :: C f T.Text
+  , name :: C f T.Text
+  , address :: C f T.Text
+  , hubKey :: C f T.Text
+  , edgeKey :: C f T.Text
+  , edgeBase :: C f T.Text
+  , joined :: C f Int64
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table MemberT where
+  newtype PrimaryKey MemberT f = MemberKey (C f T.Text)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey member = MemberKey member.publicKey
+
+data RosterT f = RosterT
+  { slot :: C f Int64
+  , signed :: C f ByteString.ByteString
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table RosterT where
+  newtype PrimaryKey RosterT f = RosterKey (C f Int64)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey row = RosterKey row.slot
+
+data LockOfferT f = LockOfferT
+  { fingerprint :: C f ByteString.ByteString
+  , offered :: C f ByteString.ByteString
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table LockOfferT where
+  newtype PrimaryKey LockOfferT f = LockOfferKey (C f ByteString.ByteString)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey row = LockOfferKey row.fingerprint
+
+data IslandDb f = IslandDb
+  { members :: f (TableEntity MemberT)
+  , rosters :: f (TableEntity RosterT)
+  , lockOffers :: f (TableEntity LockOfferT)
+  }
+  deriving stock (Generic)
+  deriving anyclass (Database be)
+
+islandDb :: DatabaseSettings be IslandDb
+islandDb =
+  defaultDbSettings
+    `withDbModification` IslandDb
+      { members =
+          setEntityName "members"
+            <> modifyTableFields
+              MemberT
+                { publicKey = fieldNamed "public_key"
+                , name = fieldNamed "name"
+                , address = fieldNamed "address"
+                , hubKey = fieldNamed "hub_key"
+                , edgeKey = fieldNamed "edge_key"
+                , edgeBase = fieldNamed "edge_base"
+                , joined = fieldNamed "joined"
+                }
+      , rosters = setEntityName "roster" <> modifyTableFields RosterT{slot = fieldNamed "slot", signed = fieldNamed "signed"}
+      , lockOffers = setEntityName "lock_offers" <> modifyTableFields LockOfferT{fingerprint = fieldNamed "fingerprint", offered = fieldNamed "offered"}
+      }
+
+data Stored = Stored
+  { publicKey :: T.Text
+  , name :: T.Text
+  , address :: T.Text
+  , hubKey :: T.Text
+  , edgeKey :: T.Text
+  , edgeBase :: T.Text
+  , joined :: Integer
+  }
+  deriving stock (Eq, Show)
+
+data Store = Store
+  { everyone :: IO [Stored]
+  , admit :: Stored -> IO ()
+  , forget :: T.Text -> IO ()
+  , rekeyEdge :: T.Text -> T.Text -> IO ()
+  , latestRoster :: IO (Maybe ByteString.ByteString)
+  , keepRoster :: ByteString.ByteString -> IO ()
+  , offeredLocks :: IO [ByteString.ByteString]
+  , offerLock :: ByteString.ByteString -> ByteString.ByteString -> IO ()
+  }
+
+class HasStore env where
+  store :: env -> Store
+
+openStore :: FilePath -> IO Store
+openStore path = do
+  connection <- Sqlite.open path
+  Sqlite.execute_ connection "PRAGMA secure_delete = ON"
+  Sqlite.execute_
+    connection
+    "CREATE TABLE IF NOT EXISTS members (public_key TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL UNIQUE, hub_key TEXT NOT NULL, edge_key TEXT NOT NULL, edge_base TEXT NOT NULL, joined INTEGER NOT NULL)"
+  columns <- Sqlite.query_ connection "SELECT name FROM pragma_table_info('members')" :: IO [Sqlite.Only T.Text]
+  unless (Sqlite.Only "edge_base" `elem` columns) do
+    Sqlite.execute_ connection "ALTER TABLE members ADD COLUMN edge_base TEXT NOT NULL DEFAULT ''"
+    Sqlite.execute_ connection "UPDATE members SET edge_base = edge_key"
+  Sqlite.execute_ connection "UPDATE members SET hub_key = '' WHERE hub_key <> ''"
+  when (Sqlite.Only "access" `elem` columns) $ Sqlite.withTransaction connection do
+    Sqlite.execute_ connection "CREATE TABLE members_next (public_key TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL UNIQUE, hub_key TEXT NOT NULL, edge_key TEXT NOT NULL, edge_base TEXT NOT NULL, joined INTEGER NOT NULL)"
+    Sqlite.execute_ connection "INSERT INTO members_next SELECT public_key, name, address, hub_key, edge_key, edge_base, joined FROM members"
+    Sqlite.execute_ connection "DROP TABLE members"
+    Sqlite.execute_ connection "ALTER TABLE members_next RENAME TO members"
+  Sqlite.execute_
+    connection
+    "DROP TABLE IF EXISTS pairs"
+  Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS roster (slot INTEGER PRIMARY KEY CHECK (slot = 1), signed BLOB NOT NULL)"
+  Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS lock_offers (fingerprint BLOB PRIMARY KEY, offered BLOB NOT NULL)"
+  pure
+    Store
+      { everyone = fmap fromRow <$> beam connection (runSelectReturningList (select (all_ islandDb.members)))
+      , admit = \stored -> beam connection (runInsert (insert islandDb.members (insertValues [toRow stored])))
+      , forget = \key -> beam connection (runDelete (delete islandDb.members (\member -> member.publicKey ==. val_ key)))
+      , rekeyEdge = \member key -> beam connection (runUpdate (update islandDb.members (\row -> row.edgeKey <-. val_ key) (\row -> row.publicKey ==. val_ member)))
+      , latestRoster = fmap (.signed) <$> beam connection (runSelectReturningOne (select (all_ islandDb.rosters)))
+      , keepRoster = \bytes -> beam connection do
+          runDelete (delete islandDb.rosters (\row -> row.slot ==. val_ 1))
+          runInsert (insert islandDb.rosters (insertValues [RosterT{slot = 1, signed = bytes}]))
+      , offeredLocks = fmap (.offered) <$> beam connection (runSelectReturningList (select (all_ islandDb.lockOffers)))
+      , offerLock = \marked bytes -> beam connection do
+          runDelete (delete islandDb.lockOffers (\row -> row.fingerprint ==. val_ marked))
+          runInsert (insert islandDb.lockOffers (insertValues [LockOfferT{fingerprint = marked, offered = bytes}]))
+      }
+
+beam :: Sqlite.Connection -> SqliteM a -> IO a
+beam = runBeamSqlite
+
+fromRow :: MemberT Identity -> Stored
+fromRow row =
+  Stored
+    { publicKey = row.publicKey
+    , name = row.name
+    , address = row.address
+    , hubKey = row.hubKey
+    , edgeKey = row.edgeKey
+    , edgeBase = row.edgeBase
+    , joined = fromIntegral row.joined
+    }
+
+toRow :: Stored -> MemberT Identity
+toRow stored =
+  MemberT
+    { publicKey = stored.publicKey
+    , name = stored.name
+    , address = stored.address
+    , hubKey = stored.hubKey
+    , edgeKey = stored.edgeKey
+    , edgeBase = stored.edgeBase
+    , joined = fromIntegral stored.joined
+    }

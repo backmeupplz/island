@@ -1,0 +1,51 @@
+name: island
+description: "island: a private WireGuard network with a coordinator of its own."
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  caffeine: ^3.0.0
+  collection: ^1.19.0
+  crypto: ^3.0.6
+  fast_immutable_collections: ^11.2.0
+  fixnum: ^1.1.1
+  flutter_caffeine: ^3.0.0
+  flutter_foreground_task: ^9.1.0
+  flutter_secure_storage: ^11.2.0
+  freezed_annotation: ^3.1.0
+  grpc: ^5.1.0
+  json_annotation: ^4.12.0
+  material_ui: ^1.2.0
+  island_tunnel:
+    path: packages/island_tunnel
+  mobile_scanner: ^7.1.0
+  protobuf: ^6.1.0
+  qr_flutter: ^4.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  ai_dart_linter: ^0.1.0
+  build_runner: ^2.4.13
+  freezed: ^4.0.1
+  json_serializable: ^6.8.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/deployment.json
+    - assets/bip39/english.txt
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600

@@ -1,0 +1,385 @@
+self:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  inherit (lib)
+    mkEnableOption
+    mkOption
+    mkIf
+    types
+    ;
+  cfg = config.services.island;
+
+  machine = types.submodule {
+    options = {
+      address = mkOption {
+        type = types.str;
+        description = "The machine's island address.";
+      };
+      publicKey = mkOption {
+        type = types.str;
+        description = "The machine's WireGuard public key.";
+      };
+    };
+  };
+
+  lockKey = types.submodule {
+    options = {
+      name = mkOption {
+        type = types.str;
+        description = "Whose lock key this is.";
+      };
+      ed25519 = mkOption {
+        type = types.str;
+        description = "The Ed25519 half, base64.";
+      };
+      mlDsa = mkOption {
+        type = types.str;
+        description = "The ML-DSA-65 half, base64.";
+      };
+    };
+  };
+
+  lockKeys = mkOption {
+    type = types.listOf lockKey;
+    default = [ ];
+    description = "Lock keys trusted before the first signed roster (`island-coordinator locks` on the edge lists those devices offered). With none, lockdown is off and every enrolled device is a member; with any, a device becomes a member only when a roster signed by a trusted lock key admits it.";
+  };
+
+  package = mkOption {
+    type = types.package;
+    default = self.packages.${pkgs.stdenv.hostPlatform.system}.island;
+    description = "The island package.";
+  };
+
+  interface = mkOption {
+    type = types.str;
+    default = "island";
+    description = "The WireGuard interface the island runs on, set up by the host.";
+  };
+
+  coordinatorConfig = pkgs.writeText "island-coordinator.json" (
+    builtins.toJSON {
+      inherit (cfg.coordinator)
+        interface
+        hub
+        edge
+        edgeHost
+        edgePort
+        machines
+        prefix
+        pool
+        dns
+        listen
+        agentListen
+        lockKeys
+        ;
+      enrolment = {
+        inherit (cfg.coordinator.enrolment) host port;
+        certificate = if cfg.coordinator.enrolment.tls then "/var/lib/island/enrolment.crt" else null;
+        key = if cfg.coordinator.enrolment.tls then "/var/lib/island/enrolment.key" else null;
+      };
+      database = "/var/lib/island/members.db";
+      keys = "/run/island";
+      adminSocket = "/run/island/admin.sock";
+      hubKeyFile = cfg.coordinator.hubPresharedKeyFile;
+      enrolmentKem = "/var/lib/island/enrolment-kem";
+      minRosterVersion = cfg.minRosterVersion;
+      recoveryKey = cfg.recoveryKey;
+      rosterDigest = cfg.rosterDigest;
+    }
+  );
+
+  agentConfig = pkgs.writeText "island-agent.json" (
+    builtins.toJSON {
+      inherit (cfg.agent)
+        interface
+        coordinator
+        port
+        machines
+        hubAddress
+        domain
+        pool
+        edge
+        lockKeys
+        ;
+      keys = "/run/island-agent";
+      state = "/var/lib/island-agent";
+      names = "/var/lib/island-names/members";
+      inherit (cfg.agent)
+        rotateEvery
+        deliver
+        publicAddressSources
+        hubPort
+        ;
+      minRosterVersion = cfg.minRosterVersion;
+      recoveryKey = cfg.recoveryKey;
+      rosterDigest = cfg.rosterDigest;
+      inherit (cfg.agent) directoryKey;
+      edgeKeyFile = cfg.agent.edgePresharedKeyFile;
+    }
+  );
+
+  hardening = {
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateTmp = true;
+    PrivateDevices = true;
+    NoNewPrivileges = true;
+    UMask = "0077";
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectKernelLogs = true;
+    ProtectControlGroups = true;
+    ProtectClock = true;
+    ProtectHostname = true;
+    ProtectProc = "invisible";
+    ProcSubset = "pid";
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    SystemCallArchitectures = "native";
+    SystemCallFilter = [
+      "@system-service"
+      "~@resources"
+    ];
+    TimeoutStopSec = 10;
+    RestrictAddressFamilies = [
+      "AF_INET"
+      "AF_INET6"
+      "AF_UNIX"
+      "AF_NETLINK"
+    ];
+  };
+in
+{
+  options.services.island = {
+    minRosterVersion = mkOption {
+      type = types.ints.unsigned;
+      default = 0;
+      description = "The lowest roster version the coordinator and the agent accept, so a wiped machine cannot be handed an old roster.";
+    };
+    rosterDigest = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "The SHA-256, in hex, of the roster at minRosterVersion; a machine without a roster of its own accepts only that one as its first.";
+    };
+    recoveryKey = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Ignored. The recovery key is whichever one the signed roster trusts, anchored by rosterDigest; kept so existing configurations still evaluate.";
+    };
+    coordinator = {
+      enable = mkEnableOption "the island's coordinator, on the edge";
+      inherit package interface;
+      hub = mkOption {
+        type = machine;
+        description = "The hub: its island address and public key.";
+      };
+      edge = mkOption {
+        type = machine;
+        description = "This machine: its island address and public key.";
+      };
+      edgeHost = mkOption {
+        type = types.str;
+        description = "This machine's public address, where members reach its WireGuard.";
+      };
+      edgePort = mkOption {
+        type = types.port;
+        default = 51820;
+        description = "This machine's WireGuard port.";
+      };
+      machines = mkOption {
+        type = types.listOf machine;
+        default = [ ];
+        description = "Members the host declares itself, which the coordinator never adds or removes.";
+      };
+      prefix = mkOption {
+        type = types.int;
+        default = 24;
+        description = "The island subnet's prefix length.";
+      };
+      pool = {
+        first = mkOption {
+          type = types.str;
+          description = "The first address given to enrolled members.";
+        };
+        last = mkOption {
+          type = types.str;
+          description = "The last address given to enrolled members.";
+        };
+      };
+      dns = mkOption {
+        type = types.str;
+        description = "The resolver members use while connected.";
+      };
+      listen = mkOption {
+        type = types.port;
+        default = 7400;
+        description = "Where `Island` is served to the apps, on the edge's island address, over TLS with the enrolment certificate.";
+      };
+      agentListen = mkOption {
+        type = types.port;
+        default = 7401;
+        description = "Where `Island` is served in plaintext to the hub's agent, on the edge's island address; the host's firewall should open it to the hub alone.";
+      };
+      inherit lockKeys;
+      hubPresharedKeyFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "The pre-shared key the host's WireGuard configuration gives the hub's peer. Rotations of the hub's link derive from it; without it the hub's link is not rotated.";
+      };
+      enrolment = {
+        host = mkOption {
+          type = types.str;
+          default = "0.0.0.0";
+          description = "Where `Enrolment` is served.";
+        };
+        port = mkOption {
+          type = types.port;
+          default = 7443;
+          description = "The enrolment port.";
+        };
+        tls = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Serve enrolment over TLS with a self-signed certificate made on first start; its SHA-256 fingerprint is written to /var/lib/island/enrolment.sha256 for the app to pin.";
+        };
+      };
+    };
+
+    agent = {
+      enable = mkEnableOption "the island's agent, on the hub";
+      inherit package interface;
+      coordinator = mkOption {
+        type = types.str;
+        description = "The edge's island address.";
+      };
+      port = mkOption {
+        type = types.port;
+        default = 7401;
+        description = "The coordinator's plaintext port for the agent.";
+      };
+      edge = mkOption {
+        type = machine;
+        description = "The edge: its island address and public key.";
+      };
+      pool = {
+        first = mkOption {
+          type = types.str;
+          description = "The first address the coordinator gives members.";
+        };
+        last = mkOption {
+          type = types.str;
+          description = "The last address the coordinator gives members.";
+        };
+      };
+      inherit lockKeys;
+      hubAddress = mkOption {
+        type = types.str;
+        description = "This machine's island address.";
+      };
+      domain = mkOption {
+        type = types.str;
+        default = "island";
+        description = "The suffix of members' names; the agent writes `<address> <name>.<domain>` lines to /var/lib/island-names/members for a resolver's hostsdir.";
+      };
+      machines = mkOption {
+        type = types.listOf machine;
+        default = [ ];
+        description = "Peers the host declares itself, which the agent never removes.";
+      };
+      directoryKey = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Set when the apps pin the hub's directory key: the agent then refuses to make a new one if it is missing.";
+      };
+      publicAddressSources = mkOption {
+        type = types.listOf types.str;
+        default = [
+          "https://api.ipify.org"
+          "https://ipv4.icanhazip.com"
+        ];
+        description = "HTTPS services asked for the hub's public IPv4 address; the hub signs it into the directory only when all of them agree.";
+      };
+      hubPort = mkOption {
+        type = types.port;
+        default = 51820;
+        description = "The UDP port the home router forwards to the hub.";
+      };
+      deliver = mkOption {
+        type = types.port;
+        default = 740;
+        description = "Where the agent takes signed rosters straight from members, on the hub's island address, so the edge cannot hold one back.";
+      };
+      rotateEvery = mkOption {
+        type = types.ints.positive;
+        default = 120;
+        description = "Seconds between rotations of the link to the edge, each a fresh ML-KEM-768 exchange.";
+      };
+      edgePresharedKeyFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "The pre-shared key the host's WireGuard configuration gives the edge's peer. Rotations of the link to the edge derive from it, and the agent falls back to it when the link goes silent; without it the link is not rotated.";
+      };
+    };
+  };
+
+  config = lib.mkMerge [
+    (mkIf cfg.coordinator.enable {
+      systemd.services.island-coordinator = {
+        description = "The island's coordinator";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "wireguard-${cfg.coordinator.interface}.service" ];
+        wants = [ "wireguard-${cfg.coordinator.interface}.service" ];
+        serviceConfig = hardening // {
+          ExecStart = "${cfg.coordinator.package}/bin/island-coordinator run ${coordinatorConfig}";
+          StateDirectory = "island";
+          StateDirectoryMode = "0700";
+          RuntimeDirectory = "island";
+          RuntimeDirectoryMode = "0700";
+          AmbientCapabilities = [ "CAP_NET_ADMIN" ];
+          CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+      environment.systemPackages = [ cfg.coordinator.package ];
+    })
+
+    (mkIf cfg.agent.enable {
+      systemd.services.island-agent = {
+        description = "Keep the hub's island peers equal to the members";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "wireguard-${cfg.agent.interface}.service" ];
+        wants = [ "wireguard-${cfg.agent.interface}.service" ];
+        serviceConfig = hardening // {
+          ExecStart = "${cfg.agent.package}/bin/island-agent run ${agentConfig}";
+          RuntimeDirectory = "island-agent";
+          RuntimeDirectoryMode = "0700";
+          RuntimeDirectoryPreserve = "yes";
+          MemoryMax = "512M";
+          StateDirectory = "island-agent island-names";
+          StateDirectoryMode = "0700";
+          ExecStartPost = "${pkgs.coreutils}/bin/chmod 0755 /var/lib/island-names";
+          AmbientCapabilities = [
+            "CAP_NET_ADMIN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          CapabilityBoundingSet = [
+            "CAP_NET_ADMIN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+    })
+  ];
+}

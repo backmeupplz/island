@@ -1,0 +1,427 @@
+# island
+
+A private network of our own: WireGuard between a handful of machines and the
+owner's devices, with a small coordinator of our own instead of anyone's
+service. Traffic always goes directly to the hub at home; the coordinator only
+tells members where the hub currently is.
+
+## Why
+
+The home line's address is dynamic: the provider gives a new one after every
+reconnect. Members away from home must still find the hub, and none of the
+usual ways is acceptable:
+
+- a public DNS name for the hub publishes the home address;
+- relaying through the public machine sends traffic through someone else's
+  data centre;
+- a hosted coordinator (such as Tailscale) puts a company and an account in
+  the chain.
+
+The public machine (here called *the edge*) has a fixed address and already
+holds a WireGuard link to the hub that the hub dials, so the edge always knows
+the hub's current address without anyone publishing it. island turns that
+knowledge into a push to the members.
+
+## Shape
+
+```
+member (phone, Mac) ──── data: WireGuard, directly ────▶ hub (home)
+        │                                                  │
+        └── control: WireGuard to the edge, gRPC only ──▶ edge ◀── hub dials it
+```
+
+- **The hub** is a plain WireGuard hub: every member's peer, forwarding
+  between members, the island's resolver. The home router forwards one UDP
+  port to it and nothing else.
+- **The edge** runs the coordinator. Its own WireGuard link to the hub is
+  dialled by the hub, so the edge learns the hub's address from the hub's
+  handshakes.
+- **A member** (a phone or Mac running the island app) keeps one WireGuard
+  interface with two peers:
+  - the hub, `AllowedIPs` the island's subnet: all traffic;
+  - the edge, `AllowedIPs` the edge's island address (`/32`): only the
+    coordinator's gRPC. Longest-prefix routing keeps everything else on the
+    hub peer.
+
+No traffic but the coordinator's messages ever reaches the edge.
+
+## Between members
+
+- **Names.** Every member has a name, from its enrolment and unique on the
+  island. The hub's resolver answers `<name>.island` with the member's island
+  address, taken from the signed roster.
+- **Direct traffic between devices:**
+  - The hub sees where every approved member is from authenticated WireGuard
+    handshakes and signs that list as a **directory** (Ed25519 and ML-DSA-65,
+    over `island/v1 directory`, a zero byte and the serialised `Directory`).
+    The edge only relays it. The apps hold the hub's directory key from their
+    build and take a neighbour's endpoint from a directory less than five
+    minutes old, never from the edge.
+  - Two members first agree their pair's pre-shared key end to end (below).
+    Until they hold one, neither has a peer for the other at all.
+  - A member reaches another through the hub until a direct handshake is
+    fresh; its `/32` moves to the neighbour's peer only then, and back after
+    the handshake goes stale. The hub is the only fallback. Nothing between
+    members ever passes the edge.
+- **The hub's own endpoint.** Home routers often offer neither UPnP nor
+  NAT-PMP, so the hub asks two independent HTTPS services for the home line's
+  address and signs it into the directory only when they agree. The apps take
+  the hub's endpoint from that signed directory alone; neither enrolment nor
+  the edge tells them where the hub is. The edge can withhold the directory,
+  which costs availability, but cannot point a device anywhere else.
+- No member routes its internet traffic through the island. Only island
+  addresses travel inside it.
+
+## The contract
+
+`proto/island/v1/island.proto` has three services:
+
+- **`Island`**, on the edge's island address: over TLS pinned to the edge's
+  certificate for the apps, in plaintext on the next port for the hub's agent
+  alone, and on a root-only unix socket for the edge's own command line.
+- **`Enrolment`**, the one call a device makes before it is a member, on the
+  edge's public address.
+- **`Hub`**, served by the hub's agent on the hub's island address: members
+  deliver signed rosters straight to the hub, so the edge cannot hold back a
+  removal.
+
+Every call to `Island` carries `island-call: <unix time>.<tag>`, an
+HMAC-SHA256 over `island/v1 call`, the method's path and the time, under a key
+derived from the caller's link base (`island/v1 calls`). The edge takes the
+caller's island address only as a claim and the tag as its proof, and refuses
+a tag more than two minutes off. A process on the hub that is not root cannot
+reach the coordinator at all.
+
+## Enrolment
+
+1. On a member's app, **Add device** calls `Invite`, for a QR code alone or,
+   when asked, a QR code and four digits.
+2. On the new device, the app generates its WireGuard key pair. **The private
+   key never leaves the device.**
+3. The app encapsulates to the edge's static ML-KEM-768 key, pinned in its
+   build, and seals the invitation, name, public key and a fresh ML-KEM-768
+   encapsulation key under the shared secret (HMAC-SHA256 stream, then
+   HMAC-SHA256 over the ciphertext; `island/v1 enrol request`). The answer is
+   sealed the same way (`island/v1 enrol reply`). A recording of the TLS
+   session, which is TLS 1.3 only, reveals nothing to a quantum computer later.
+4. The coordinator allocates an address, encapsulates to the device's key and
+   adds the peer to the edge. Its link key is derived from that secret
+   (`island/v1 enrol edge`) and is also the member's base. The hub learns of
+   the device only from a signed roster.
+
+What makes enrolment safe to leave open:
+
+- An invitation lives 10 minutes and is used once.
+- Only invitations made with four digits accept them, and five wrong PINs
+  close those. Wrong digits never touch a QR invitation.
+- Each source address gets ten attempts in ten minutes.
+- Every refusal reads the same, whatever was wrong.
+
+The edge's public endpoint uses a self-signed certificate, pinned in the app.
+There is no public DNS name and no certificate in public logs.
+
+## Lockdown
+
+A device is a member only when a **roster** signed by a **lock key** admits it.
+
+- A lock key is an Ed25519 key and an ML-DSA-65 key together; a signature
+  needs both. It lives on a trusted device and signs only after Touch ID, a
+  fingerprint or the device's code, asked for every signature: on macOS the
+  keychain item itself demands it, on Android the keystore key is bound to
+  each use.
+- The roster lists every member (name, WireGuard key, island address) and the
+  lock keys, with a version. The first lock keys are pinned in the hub's
+  configuration and in the app's build, with the lowest roster version a fresh
+  install accepts.
+- **Chained.** Each roster names the SHA-256 of the one it replaces and has
+  exactly the next version; a roster built on any other is refused, except
+  that one signed by the recovery key may break the digest chain (never the
+  version step). The hub keeps every roster it accepted and serves them as
+  `Hub.History`, so a device or a wiped machine verifies its way forward link
+  by link; devices that hold a roster the hub lacks deliver it again until the
+  hub has it, and the hub hands the edge whatever the edge is missing. The
+  hub and the edge refuse versions below the floor set in their configuration, and
+  a machine or app with no roster of its own accepts as its first only the
+  one whose digest is pinned beside the floor. That chain of signatures from
+  the pinned digest is the only anchor: the recovery key is whichever one the
+  roster trusts, and trusting a new one replaces the old, so there is at most
+  one. A pin that does not decode stops the coordinator, the agent and the
+  tools rather than being skipped.
+- **Two to change the keys.** A roster that adds, removes or re-marks a lock
+  key needs two distinct trusted lock keys, or the **recovery key**, which
+  never lives on a device (below). A change signed once waits on the edge as a
+  proposal. Another trusted device shows it only once its first signature
+  verifies and the roster passes every rule, names the requester from that
+  signature, lists every lock-key and member change, and countersigns it.
+- The coordinator stores and relays rosters but cannot make one. The hub's
+  agent and every app verify every signature and the version, check every
+  field against the same rules (pool, machines' keys and addresses, names),
+  and take peers, addresses, names and members only from the roster. The
+  Your devices screen lists approved members from the verified roster;
+  devices waiting for approval come from the edge and show a 96-bit
+  fingerprint to compare.
+- A new device waits after enrolment: it reaches the edge and nothing else.
+- Keys between members and the hub, and between members, are agreed end to
+  end: one side sends a fresh ML-KEM-768 key through the coordinator, the
+  other answers with the ciphertext. Both sides keep the result: the hub in a
+  root-only file, the apps in their secure storage. A new member's hub peer
+  starts on a random key nobody knows, so nothing passes until they pair.
+- The apps take the hub's and the edge's keys, addresses, routes and resolver
+  from their build.
+- **The recovery key** comes from a **recovery phrase**: 24 words of BIP39's
+  English list, 256 bits of entropy and an 8-bit SHA-256 checksum. HKDF-SHA256
+  (salt `island/v1 recovery`, info `lock keys`) turns the entropy into 64
+  bytes: the Ed25519 seed, then the ML-DSA-65 seed. The phrase and the seeds
+  are never stored on a device; the owner keeps the words.
+  - Setting it up: on a trusted device, Your devices, Recovery phrase, Set up.
+    The app shows the words (a copy goes to the clipboard marked sensitive and
+    is cleared after a minute), offers the derived public key as a recovery
+    lock key, and signs a roster trusting it in place of any earlier one;
+    another trusted device confirms.
+  - Using it: wherever a change waits for a second trusted device, the app
+    takes the 24 words instead, checks they make the roster's recovery key,
+    and countersigns. `island roster --phrase` reads the words from standard
+    input, never the command line, reads the hub's whole history over the
+    island, verifies it from the pinned lock keys, prints the full change,
+    asks for a typed `yes`, signs and delivers to the hub. `--lock` still
+    signs with a lock key kept in files. Nothing on the edge can sign.
+
+## Keys against a quantum adversary
+
+WireGuard's handshake is Curve25519: someone who records traffic today and has
+a quantum computer later can undo it. What they cannot undo is the pre-shared
+key mixed into every handshake, so the island keeps those keys post-quantum
+and short-lived:
+
+- **Enrolment** is sealed under ML-KEM-768 (above).
+- **Links to the edge.** Every two minutes each member, and the hub's agent,
+  calls `Rotate` with a fresh encapsulation key, decapsulates the answer and
+  derives the next key from the secret and its base (salt = base,
+  `island/v1 rotate edge`). `Confirm` puts it on the edge's side. The
+  ephemeral key is dropped. A device that never hears the confirmation keeps
+  the previous key as a fallback; when a link stays silent, both ends fall
+  back to the base, and the edge adopts it once a handshake succeeds on it.
+- **Pairs.** Members pair with the hub at once and every two minutes after,
+  and again whenever the hub link goes quiet; members pair with each other
+  the same way. The new key comes from ML-KEM between the two ends. Each
+  offer, and each member's answer, carries a MAC under a proof key that only
+  the two peers can derive: HKDF-SHA256 over the X25519 agreement of their
+  WireGuard keys (salt `island/v1 pair proof`, info both public keys, sorted).
+  It does not depend on which pre-shared key either side last saw work, so a
+  stalled rotation cannot leave the two sides unable to prove an offer.
+- **The command-line member** (`island follow`, used by the VM test) applies
+  the apps' rules: neighbours only from a roster it verifies from a pinned
+  trust file, every endpoint only from the hub's signed directory.
+- **Machines.** Links between the operator's machines keep the pre-shared keys
+  written on each machine, which never crossed a network.
+
+## Coordinator (`backend/`, Haskell)
+
+- Reads the edge's own WireGuard state through `wg show <interface> dump`
+  (the maintained tool, wrapped, not reimplemented) and picks the hub's peer
+  by its public key.
+- Notices a change of the hub's endpoint as soon as WireGuard records it.
+  Reading local kernel state is cheap; nothing is asked over the network.
+- Serves `Island` on the edge's island address only, never on a public
+  address, to callers that hold their link's key (the call tag above). Waiting
+  devices see only their own entry: no roster, no neighbours, no endpoints.
+- Keeps enrolled devices with their public key, address and the keys of their
+  links to the edge, in SQLite on the edge (beam). The edge's own WireGuard
+  peers follow the store. It keeps no key between members or with the hub.
+- **The hub agent** (`backend/`, the same Haskell package) runs on the hub. It
+  holds a `WatchPeers` stream from the coordinator, verifies every roster
+  itself and keeps the hub's WireGuard peers equal to the roster's members.
+  Machines declared in the host's configuration are left alone. It also:
+  - asks two HTTPS services for the home line's address every minute and
+    signs it into the directory when they agree, so the edge never says where
+    the hub is;
+  - serves `Hub.Deliver` and `Hub.Current` on the hub's island address, on a
+    privileged port, so devices read the current roster from the hub and
+    sign on top of it, and a removal reaches the hub whatever the edge does;
+  - answers a re-pairing only with a proof, bound to both peers and to a time
+    no more than 30 s old, under the pair's proof key, which it derives from
+    its own WireGuard private key, read from the interface. It signs its
+    answer with its directory key, so a member adopts only an answer that
+    came from the hub;
+  - goes back to the last key that carried a handshake when none follows a
+    new one within three minutes, as members do, and never forgets that key
+    while a newer one is unconfirmed, so a dropped, delayed or forged answer
+    costs a few minutes, never the link;
+  - takes pair offers from members over their working link first
+    (`Hub.Pair`), so the edge carries a re-pairing only when that link is
+    down, and knows an offer by a digest of its encapsulation key, so a
+    replay through the edge is ignored;
+  - keeps pair keys, the last confirmed keys and every unconfirmed change
+    on disk, readable by root only, and restores them and its members from
+    its own roster when it starts, so neither a crash nor a reboot leaves a
+    link waiting on the edge;
+  - caps what it accepts from the edge at 1 MiB a message, after
+    decompression, and runs within 512 MiB.
+- NixOS modules, `nixos/module.nix`, for the coordinator on the edge and the
+  agent on the hub. Settings: interface name, hub public key, listen addresses,
+  the island subnet, the machines' addresses. The deployment's own
+  configuration supplies them.
+
+Pure core first, tested on its own:
+
+- parsing a `wg show dump`;
+- picking the hub's endpoint;
+- the change detector;
+- the member check;
+- invitation rules: expiry, single use, the PIN attempt limit;
+- address allocation;
+- the difference between wanted and actual peers.
+
+## The app (`mobile/`, Flutter: Android and macOS)
+
+- One Flutter app for Android and macOS, with the same screens on both:
+  - home: connected to home or not, any error in plain words with its
+    technical text, and every machine and device on the island in one list:
+    this device, home with its public endpoint, the edge, the machines from
+    the deployment (named by their optional `name`, the edge by `edgeName`)
+    and every member, each with its island address and whether it is
+    reachable, direct or through home, or offline, and its last handshake;
+  - turn on and turn off;
+  - **Add a device**, for full members: the QR code and its four digits;
+  - **Join**: scan or four digits;
+  - **Your devices**, for full members: join requests, removal, which
+    devices can approve, and the recovery phrase.
+- **The tunnel uses WireGuard's maintained libraries, in thin native code
+  behind a platform channel:**
+  - Android: wireguard-android's tunnel library (`GoBackend`) behind
+    `VpnService`, in Kotlin.
+  - macOS: WireGuardKit in a Network Extension packet tunnel, in Swift.
+
+  Nothing of WireGuard is reimplemented.
+- **The push:**
+  - While connected, the app holds the `WatchMembers` stream: in a foreground
+    service on Android; in the app itself on macOS, so on a Mac rotation,
+    pairing and directory updates pause while the app is quit, and the tunnel
+    keeps its last keys and endpoints.
+  - From each verified directory it takes the hub's endpoint and its
+    neighbours' endpoints, and peers directly only with neighbours a directory
+    younger than five minutes lists. Every two minutes, and whenever a
+    directory shows a newer roster, it reads the roster from the hub itself.
+  - It reopens the stream when the network changes or the device wakes.
+- **A quit app on macOS.** The tunnel drops its direct neighbours when the app
+  has not spoken to it for five minutes, so a removal cannot be outlived by a
+  stale peer; traffic to them goes through the hub.
+- **Inbound from the edge.** The tunnel drops every packet from the edge's
+  island address except TCP replies from its gRPC port, so the edge cannot
+  open a connection into a device.
+- DNS while connected: the hub's island resolver.
+- Works with Android's always-on VPN. On macOS the tunnel is started from the
+  app; there are no on-demand rules.
+- **Distribution:**
+  - Android: built with Nix (`nix run .#apk`), signed with a release key
+    handed in through the environment, installed directly.
+  - macOS: built on a Mac (`nix run .#macos-app`), signed with the builder's
+    Apple developer team and installed directly.
+  - No store for either.
+
+## Machines
+
+The hub, the edge and any other fixed machine stay plain WireGuard, declared
+in each machine's own configuration. A fixed machine on the hub's local
+network reaches the hub there. The edge gains a peer for each enrolled member,
+for the control link.
+
+## Against the edge
+
+The edge is usually a rented machine, so the island assumes it may be hostile. These
+hold whatever it does, and a change that weakens one is a defect:
+
+1. It cannot admit a device, remove one, or change the lock keys: only a
+   roster signed by trusted lock keys does, and the hub and every device
+   verify it.
+2. It cannot learn a pair key or a key agreed between members: keys come from
+   ML-KEM between the two ends, and answers are signed or MAC'd by them.
+   Nor can it forge or alter an offer it relays: offers and members' answers
+   are MAC'd under a key derived from the two ends' WireGuard private keys,
+   neither of which it holds.
+3. It cannot point a device anywhere: keys, routes and DNS come from the
+   build, and endpoints only from the hub's signed directory.
+4. It cannot carry members' traffic: a device's peer for the edge carries
+   only the edge's own address, and the tunnel drops everything to it but the
+   gRPC port.
+5. It cannot keep a link down for more than a few minutes: re-pairing goes
+   straight to the hub while their link works, and the hub keeps what it
+   needs to recover on its own disk. The one exception is the hub's public
+   address changing: devices learn the new one only from the signed
+   directory, which the edge relays, so while it withholds that they wait.
+   With no public record of the home address and no hole punching, nothing
+   else can tell them.
+6. A member cannot act for another: the hub binds every call to the address
+   the tunnel authenticated, and every offer to that member's key.
+
+What it can do is stop enrolment and stop serving the stream, which costs
+convenience, not the links already made.
+
+Settled trade-offs, so reviews do not reopen them:
+
+- **Links over forgetting.** The hub keeps pair keys on disk rather than in
+  `/run`. Keys gone with a reboot would protect recordings against someone
+  who later images the disk, but would hand the edge a veto over every link
+  after each reboot. The machine keys already live on that disk.
+- **The edge sees timing.** It relays offers when the direct path is down and
+  receives the hub's logs, so it learns when pairs change, never to what.
+
+## Tests
+
+- **Haskell:** the pure core, as above.
+- **Dart:** building a tunnel configuration from an `EnrolResponse` and from a
+  `WatchHubResponse`, and the enrolment screens' input rules (PIN, QR payload).
+- **A NixOS VM test with three nodes (edge, hub, member)** that changes the
+  hub's address mid-test and asserts:
+  - the member receives the new endpoint within seconds;
+  - data keeps flowing directly between member and hub;
+  - nothing but the gRPC port to the edge leaves the member towards it.
+
+  This is the test that proves the design.
+- **The same VM test enrols a member** with an invitation's code and then with
+  its PIN. It checks that:
+  - the hub agent adds the peer;
+  - a revoked member is dropped from the hub and the edge;
+  - five wrong PINs close the invitation; a QR invitation is never closed by
+    them.
+- **The same VM test plays a hostile edge**: with its coordinator stopped the
+  hub reboots, and the member must reach the hub and pair with it directly.
+  A member whose key for the hub goes stale on its side alone, with the hub
+  link silent, must pair again through the edge within a minute, with no
+  refusal on the hub.
+  A response past the client's receive limit is refused in peculiar-rpc's
+  own tests.
+
+## Layout
+
+```
+proto/            the contract
+backend/          Haskell: the coordinator and the hub agent
+mobile/           Flutter: the app, Android and macOS
+nix/              one file per concern
+nixos/module.nix  the coordinator as a NixOS module
+```
+
+One flake, one `nix flake check`, every operation a `nix run .#<task>`.
+
+## Not now
+
+- iOS.
+- A Linux desktop app. Linux machines join with the `island` command
+  (`join`, then `follow` as a service); a windowed app needs a tunnel
+  layer for Linux, a privileged helper over the netlink code the servers
+  already use.
+- Reaching the hub's neighbours without the hub. A fixed machine behind the
+  hub's router has no address of its own on the internet, so devices reach
+  it through the hub, and while the hub is down only the local network
+  reaches it. A port forwarded to it would give it direct links of its own;
+  that is left for later.
+- Showing, for a machine or device reached through the hub, when the hub
+  last heard from it, carried in the hub's signed directory, so the app can
+  tell an indirect link from an absent one.
+- Building the aarch64 bundles, which needs a native aarch64 builder.
+
+## Privacy
+
+No address, name or key of the deployment lives in this repository. The
+deployment supplies them through the module and the app's enrolment.

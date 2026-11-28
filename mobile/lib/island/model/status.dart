@@ -1,0 +1,114 @@
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:freezed_annotation/freezed_annotation.dart";
+import "package:island/island/model/plan.dart";
+
+part "status.freezed.dart";
+
+@freezed
+abstract class FellowStatus with _$FellowStatus {
+  const factory FellowStatus({
+    required String name,
+    required String address,
+    required String publicKey,
+    required bool direct,
+    @Default(false) bool online,
+    String? endpoint,
+    @Default(0) int heard,
+  }) = _FellowStatus;
+
+  const FellowStatus._();
+
+  static FellowStatus? fromMessage(Object? message) => switch (message) {
+    {
+      "name": final String name,
+      "address": final String address,
+      "publicKey": final String publicKey,
+      "direct": final bool direct,
+    } =>
+      FellowStatus(
+        name: name,
+        address: address,
+        publicKey: publicKey,
+        direct: direct,
+        online: message["online"] == true,
+        endpoint: message["endpoint"] as String?,
+        heard: message["heard"] as int? ?? 0,
+      ),
+    _ => null,
+  };
+
+  Map<String, Object?> get message => {
+    "name": name,
+    "address": address,
+    "publicKey": publicKey,
+    "direct": direct,
+    "online": online,
+    "endpoint": endpoint,
+    "heard": heard,
+  };
+}
+
+@freezed
+sealed class Status with _$Status {
+  const factory Status.stopped() = StatusStopped;
+
+  const factory Status.working(String what) = StatusWorking;
+
+  const factory Status.running({
+    required String address,
+    String? hub,
+    @Default(0) int hubHeard,
+    @Default(false) bool home,
+    @Default(false) bool seen,
+    String? edge,
+    @Default(0) int edgeHeard,
+    @Default(IListConst<FellowStatus>([])) IList<FellowStatus> fellows,
+    String? failure,
+    String? pairing,
+  }) = StatusRunning;
+
+  const Status._();
+
+  factory Status.fromMessage(Object? message) => switch (message) {
+    {"address": final String address, "fellows": final List<Object?> fellows} =>
+      Status.running(
+        address: address,
+        hub: message["hub"] as String?,
+        hubHeard: message["hubHeard"] as int? ?? 0,
+        home: message["home"] == true,
+        seen: message["seen"] == true,
+        edge: message["edge"] as String?,
+        edgeHeard: message["edgeHeard"] as int? ?? 0,
+        failure: message["failure"] as String?,
+        pairing: message["pairing"] as String?,
+        fellows: fellows.map(FellowStatus.fromMessage).nonNulls.toIList(),
+      ),
+    _ => const Status.stopped(),
+  };
+}
+
+extension PlanMessage on Plan {
+  Map<String, Object?> message({String? failure, String? pairing}) => {
+    "address": address,
+    "hub": hub.endpoint,
+    "hubHeard": heard[hub.publicKey] ?? 0,
+    "home": hubFresh,
+    "seen": hubSeen,
+    "edge": edge.endpoint,
+    "edgeHeard": heard[edge.publicKey] ?? 0,
+    "failure": failure,
+    "pairing": pairing,
+    "fellows": [
+      for (final fellow in neighbours)
+        FellowStatus(
+          name: fellow.name,
+          address: fellow.address,
+          publicKey: fellow.publicKey,
+          direct: direct.contains(fellow.publicKey),
+          online: listedFresh && listed.contains(fellow.publicKey),
+          endpoint: fellow.endpoint,
+          heard: heard[fellow.publicKey] ?? 0,
+        ).message,
+    ],
+  };
+}

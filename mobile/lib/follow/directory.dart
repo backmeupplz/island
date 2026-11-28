@@ -1,0 +1,67 @@
+import "dart:convert";
+import "dart:typed_data";
+
+import "package:fixnum/fixnum.dart";
+import "package:island/gen/island/v1/island.pb.dart";
+import "package:island/island/model/deployment.dart";
+import "package:island/island/model/plan.dart";
+import "package:island_tunnel/island_tunnel.dart";
+
+extension SignedDirectoryCheck on SignedDirectory {
+  static const freshFor = Duration(minutes: 5);
+
+  static Uint8List signedBytes(List<int> directory) => Uint8List.fromList([
+    ...utf8.encode("island/v1 directory"),
+    0,
+    ...directory,
+  ]);
+
+  Future<Located?> located({
+    required Deployment at,
+    required IslandTunnel tunnel,
+    required DateTime now,
+  }) async {
+    final Directory listed;
+    try {
+      listed = Directory.fromBuffer(directory);
+    } on Object {
+      return null;
+    }
+    final issued = DateTime.fromMillisecondsSinceEpoch(
+      listed.issuedUnix.toInt() * 1000,
+    );
+    if (now.difference(issued).abs() > freshFor) {
+      return null;
+    }
+    final genuine = await tunnel.lockVerify(
+      ed25519Public: base64Decode(at.hubSigning.ed25519),
+      mlDsaPublic: base64Decode(at.hubSigning.mlDsa),
+      message: signedBytes(directory),
+      ed25519Signature: Uint8List.fromList(ed25519Signature),
+      mlDsaSignature: Uint8List.fromList(mlDsaSignature),
+    );
+    if (!genuine) {
+      return null;
+    }
+    return (
+      endpoints: {
+        for (final seen in listed.seen)
+          if (Plan.endpointFrom(seen.host, seen.port)
+              case final String endpoint)
+            seen.publicKey: endpoint,
+      },
+      hub: Plan.endpointFrom(listed.hubHost, listed.hubPort),
+      rosterVersion: listed.rosterVersion,
+      rosterDigest: listed.rosterDigest,
+      at: now,
+    );
+  }
+}
+
+typedef Located = ({
+  Map<String, String> endpoints,
+  String? hub,
+  Int64 rosterVersion,
+  List<int> rosterDigest,
+  DateTime at,
+});

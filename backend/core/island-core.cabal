@@ -1,0 +1,104 @@
+cabal-version:      3.0
+name:               island-core
+version:            0.1.0.0
+synopsis:           The island's rules, as values: WireGuard state, the hub's endpoint, invitations, addresses, peers and authority
+build-type:         Simple
+
+common lang
+    default-language: GHC2021
+    default-extensions:
+        DerivingStrategies
+        DerivingVia
+        DeriveAnyClass
+        GeneralizedNewtypeDeriving
+        LambdaCase
+        MultiWayIf
+        BlockArguments
+        ViewPatterns
+        PatternSynonyms
+        ApplicativeDo
+        OverloadedStrings
+        OverloadedLabels
+        OverloadedRecordDot
+        DuplicateRecordFields
+        NoFieldSelectors
+        RecordWildCards
+        NamedFieldPuns
+        TypeFamilies
+        DataKinds
+        FunctionalDependencies
+        UndecidableInstances
+    ghc-options:
+        -Wall
+        -Wcompat
+        -Widentities
+        -Wmissing-export-lists
+        -Wmissing-home-modules
+        -Wmissing-deriving-strategies
+        -Wpartial-fields
+        -Wredundant-constraints
+        -Woperator-whitespace
+        -Wredundant-bang-patterns
+        -Wunused-type-patterns
+        -Wunused-packages
+
+library
+    import:           lang
+    hs-source-dirs:   src
+    exposed-modules:
+        Island.Core.Address
+        Island.Core.Authority
+        Island.Core.Dump
+        Island.Core.Enum
+        Island.Core.Hub
+        Island.Core.Invite
+        Island.Core.Keys
+        Island.Core.Mesh
+        Island.Core.Netlink
+        Island.Core.Peers
+        Island.Core.Phrase
+        Island.Core.Roster
+        Island.Core.Route
+        Island.Core.WireGuard
+        Island.Core.Words
+    build-depends:
+        base >=4.17 && <5,
+        base16-bytestring,
+        base64-bytestring,
+        bytestring,
+        containers,
+        crypton,
+        memory,
+        text
+
+test-suite island-core-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Main.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        base16-bytestring,
+        base64-bytestring,
+        bytestring,
+        containers,
+        crypton,
+        hedgehog,
+        island-core,
+        memory,
+        text
+
+test-suite island-core-netlink-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Netlink.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        bytestring,
+        hedgehog,
+        island-core

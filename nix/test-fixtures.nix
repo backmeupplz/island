@@ -1,0 +1,83 @@
+{ pkgs }:
+rec {
+  hubKey = "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=";
+  edgeKey = "mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8=";
+  linkKey = toString (
+    pkgs.writeText "island-link-psk" "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao="
+  );
+
+  lockEd25519 = "AIHSufenG0TSQD2pq8FOMZ6Ava7lR5kvsgVBjJ32fJM=";
+  lockMlDsa = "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";
+  lockFiles = pkgs.runCommand "island-test-lock" { } ''
+    mkdir -p $out
+    echo -n 'AIHSufenG0TSQD2pq8FOMZ6Ava7lR5kvsgVBjJ32fJM=' | base64 -d > $out/ed25519.pub
+    echo -n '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' | base64 -d > $out/ml-dsa.pub
+    echo -n 'tXzbfODCoGJjCvBg1OP+9kCD7qZUJypa/qPKVUVZCL4=' | base64 -d > $out/ed25519.key
+    echo -n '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' | base64 -d > $out/ml-dsa.key
+    echo -n test > $out/name
+  '';
+  lockKeys = [
+    {
+      name = "test";
+      ed25519 = lockEd25519;
+      mlDsa = lockMlDsa;
+    }
+  ];
+
+  trustFile = pkgs.writeText "island-trust.json" (
+    builtins.toJSON {
+      inherit lockKeys;
+      recoveryKey = null;
+      minRosterVersion = 0;
+      pool = {
+        first = "10.66.0.10";
+        last = "10.66.0.20";
+      };
+      reservedKeys = [
+        hubKey
+        edgeKey
+      ];
+      reservedAddresses = [
+        "10.66.0.1"
+        "10.66.0.3"
+      ];
+      hubAddress = "10.66.0.1";
+      deliverPort = 740;
+      rosterDigest = null;
+    }
+  );
+
+  joinWith =
+    island:
+    pkgs.writeShellScript "island-join" ''
+      set -euo pipefail
+      key=$1
+      name=$2
+      shift 2
+      ${island} join --host edge --port 7443 --name "$name" --public-key "$(wg pubkey < "$key")" "$@"
+    '';
+
+  bring = pkgs.writeShellScript "island-bring-up" ''
+    set -euo pipefail
+    membership=$1
+    key=$2
+    field() { jq -r "$1" "$membership"; }
+    ip link add island type wireguard
+    ip addr add "$(field .address)/$(field .prefix)" dev island
+    wg set island private-key "$key"
+    for peer in hub edge; do
+      psk=$(mktemp)
+      field ".$peer.presharedKey" > "$psk"
+      endpoint=$(field ".$peer.endpoint")
+      wg set island peer "$(field ".$peer.publicKey")" preshared-key "$psk" \
+        persistent-keepalive 5 allowed-ips "$(field ".$peer.allowedIps | join(\",\")")"
+      if [ "$endpoint" != ":0" ]; then
+        wg set island peer "$(field ".$peer.publicKey")" endpoint "$endpoint"
+      fi
+    done
+    ip link set island up
+  '';
+
+  hubPrivate = "yHGQiWzp1oiF2HFnsxsREDfb3dqHOaRiNW1PlH/j82M=";
+  edgePrivate = "aCld4d6KT8hjXrtdwejZBBHcEWjxnUN1P7DUKahVrlY=";
+}

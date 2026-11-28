@@ -1,0 +1,269 @@
+# island
+
+A small, private WireGuard network that you run entirely yourself.
+
+island connects a handful of machines and your own devices (laptops, phones, a
+server or two) into one network. There is no hosted coordinator, no account
+with anyone, and every key that protects your traffic is post-quantum and
+short-lived. The one public machine it needs, the *edge*, is treated as
+hostile: it helps devices find each other but can neither read nor redirect
+their traffic.
+
+<p align="center"><img src="docs/screenshot.png" width="300" alt="The island app: connected to home, listing every machine with its island address"></p>
+
+## Why
+
+Most home networks sit behind an address that changes, so devices away from
+home need some way to find it. The usual answers each cost something:
+
+- a public DNS name for home publishes your home address;
+- relaying everything through a rented server sends your traffic through
+  someone else's data centre;
+- a hosted coordinator puts a company and an account between you and your own
+  machines.
+
+island takes a different route. A rented machine with a fixed address (the
+edge) keeps a WireGuard link that the home hub dials, so it always knows the
+hub's current address without anyone publishing it. The hub signs that address
+into a directory, the edge passes it on, and devices connect straight to the
+hub. The edge only ever carries a few control messages.
+
+## How it works
+
+![Devices talk to the hub directly; the edge only carries control messages](docs/architecture.svg)
+
+There are three roles:
+
+- **The hub** (`island-agent`) sits at home behind an ordinary router that
+  forwards one UDP port to it. Every device peers with it, and it forwards
+  traffic between devices and answers `<name>.island` lookups. It signs a
+  *directory* of where each member, and the hub itself, can be reached.
+- **The edge** (`island-coordinator`) has a fixed public address. It enrols
+  new devices and relays signed rosters, key offers and the hub's directory.
+  Devices reach it over a WireGuard peer limited to the edge's own address,
+  so no member traffic can flow through it.
+- **Members** are your devices: the app on Android and macOS, or the
+  `island` command on any Linux machine. Each keeps one WireGuard interface
+  with the hub as its main peer. Two members that have agreed a key talk
+  directly; otherwise their traffic goes through the hub.
+
+Who belongs is decided by a **roster** signed with **lock keys** that live on
+your trusted devices, each signature confirmed with Touch ID, a fingerprint or
+the device code. Changing the lock keys takes two trusted devices, or a
+24-word recovery phrase that never lives on a device.
+
+Every WireGuard link mixes in a pre-shared key agreed through ML-KEM-768 and
+replaced every two minutes, so traffic recorded today cannot be decrypted
+later with a quantum computer. Rosters and the directory are signed with both
+Ed25519 and ML-DSA-65.
+
+The full design is in [SPEC.md](SPEC.md).
+
+## Security model
+
+island assumes the edge may be hostile, because it is usually a rented
+machine. Whatever the edge does:
+
+1. **It cannot change who is a member.** Only a roster signed by trusted lock
+   keys admits or removes a device or changes the lock keys, and the hub and
+   every device check it.
+2. **It cannot learn your keys.** Keys between devices and the hub, and
+   between devices, come from ML-KEM between the two ends. Offers and answers
+   are authenticated with a key derived from both ends' WireGuard keys, which
+   the edge never holds, so it cannot forge or alter them either.
+3. **It cannot point a device anywhere else.** Keys, routes and DNS come from
+   the app's build, and endpoints only from the hub's signed directory.
+4. **It cannot carry your traffic.** A device's peer for the edge covers only
+   the edge's own address, and the tunnel drops everything from it except
+   replies on the coordinator's port.
+5. **It cannot keep a link down for long.** Devices re-key straight with the
+   hub while their link works, and the hub keeps what it needs on its own
+   disk. The one exception: when the hub's public address changes, devices
+   learn the new one only through the directory the edge relays, so if the
+   edge withholds it they wait.
+6. **A member cannot act for another.** The hub ties every call to the
+   address WireGuard authenticated, and every key offer to that member's key.
+
+What the edge *can* do is stop enrolling devices and stop relaying updates.
+That costs convenience, never the links you already have. It also sees when
+pairs re-key, though never the keys.
+
+## Quick start
+
+You need two Linux machines: a **hub** at home (with UDP port 51820 forwarded
+to it) and an **edge** with a public address. The examples use `10.66.0.0/24`
+for the island and `203.0.113.10` for the edge; pick your own.
+
+### NixOS
+
+Add the flake and import its module:
+
+```nix
+{
+  inputs.island.url = "github:purplenoodlesoop/island";
+
+  outputs = { nixpkgs, island, ... }: {
+    nixosConfigurations.edge = nixpkgs.lib.nixosSystem {
+      modules = [ island.nixosModules.default ./edge.nix ];
+    };
+  };
+}
+```
+
+On the edge:
+
+```nix
+services.island.coordinator = {
+  enable = true;
+  hub = { address = "10.66.0.1"; publicKey = "<hub public key>"; };
+  edge = { address = "10.66.0.3"; publicKey = "<edge public key>"; };
+  edgeHost = "203.0.113.10";
+  pool = { first = "10.66.0.10"; last = "10.66.0.200"; };
+  dns = "10.66.0.1";
+  hubPresharedKeyFile = "/etc/island/link.psk";
+};
+```
+
+On the hub:
+
+```nix
+services.island.agent = {
+  enable = true;
+  coordinator = "10.66.0.3";
+  hubAddress = "10.66.0.1";
+  edge = { address = "10.66.0.3"; publicKey = "<edge public key>"; };
+  pool = { first = "10.66.0.10"; last = "10.66.0.200"; };
+  edgePresharedKeyFile = "/etc/island/link.psk";
+};
+```
+
+The module runs the services; the WireGuard interface (`island` by default)
+and the link between hub and edge are declared by the host, as with any other
+WireGuard setup. Secrets are always passed as paths to files, never as values.
+See `nixos/module.nix` for every option.
+
+### Any Linux
+
+`nix build .#release` produces three single-file programs for x86_64 Linux,
+with every library inside them: `island-agent`, `island-coordinator` and
+`island`. They need nothing from Nix on the machine that runs them.
+`install` writes a configuration and a hardened systemd unit, brings up the
+WireGuard interface and starts the service.
+
+On the edge:
+
+```sh
+sudo ./island-coordinator install \
+  --hub-address 10.66.0.1 --hub-key <hub public key> \
+  --edge-address 10.66.0.3 --edge-key <edge public key> --edge-host 203.0.113.10 \
+  --pool-first 10.66.0.10 --pool-last 10.66.0.200 --dns 10.66.0.1 \
+  --hub-psk-file /etc/island/link.psk \
+  --tunnel-address 10.66.0.3/24 \
+  --peer key=<hub public key>,allowed=10.66.0.1/32,psk=/etc/island/link.psk
+```
+
+On the hub:
+
+```sh
+sudo ./island-agent install \
+  --coordinator 10.66.0.3 --hub-address 10.66.0.1 \
+  --edge-address 10.66.0.3 --edge-key <edge public key> \
+  --pool-first 10.66.0.10 --pool-last 10.66.0.200 \
+  --edge-psk-file /etc/island/link.psk --machine 10.66.0.3=<edge public key> \
+  --tunnel-address 10.66.0.1/24 \
+  --peer key=<edge public key>,allowed=10.66.0.3/32,endpoint=203.0.113.10:51820,psk=/etc/island/link.psk
+```
+
+The private keys live in `/etc/island/coordinator.key` and
+`/etc/island/agent.key`, and are made on first run when missing. Add
+`--lock-key <directory>` (made by `island lock-keygen`) to turn on lockdown,
+so that only devices a signed roster admits become members.
+
+To add a Linux machine as a member, open an invitation on the edge and join
+with it:
+
+```sh
+sudo island-coordinator invite            # prints a code
+island join --host 203.0.113.10 --port 7443 --name server \
+  --edge-kem <edge enrolment key> --code <code> \
+  --public-key "$(wg pubkey < key)" > membership.json
+```
+
+Then run `island follow` as a service, so the machine keeps up with the hub's
+address, its neighbours and key rotation. `island roster` reads, verifies and
+signs roster changes from the command line.
+
+## Building the apps
+
+The app is one Flutter project for Android and macOS, in `mobile/`. It pins
+your deployment at build time: the edge's address and certificate, the hub's
+keys and the first lock keys. Copy the example and fill it in:
+
+```sh
+cp mobile/assets/deployment.example.json mobile/assets/deployment.json
+```
+
+| Field | Where it comes from |
+| --- | --- |
+| `host`, `port` | The edge's public address and enrolment port (7443) |
+| `certificate` | `/var/lib/island/enrolment.crt` on the edge |
+| `edgeKem` | `/var/lib/island/enrolment-kem/kem.pub` on the edge, base64 |
+| `hubKey`, `edgeKey` | The WireGuard public keys of hub and edge |
+| `hubAddress`, `edgeAddress`, `prefix`, `poolFirst`, `poolLast` | Your island's addresses |
+| `hubSigning` | `/var/lib/island-agent/signing/*.pub` on the hub, base64 |
+| `machines` | Fixed machines the island should show and route to |
+| `lockKeys`, `minRosterVersion`, `rosterDigest` | Lockdown pins; leave empty to start |
+
+`deployment.json` is ignored by git, so your values stay out of the
+repository.
+
+- **Android:** `nix run .#apk` builds a release APK with everything it needs
+  from Nix. Set `ISLAND_KEYSTORE`, `ISLAND_KEYSTORE_PASSWORD`,
+  `ISLAND_KEY_ALIAS` and `ISLAND_KEY_PASSWORD` to sign with your own key;
+  without them it signs with the debug key.
+- **macOS:** `nix run .#macos-app` on a Mac with Xcode. The VPN runs as a
+  Network Extension, which must be signed by an Apple developer team: set
+  `ISLAND_DEVELOPMENT_TEAM` to your team ID. The bundle identifier is
+  `org.purplenoodlesoop.island`; change it in `mobile/macos` and
+  `mobile/android` if you publish your own build.
+
+## Development
+
+Everything goes through the flake:
+
+```sh
+nix flake check        # Haskell tests, lint, formatting, VM tests
+nix run .#fmt          # format
+nix run .#codegen      # regenerate protobuf code
+(cd mobile && flutter test)
+```
+
+The NixOS VM tests start an edge, a hub and members, move the hub to a new
+address mid-test, enrol devices, play a hostile edge and check that the
+single-file bundles work on a machine without Nix.
+
+| Path | What it is |
+| --- | --- |
+| `proto/` | The gRPC contract |
+| `backend/` | Haskell: the coordinator, the hub agent and the `island` CLI |
+| `mobile/` | Flutter: the app for Android and macOS |
+| `nix/` | Builds, checks and tasks, one file per concern |
+| `nixos/module.nix` | The NixOS module |
+
+## Status and limits
+
+island is young. Expect rough edges and breaking changes. Not done yet:
+
+- no iOS app;
+- no Linux desktop app: Linux machines join with the `island` command;
+- a fixed machine behind the hub's router is reached through the hub, and
+  only from the local network while the hub is down;
+- the app cannot yet tell a device reached through the hub from one that is
+  offline;
+- the single-file bundles are built for x86_64 only; aarch64 needs a native
+  builder;
+- no app store builds: you build and sign the apps yourself.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

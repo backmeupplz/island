@@ -1,0 +1,903 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// coverage:ignore-file
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
+// ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
+
+part of 'plan.dart';
+
+// **************************************************************************
+// FreezedGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// dart format off
+T _$identity<T>(T value) => value;
+/// @nodoc
+mixin _$Side {
+
+ String get publicKey; String get presharedKey; IList<String> get allowedIps; String? get endpoint;
+/// Create a copy of Side
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$SideCopyWith<Side> get copyWith => _$SideCopyWithImpl<Side>(this as Side, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as Side;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Side&&(identical(other.publicKey, _this.publicKey) || other.publicKey == _this.publicKey)&&(identical(other.presharedKey, _this.presharedKey) || other.presharedKey == _this.presharedKey)&&const DeepCollectionEquality().equals(other.allowedIps, _this.allowedIps)&&(identical(other.endpoint, _this.endpoint) || other.endpoint == _this.endpoint));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as Side;
+  return Object.hash(runtimeType,_this.publicKey,_this.presharedKey,const DeepCollectionEquality().hash(_this.allowedIps),_this.endpoint);
+}
+
+@override
+String toString() {
+  final _this = this as Side;
+  return 'Side(publicKey: ${_this.publicKey}, presharedKey: ${_this.presharedKey}, allowedIps: ${_this.allowedIps}, endpoint: ${_this.endpoint})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $SideCopyWith<$Res>  {
+  factory $SideCopyWith(Side value, $Res Function(Side) _then) = _$SideCopyWithImpl;
+@useResult
+$Res call({
+ String publicKey, String presharedKey, IList<String> allowedIps, String? endpoint
+});
+
+
+
+
+}
+/// @nodoc
+class _$SideCopyWithImpl<$Res>
+    implements $SideCopyWith<$Res> {
+  _$SideCopyWithImpl(this._self, this._then);
+
+  final Side _self;
+  final $Res Function(Side) _then;
+
+/// Create a copy of Side
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? publicKey = null,Object? presharedKey = null,Object? allowedIps = null,Object? endpoint = freezed,}) {
+  return _then(Side(
+publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
+as String,presharedKey: null == presharedKey ? _self.presharedKey : presharedKey // ignore: cast_nullable_to_non_nullable
+as String,allowedIps: null == allowedIps ? _self.allowedIps : allowedIps // ignore: cast_nullable_to_non_nullable
+as IList<String>,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [Side].
+extension SidePatterns on Side {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _Side value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _Side() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _Side value)  $default,){
+final _that = this;
+switch (_that) {
+case _Side():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _Side value)?  $default,){
+final _that = this;
+switch (_that) {
+case _Side() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String publicKey,  String presharedKey,  IList<String> allowedIps,  String? endpoint)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _Side() when $default != null:
+return $default(_that.publicKey,_that.presharedKey,_that.allowedIps,_that.endpoint);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String publicKey,  String presharedKey,  IList<String> allowedIps,  String? endpoint)  $default,) {final _that = this;
+switch (_that) {
+case _Side():
+return $default(_that.publicKey,_that.presharedKey,_that.allowedIps,_that.endpoint);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String publicKey,  String presharedKey,  IList<String> allowedIps,  String? endpoint)?  $default,) {final _that = this;
+switch (_that) {
+case _Side() when $default != null:
+return $default(_that.publicKey,_that.presharedKey,_that.allowedIps,_that.endpoint);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _Side implements Side {
+  const _Side({required this.publicKey, required this.presharedKey, required this.allowedIps, this.endpoint});
+  
+
+@override final  String publicKey;
+@override final  String presharedKey;
+@override final  IList<String> allowedIps;
+@override final  String? endpoint;
+
+/// Create a copy of Side
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$SideCopyWith<_Side> get copyWith => __$SideCopyWithImpl<_Side>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Side&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.presharedKey, presharedKey) || other.presharedKey == presharedKey)&&const DeepCollectionEquality().equals(other.allowedIps, allowedIps)&&(identical(other.endpoint, endpoint) || other.endpoint == endpoint));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,publicKey,presharedKey,const DeepCollectionEquality().hash(allowedIps),endpoint);
+}
+
+@override
+String toString() {
+    return 'Side(publicKey: $publicKey, presharedKey: $presharedKey, allowedIps: $allowedIps, endpoint: $endpoint)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$SideCopyWith<$Res> implements $SideCopyWith<$Res> {
+  factory _$SideCopyWith(_Side value, $Res Function(_Side) _then) = __$SideCopyWithImpl;
+@override @useResult
+$Res call({
+ String publicKey, String presharedKey, IList<String> allowedIps, String? endpoint
+});
+
+
+
+
+}
+/// @nodoc
+class __$SideCopyWithImpl<$Res>
+    implements _$SideCopyWith<$Res> {
+  __$SideCopyWithImpl(this._self, this._then);
+
+  final _Side _self;
+  final $Res Function(_Side) _then;
+
+/// Create a copy of Side
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? publicKey = null,Object? presharedKey = null,Object? allowedIps = null,Object? endpoint = freezed,}) {
+  return _then(_Side(
+publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
+as String,presharedKey: null == presharedKey ? _self.presharedKey : presharedKey // ignore: cast_nullable_to_non_nullable
+as String,allowedIps: null == allowedIps ? _self.allowedIps : allowedIps // ignore: cast_nullable_to_non_nullable
+as IList<String>,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+mixin _$Fellow {
+
+ String get name; String get address; String get publicKey; String get presharedKey; String? get endpoint;
+/// Create a copy of Fellow
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FellowCopyWith<Fellow> get copyWith => _$FellowCopyWithImpl<Fellow>(this as Fellow, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as Fellow;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Fellow&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.publicKey, _this.publicKey) || other.publicKey == _this.publicKey)&&(identical(other.presharedKey, _this.presharedKey) || other.presharedKey == _this.presharedKey)&&(identical(other.endpoint, _this.endpoint) || other.endpoint == _this.endpoint));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as Fellow;
+  return Object.hash(runtimeType,_this.name,_this.address,_this.publicKey,_this.presharedKey,_this.endpoint);
+}
+
+@override
+String toString() {
+  final _this = this as Fellow;
+  return 'Fellow(name: ${_this.name}, address: ${_this.address}, publicKey: ${_this.publicKey}, presharedKey: ${_this.presharedKey}, endpoint: ${_this.endpoint})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FellowCopyWith<$Res>  {
+  factory $FellowCopyWith(Fellow value, $Res Function(Fellow) _then) = _$FellowCopyWithImpl;
+@useResult
+$Res call({
+ String name, String address, String publicKey, String presharedKey, String? endpoint
+});
+
+
+
+
+}
+/// @nodoc
+class _$FellowCopyWithImpl<$Res>
+    implements $FellowCopyWith<$Res> {
+  _$FellowCopyWithImpl(this._self, this._then);
+
+  final Fellow _self;
+  final $Res Function(Fellow) _then;
+
+/// Create a copy of Fellow
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,}) {
+  return _then(Fellow(
+name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
+as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
+as String,presharedKey: null == presharedKey ? _self.presharedKey : presharedKey // ignore: cast_nullable_to_non_nullable
+as String,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [Fellow].
+extension FellowPatterns on Fellow {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _Fellow value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _Fellow() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _Fellow value)  $default,){
+final _that = this;
+switch (_that) {
+case _Fellow():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _Fellow value)?  $default,){
+final _that = this;
+switch (_that) {
+case _Fellow() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _Fellow() when $default != null:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint)  $default,) {final _that = this;
+switch (_that) {
+case _Fellow():
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint)?  $default,) {final _that = this;
+switch (_that) {
+case _Fellow() when $default != null:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _Fellow implements Fellow {
+  const _Fellow({required this.name, required this.address, required this.publicKey, required this.presharedKey, this.endpoint});
+  
+
+@override final  String name;
+@override final  String address;
+@override final  String publicKey;
+@override final  String presharedKey;
+@override final  String? endpoint;
+
+/// Create a copy of Fellow
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$FellowCopyWith<_Fellow> get copyWith => __$FellowCopyWithImpl<_Fellow>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Fellow&&(identical(other.name, name) || other.name == name)&&(identical(other.address, address) || other.address == address)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.presharedKey, presharedKey) || other.presharedKey == presharedKey)&&(identical(other.endpoint, endpoint) || other.endpoint == endpoint));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,name,address,publicKey,presharedKey,endpoint);
+}
+
+@override
+String toString() {
+    return 'Fellow(name: $name, address: $address, publicKey: $publicKey, presharedKey: $presharedKey, endpoint: $endpoint)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$FellowCopyWith<$Res> implements $FellowCopyWith<$Res> {
+  factory _$FellowCopyWith(_Fellow value, $Res Function(_Fellow) _then) = __$FellowCopyWithImpl;
+@override @useResult
+$Res call({
+ String name, String address, String publicKey, String presharedKey, String? endpoint
+});
+
+
+
+
+}
+/// @nodoc
+class __$FellowCopyWithImpl<$Res>
+    implements _$FellowCopyWith<$Res> {
+  __$FellowCopyWithImpl(this._self, this._then);
+
+  final _Fellow _self;
+  final $Res Function(_Fellow) _then;
+
+/// Create a copy of Fellow
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,}) {
+  return _then(_Fellow(
+name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
+as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
+as String,presharedKey: null == presharedKey ? _self.presharedKey : presharedKey // ignore: cast_nullable_to_non_nullable
+as String,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+mixin _$Plan {
+
+ String get privateKey; String get address; int get prefix; String get dns; Side get hub; Side get edge; IList<Fellow> get neighbours; ISet<String> get direct; bool get hubFresh; bool get hubSeen; IMap<String, int> get heard; ISet<String> get listed; bool get listedFresh; DateTime? get locatedAt;
+/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PlanCopyWith<Plan> get copyWith => _$PlanCopyWithImpl<Plan>(this as Plan, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as Plan;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Plan&&(identical(other.privateKey, _this.privateKey) || other.privateKey == _this.privateKey)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.prefix, _this.prefix) || other.prefix == _this.prefix)&&(identical(other.dns, _this.dns) || other.dns == _this.dns)&&(identical(other.hub, _this.hub) || other.hub == _this.hub)&&(identical(other.edge, _this.edge) || other.edge == _this.edge)&&const DeepCollectionEquality().equals(other.neighbours, _this.neighbours)&&const DeepCollectionEquality().equals(other.direct, _this.direct)&&(identical(other.hubFresh, _this.hubFresh) || other.hubFresh == _this.hubFresh)&&(identical(other.hubSeen, _this.hubSeen) || other.hubSeen == _this.hubSeen)&&(identical(other.heard, _this.heard) || other.heard == _this.heard)&&const DeepCollectionEquality().equals(other.listed, _this.listed)&&(identical(other.listedFresh, _this.listedFresh) || other.listedFresh == _this.listedFresh)&&(identical(other.locatedAt, _this.locatedAt) || other.locatedAt == _this.locatedAt));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as Plan;
+  return Object.hash(runtimeType,_this.privateKey,_this.address,_this.prefix,_this.dns,_this.hub,_this.edge,const DeepCollectionEquality().hash(_this.neighbours),const DeepCollectionEquality().hash(_this.direct),_this.hubFresh,_this.hubSeen,_this.heard,const DeepCollectionEquality().hash(_this.listed),_this.listedFresh,_this.locatedAt);
+}
+
+@override
+String toString() {
+  final _this = this as Plan;
+  return 'Plan(privateKey: ${_this.privateKey}, address: ${_this.address}, prefix: ${_this.prefix}, dns: ${_this.dns}, hub: ${_this.hub}, edge: ${_this.edge}, neighbours: ${_this.neighbours}, direct: ${_this.direct}, hubFresh: ${_this.hubFresh}, hubSeen: ${_this.hubSeen}, heard: ${_this.heard}, listed: ${_this.listed}, listedFresh: ${_this.listedFresh}, locatedAt: ${_this.locatedAt})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PlanCopyWith<$Res>  {
+  factory $PlanCopyWith(Plan value, $Res Function(Plan) _then) = _$PlanCopyWithImpl;
+@useResult
+$Res call({
+ String privateKey, String address, int prefix, String dns, Side hub, Side edge, IList<Fellow> neighbours, ISet<String> direct, bool hubFresh, bool hubSeen, IMap<String, int> heard, ISet<String> listed, bool listedFresh, DateTime? locatedAt
+});
+
+
+$SideCopyWith<$Res> get hub;$SideCopyWith<$Res> get edge;
+
+}
+/// @nodoc
+class _$PlanCopyWithImpl<$Res>
+    implements $PlanCopyWith<$Res> {
+  _$PlanCopyWithImpl(this._self, this._then);
+
+  final Plan _self;
+  final $Res Function(Plan) _then;
+
+/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? privateKey = null,Object? address = null,Object? prefix = null,Object? dns = null,Object? hub = null,Object? edge = null,Object? neighbours = null,Object? direct = null,Object? hubFresh = null,Object? hubSeen = null,Object? heard = null,Object? listed = null,Object? listedFresh = null,Object? locatedAt = freezed,}) {
+  return _then(Plan(
+privateKey: null == privateKey ? _self.privateKey : privateKey // ignore: cast_nullable_to_non_nullable
+as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,prefix: null == prefix ? _self.prefix : prefix // ignore: cast_nullable_to_non_nullable
+as int,dns: null == dns ? _self.dns : dns // ignore: cast_nullable_to_non_nullable
+as String,hub: null == hub ? _self.hub : hub // ignore: cast_nullable_to_non_nullable
+as Side,edge: null == edge ? _self.edge : edge // ignore: cast_nullable_to_non_nullable
+as Side,neighbours: null == neighbours ? _self.neighbours : neighbours // ignore: cast_nullable_to_non_nullable
+as IList<Fellow>,direct: null == direct ? _self.direct : direct // ignore: cast_nullable_to_non_nullable
+as ISet<String>,hubFresh: null == hubFresh ? _self.hubFresh : hubFresh // ignore: cast_nullable_to_non_nullable
+as bool,hubSeen: null == hubSeen ? _self.hubSeen : hubSeen // ignore: cast_nullable_to_non_nullable
+as bool,heard: null == heard ? _self.heard : heard // ignore: cast_nullable_to_non_nullable
+as IMap<String, int>,listed: null == listed ? _self.listed : listed // ignore: cast_nullable_to_non_nullable
+as ISet<String>,listedFresh: null == listedFresh ? _self.listedFresh : listedFresh // ignore: cast_nullable_to_non_nullable
+as bool,locatedAt: freezed == locatedAt ? _self.locatedAt : locatedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
+  ));
+}
+/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$SideCopyWith<$Res> get hub {
+  
+  return $SideCopyWith<$Res>(_self.hub, (value) {
+    return _then(_self.copyWith(hub: value));
+  });
+}/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$SideCopyWith<$Res> get edge {
+  
+  return $SideCopyWith<$Res>(_self.edge, (value) {
+    return _then(_self.copyWith(edge: value));
+  });
+}
+}
+
+
+/// Adds pattern-matching-related methods to [Plan].
+extension PlanPatterns on Plan {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _Plan value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _Plan() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _Plan value)  $default,){
+final _that = this;
+switch (_that) {
+case _Plan():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _Plan value)?  $default,){
+final _that = this;
+switch (_that) {
+case _Plan() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _Plan() when $default != null:
+return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt)  $default,) {final _that = this;
+switch (_that) {
+case _Plan():
+return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String privateKey,  String address,  int prefix,  String dns,  Side hub,  Side edge,  IList<Fellow> neighbours,  ISet<String> direct,  bool hubFresh,  bool hubSeen,  IMap<String, int> heard,  ISet<String> listed,  bool listedFresh,  DateTime? locatedAt)?  $default,) {final _that = this;
+switch (_that) {
+case _Plan() when $default != null:
+return $default(_that.privateKey,_that.address,_that.prefix,_that.dns,_that.hub,_that.edge,_that.neighbours,_that.direct,_that.hubFresh,_that.hubSeen,_that.heard,_that.listed,_that.listedFresh,_that.locatedAt);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _Plan extends Plan {
+  const _Plan({required this.privateKey, required this.address, required this.prefix, required this.dns, required this.hub, required this.edge, this.neighbours = const IListConst<Fellow>([]), this.direct = const ISetConst<String>({}), this.hubFresh = false, this.hubSeen = false, this.heard = const IMapConst<String, int>({}), this.listed = const ISetConst<String>({}), this.listedFresh = false, this.locatedAt}): super._();
+  
+
+@override final  String privateKey;
+@override final  String address;
+@override final  int prefix;
+@override final  String dns;
+@override final  Side hub;
+@override final  Side edge;
+@override@JsonKey() final  IList<Fellow> neighbours;
+@override@JsonKey() final  ISet<String> direct;
+@override@JsonKey() final  bool hubFresh;
+@override@JsonKey() final  bool hubSeen;
+@override@JsonKey() final  IMap<String, int> heard;
+@override@JsonKey() final  ISet<String> listed;
+@override@JsonKey() final  bool listedFresh;
+@override final  DateTime? locatedAt;
+
+/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$PlanCopyWith<_Plan> get copyWith => __$PlanCopyWithImpl<_Plan>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Plan&&(identical(other.privateKey, privateKey) || other.privateKey == privateKey)&&(identical(other.address, address) || other.address == address)&&(identical(other.prefix, prefix) || other.prefix == prefix)&&(identical(other.dns, dns) || other.dns == dns)&&(identical(other.hub, hub) || other.hub == hub)&&(identical(other.edge, edge) || other.edge == edge)&&const DeepCollectionEquality().equals(other.neighbours, neighbours)&&const DeepCollectionEquality().equals(other.direct, direct)&&(identical(other.hubFresh, hubFresh) || other.hubFresh == hubFresh)&&(identical(other.hubSeen, hubSeen) || other.hubSeen == hubSeen)&&(identical(other.heard, heard) || other.heard == heard)&&const DeepCollectionEquality().equals(other.listed, listed)&&(identical(other.listedFresh, listedFresh) || other.listedFresh == listedFresh)&&(identical(other.locatedAt, locatedAt) || other.locatedAt == locatedAt));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,privateKey,address,prefix,dns,hub,edge,const DeepCollectionEquality().hash(neighbours),const DeepCollectionEquality().hash(direct),hubFresh,hubSeen,heard,const DeepCollectionEquality().hash(listed),listedFresh,locatedAt);
+}
+
+@override
+String toString() {
+    return 'Plan(privateKey: $privateKey, address: $address, prefix: $prefix, dns: $dns, hub: $hub, edge: $edge, neighbours: $neighbours, direct: $direct, hubFresh: $hubFresh, hubSeen: $hubSeen, heard: $heard, listed: $listed, listedFresh: $listedFresh, locatedAt: $locatedAt)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$PlanCopyWith<$Res> implements $PlanCopyWith<$Res> {
+  factory _$PlanCopyWith(_Plan value, $Res Function(_Plan) _then) = __$PlanCopyWithImpl;
+@override @useResult
+$Res call({
+ String privateKey, String address, int prefix, String dns, Side hub, Side edge, IList<Fellow> neighbours, ISet<String> direct, bool hubFresh, bool hubSeen, IMap<String, int> heard, ISet<String> listed, bool listedFresh, DateTime? locatedAt
+});
+
+
+@override $SideCopyWith<$Res> get hub;@override $SideCopyWith<$Res> get edge;
+
+}
+/// @nodoc
+class __$PlanCopyWithImpl<$Res>
+    implements _$PlanCopyWith<$Res> {
+  __$PlanCopyWithImpl(this._self, this._then);
+
+  final _Plan _self;
+  final $Res Function(_Plan) _then;
+
+/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? privateKey = null,Object? address = null,Object? prefix = null,Object? dns = null,Object? hub = null,Object? edge = null,Object? neighbours = null,Object? direct = null,Object? hubFresh = null,Object? hubSeen = null,Object? heard = null,Object? listed = null,Object? listedFresh = null,Object? locatedAt = freezed,}) {
+  return _then(_Plan(
+privateKey: null == privateKey ? _self.privateKey : privateKey // ignore: cast_nullable_to_non_nullable
+as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,prefix: null == prefix ? _self.prefix : prefix // ignore: cast_nullable_to_non_nullable
+as int,dns: null == dns ? _self.dns : dns // ignore: cast_nullable_to_non_nullable
+as String,hub: null == hub ? _self.hub : hub // ignore: cast_nullable_to_non_nullable
+as Side,edge: null == edge ? _self.edge : edge // ignore: cast_nullable_to_non_nullable
+as Side,neighbours: null == neighbours ? _self.neighbours : neighbours // ignore: cast_nullable_to_non_nullable
+as IList<Fellow>,direct: null == direct ? _self.direct : direct // ignore: cast_nullable_to_non_nullable
+as ISet<String>,hubFresh: null == hubFresh ? _self.hubFresh : hubFresh // ignore: cast_nullable_to_non_nullable
+as bool,hubSeen: null == hubSeen ? _self.hubSeen : hubSeen // ignore: cast_nullable_to_non_nullable
+as bool,heard: null == heard ? _self.heard : heard // ignore: cast_nullable_to_non_nullable
+as IMap<String, int>,listed: null == listed ? _self.listed : listed // ignore: cast_nullable_to_non_nullable
+as ISet<String>,listedFresh: null == listedFresh ? _self.listedFresh : listedFresh // ignore: cast_nullable_to_non_nullable
+as bool,locatedAt: freezed == locatedAt ? _self.locatedAt : locatedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
+  ));
+}
+
+/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$SideCopyWith<$Res> get hub {
+  
+  return $SideCopyWith<$Res>(_self.hub, (value) {
+    return _then(_self.copyWith(hub: value));
+  });
+}/// Create a copy of Plan
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$SideCopyWith<$Res> get edge {
+  
+  return $SideCopyWith<$Res>(_self.edge, (value) {
+    return _then(_self.copyWith(edge: value));
+  });
+}
+}
+
+// dart format on

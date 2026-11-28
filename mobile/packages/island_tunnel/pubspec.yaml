@@ -1,0 +1,21 @@
+name: island_tunnel
+description: "WireGuard's own tunnel libraries, behind one channel, for the island app."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.3.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: org.purplenoodlesoop.island.island_tunnel
+        pluginClass: IslandTunnelPlugin
+      macos:
+        pluginClass: IslandTunnelPlugin

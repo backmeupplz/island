@@ -1,0 +1,113 @@
+module Island.Server.Answer
+  ( answerOffers
+  , answerDirect
+  , keepRollingBack
+  ) where
+
+import Control.Applicative ((<|>))
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.STM (atomically, readTVar, readTVarIO, writeTVar)
+import Control.Exception (throwIO)
+import Control.Monad (forever, void, when)
+import Data.Either (fromRight)
+import Data.Either.Extra (eitherToMaybe)
+import Data.Foldable (find, fold, for_)
+import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.Map.Strict qualified as Map
+import Data.ProtoLens (defMessage)
+import Data.ProtoLens.Labels ()
+import Data.Set qualified as Set
+import Data.Text qualified as T
+import Island.Core.Dump (PeerState (..))
+import Island.Core.Keys (answerBytes, answerProof, identityProof, offerDigest, offerProof, paired)
+import Island.Server.Config (Agent (..))
+import Island.Server.Coordinator (IslandClient (..))
+import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
+import Island.Server.Hub (Hub (..))
+import Island.Server.Kem (Encapsulated (..), encapsulate)
+import Island.Server.Lock (Signature (..), sign)
+import Island.Server.Pairs (keepPending, updatePairs)
+import Island.Server.Tagged (briefly, calling)
+import Island.Server.Wg (Wg (..), describeWgError)
+import Lens.Family2 ((&), (.~), (^.))
+import Proto.Island.V1.Island qualified as Wire
+
+answerOffers :: Hub -> Set.Set T.Text -> [Wire.PairOffer] -> IO ()
+answerOffers _ _ [] = pure ()
+answerOffers hub known offers = for_ (take 16 offers) (answerOne hub known relay)
+ where
+  relay answer = void (calling hub.remote "Answer" briefly \remote -> remote.answer answer)
+
+answerDirect :: Hub -> Set.Set T.Text -> Wire.PairOffer -> IO (Maybe Wire.AnswerRequest)
+answerDirect hub known offer = do
+  answered <- newIORef Nothing
+  answerOne hub known (writeIORef answered . Just) offer
+  readIORef answered
+
+answerOne :: Hub -> Set.Set T.Text -> (Wire.AnswerRequest -> IO ()) -> Wire.PairOffer -> IO ()
+answerOne hub known deliver offer = do
+  keys <- hub.wg.presharedKeys hub.config.interface
+  now <- systemClock.now
+  provenKey <- Map.lookup (offer ^. #fromKey) <$> readTVarIO hub.confirmed
+  identity <- either (const Nothing) (eitherToMaybe . (`identityProof` (offer ^. #fromKey))) <$> hub.wg.privateKey hub.config.interface
+  let from = offer ^. #fromKey
+      current = either (const Nothing) (Map.lookup from) keys
+      issued = fromIntegral (offer ^. #issuedUnix)
+      timely = abs (now - issued) <= 30
+      proven = any (\key -> offerProof key from hub.own (offer ^. #kemPublicKey) issued == Just (offer ^. #proof)) identity
+  let digest = offerDigest (offer ^. #kemPublicKey)
+      acceptable = timely && Set.member from known && proven
+  fresh <- atomically do
+    seen <- readTVar hub.answered
+    let unseen = Set.notMember digest seen
+    when (unseen && acceptable) (writeTVar hub.answered (Set.insert digest (if Set.size seen > 1024 then Set.empty else seen)))
+    pure unseen
+  when (fresh && Set.member from known && not acceptable) do
+    hub.journal.write
+      ( "a pair offer from "
+          <> from
+          <> " was refused: "
+          <> T.intercalate ", " (fmap snd (filter fst [(not timely, "stale by " <> T.pack (show (now - issued)) <> " s"), (not proven, maybe "the hub's own key could not be read" (const "the proof does not match the two peers' keys") identity)]))
+      )
+  when (fresh && acceptable) do
+    outcome <- trySync do
+      encapsulated <- encapsulate (offer ^. #kemPublicKey) >>= either (throwIO . userError . show) pure
+      key <- either (throwIO . userError . show) pure (paired hub.own from encapsulated.secret)
+      let bytes = answerBytes from hub.own (offer ^. #kemPublicKey) encapsulated.ciphertext
+      signature <- sign hub.signing bytes >>= maybe (throwIO (userError "the answer could not be signed")) pure
+      for_ (provenKey <|> current) \fallback -> keepPending hub.pairLock hub.config.state hub.pending (Map.alter (\held -> Just (maybe fallback (\(kept, _, _) -> kept) held, now, key)) from)
+      deliver
+        ( defMessage
+            & #offer .~ offer ^. #offer
+            & #kemCiphertext .~ encapsulated.ciphertext
+            & #proof .~ fold (identity >>= (`answerProof` bytes))
+            & #ed25519Signature .~ signature.ed25519
+            & #mlDsaSignature .~ signature.mlDsa
+        )
+      hub.wg.setKey hub.config.interface from key >>= either (throwIO . userError . T.unpack . describeWgError) pure
+      updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.insert from key)
+    either (\failure -> hub.journal.write ("a pair offer was not answered: " <> T.pack (show failure))) (const (hub.journal.write ("paired with " <> from))) outcome
+
+keepRollingBack :: Hub -> IO ()
+keepRollingBack hub = forever do
+  threadDelay 15_000_000
+  now <- systemClock.now
+  states <- hub.wg.peers hub.config.interface
+  keys <- hub.wg.presharedKeys hub.config.interface
+  waiting <- readTVarIO hub.pending
+  for_ (fromRight [] states) \state -> for_ (either (const Nothing) (Map.lookup state.publicKey) keys) \key -> do
+    proven <- Map.lookup state.publicKey <$> readTVarIO hub.confirmed
+    let after = case Map.lookup state.publicKey waiting of
+          Just (_, at, expected) -> state.latestHandshake > at && key == expected
+          Nothing -> null proven && state.latestHandshake > 0 && now - state.latestHandshake < 120
+    when after do
+      when (proven /= Just key) (updatePairs hub.pairLock hub.config.state "confirmed" hub.confirmed (Map.insert state.publicKey key))
+      for_ (Map.lookup state.publicKey waiting) \seen -> keepPending hub.pairLock hub.config.state hub.pending (Map.update (\held -> if held == seen then Nothing else Just held) state.publicKey)
+  for_ (Map.toList waiting) \(peer, seen@(fallback, at, _)) -> do
+    let handshake = either (const 0) (maybe 0 (.latestHandshake) . find (\state -> state.publicKey == peer)) states
+    unchanged <- (== Just seen) . Map.lookup peer <$> readTVarIO hub.pending
+    when (handshake <= at && now - max at hub.started > 180 && unchanged) do
+      hub.wg.setKey hub.config.interface peer fallback >>= either (hub.journal.write . describeWgError) pure
+      updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.insert peer fallback)
+      keepPending hub.pairLock hub.config.state hub.pending (Map.update (\held -> if held == seen then Nothing else Just held) peer)
+      hub.journal.write ("no handshake followed the new key with " <> peer <> "; back to the last one that worked")

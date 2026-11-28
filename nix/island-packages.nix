@@ -1,0 +1,201 @@
+{
+  lib,
+  haskellPackages,
+  openssl,
+  rpc,
+  protoHs,
+  runCommandLocal,
+}:
+let
+  inherit (lib.fileset) toSource unions;
+
+  coreSource = toSource {
+    root = ../backend/core;
+    fileset = unions [
+      ../backend/core/island-core.cabal
+      ../backend/core/src
+      ../backend/core/test
+    ];
+  };
+
+  corePackage =
+    {
+      mkDerivation,
+      base,
+      base16-bytestring,
+      base64-bytestring,
+      bytestring,
+      containers,
+      crypton,
+      hedgehog,
+      memory,
+      text,
+    }:
+    mkDerivation {
+      pname = "island-core";
+      version = "0.1.0.0";
+      src = coreSource;
+      doHaddock = false;
+      libraryHaskellDepends = [
+        base
+        base16-bytestring
+        base64-bytestring
+        bytestring
+        containers
+        crypton
+        memory
+        text
+      ];
+      testHaskellDepends = [
+        base
+        base16-bytestring
+        base64-bytestring
+        bytestring
+        containers
+        crypton
+        hedgehog
+        memory
+        text
+      ];
+      license = lib.licenses.mit;
+    };
+
+  protoSource = runCommandLocal "island-proto-src" { } ''
+    mkdir -p "$out/gen"
+    cp ${../backend/proto/island-proto.cabal} "$out/island-proto.cabal"
+    cp -r ${protoHs}/Proto "$out/gen/"
+  '';
+
+  protoPackage =
+    {
+      mkDerivation,
+      base,
+      proto-lens-runtime,
+    }:
+    mkDerivation {
+      pname = "island-proto";
+      version = "0.1.0.0";
+      src = protoSource;
+      doHaddock = false;
+      libraryHaskellDepends = [
+        base
+        proto-lens-runtime
+      ];
+      license = lib.licenses.mit;
+    };
+
+  serverSource = toSource {
+    root = ../backend/server;
+    fileset = unions [
+      ../backend/server/island-server.cabal
+      ../backend/server/src
+      ../backend/server/app
+      ../backend/server/cbits
+      ../backend/server/test
+    ];
+  };
+
+  serverPackage =
+    {
+      mkDerivation,
+      aeson,
+      async,
+      base,
+      base16-bytestring,
+      base64-bytestring,
+      beam-core,
+      beam-sqlite,
+      bytestring,
+      containers,
+      crypton,
+      directory,
+      entropy,
+      extra,
+      filepath,
+      hedgehog,
+      http-client,
+      http-client-tls,
+      http-types,
+      island-core,
+      island-proto,
+      lens-family,
+      memory,
+      network,
+      optparse-applicative,
+      peculiar-rpc,
+      process,
+      proto-lens,
+      sqlite-simple,
+      stm,
+      temporary,
+      text,
+      time,
+      unix,
+    }:
+    mkDerivation {
+      pname = "island-server";
+      version = "0.1.0.0";
+      src = serverSource;
+      doHaddock = false;
+      isLibrary = true;
+      isExecutable = true;
+      libraryHaskellDepends = [
+        aeson
+        async
+        base
+        base16-bytestring
+        base64-bytestring
+        beam-core
+        beam-sqlite
+        bytestring
+        containers
+        crypton
+        directory
+        entropy
+        extra
+        filepath
+        http-client
+        http-client-tls
+        http-types
+        island-core
+        island-proto
+        lens-family
+        memory
+        network
+        optparse-applicative
+        peculiar-rpc
+        process
+        proto-lens
+        sqlite-simple
+        stm
+        temporary
+        text
+        time
+        unix
+      ];
+      libraryPkgconfigDepends = [ openssl ];
+      executableHaskellDepends = [ base ];
+      testHaskellDepends = [
+        base
+        bytestring
+        filepath
+        hedgehog
+        peculiar-rpc
+        temporary
+        text
+      ];
+      license = lib.licenses.mit;
+      mainProgram = "island";
+    };
+
+  core = haskellPackages.callPackage corePackage { };
+  proto = haskellPackages.callPackage protoPackage { };
+in
+{
+  inherit core proto;
+  server = haskellPackages.callPackage serverPackage {
+    island-core = core;
+    island-proto = proto;
+    peculiar-rpc = rpc;
+  };
+}
