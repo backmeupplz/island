@@ -50,6 +50,7 @@
         ./nix/vm-test.nix
         ./nix/android.nix
         ./nix/macos.nix
+        ./nix/release.nix
       ];
 
       topLevel.nixosModules = rec {
