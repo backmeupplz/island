@@ -136,7 +136,9 @@ let
         cp ${bundles.island}/bin/island "$root/cli/island"
         cp -rL ${pkgs.xkeyboard-config}/share/X11/xkb "$root/share/X11/xkb"
         chmod -R u+w "$root"
-        ${lib.concatMapStringsSep "\n" (name: ''cp -L ${pkgs.libglvnd}/lib/${name} "$root/app/lib/${name}"'') glvnd}
+        ${lib.concatMapStringsSep "\n" (
+          name: ''cp -L ${pkgs.libglvnd}/lib/${name} "$root/app/lib/${name}"''
+        ) glvnd}
         chmod -R u+w "$root"
         ${collect}
         collect "$root/app/lib" "$root/app/island" "$root"/app/lib/*.so*

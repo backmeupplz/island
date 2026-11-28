@@ -60,11 +60,19 @@ in
   };
 
   flake.output.checks = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-    pubspec-lock-check = pkgs.runCommandLocal "pubspec-lock-check" { nativeBuildInputs = [ pkgs.yq ]; } ''
-      cd ${lockSource}
-      diff <(yq -S . pubspec.lock) <(jq -S . pubspec.lock.json)
-      touch $out
-    '';
+    pubspec-lock-check =
+      pkgs.runCommandLocal "pubspec-lock-check"
+        {
+          nativeBuildInputs = [
+            pkgs.yq
+            pkgs.jq
+          ];
+        }
+        ''
+          cd ${lockSource}
+          diff <(yq -S . pubspec.lock) <(jq -S . pubspec.lock.json)
+          touch $out
+        '';
   };
 
   tasks.linux-app = {
