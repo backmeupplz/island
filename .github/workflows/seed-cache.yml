@@ -1,0 +1,43 @@
+name: Seed cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release that holds the export
+        required: true
+        default: cache-seed
+      asset:
+        description: Asset made by nix-store --export of the path and its closure
+        required: true
+      path:
+        description: Store path to push
+        required: true
+      nar-hash:
+        description: NAR hash of the path on the machine that built it
+        required: true
+
+concurrency:
+  group: seed-cache
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - run: nix run .#seed-cache -- "$TAG" "$ASSET" "$STORE_PATH" "$NAR_HASH"
+        env:
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset }}
+          STORE_PATH: ${{ inputs.path }}
+          NAR_HASH: ${{ inputs.nar-hash }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}

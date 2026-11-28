@@ -272,6 +272,8 @@ The NixOS VM tests start an edge, a hub and members, move the hub to a new
 address mid-test, enrol devices, play a hostile edge and check that the
 single-file bundles work on a machine without Nix.
 
+CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-store --export` of the new `libwg-go` closure to a draft release and run the Seed cache workflow to push it to the island-vpn cache.
+
 | Path | What it is |
 | --- | --- |
 | `proto/` | The gRPC contract |
