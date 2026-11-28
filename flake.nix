@@ -52,6 +52,7 @@
         ./nix/android.nix
         ./nix/macos.nix
         ./nix/release.nix
+        ./nix/linux-app.nix
       ];
 
       topLevel.nixosModules = rec {
