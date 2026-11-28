@@ -76,6 +76,7 @@ in
             dns = "10.66.0.1";
             enrolment.tls = false;
             hubPresharedKeyFile = linkKey;
+            network = "/var/lib/island/network.json";
             inherit lockKeys;
           };
         };
@@ -126,6 +127,9 @@ in
     };
 
     testScript = ''
+      import json
+      import shlex
+
       start_all()
       edge.wait_for_unit("island-coordinator.service")
       hub.wait_for_unit("island-agent.service")
@@ -142,6 +146,39 @@ in
               machine.succeed(f"echo {value} | base64 -d > /root/signing/{part}.pub")
           machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --host 10.66.0.3 --port 7400 --interface island --hub-key ${hubKey} --edge-key ${edgeKey} --rotate-every 10 --hub-signing /root/signing --trust ${trustFile} --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
 
+      edge_ip = edge.succeed("ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1").strip()
+      network = {
+          "host": edge_ip,
+          "port": 7443,
+          "certificate": "",
+          "hubKey": "${hubKey}",
+          "hubAddress": "10.66.0.1",
+          "edgeKey": "${edgeKey}",
+          "edgeAddress": "10.66.0.3",
+          "edgeName": "edge",
+          "edgePort": 51820,
+          "prefix": 24,
+          "coordinatorPort": 7400,
+          "edgeKem": kem,
+          "hubSigning": {"ed25519": signing["ed25519"], "mlDsa": signing["ml-dsa"]},
+          "poolFirst": "10.66.0.10",
+          "poolLast": "10.66.0.20",
+          "lockKeys": json.loads('${builtins.toJSON lockKeys}'),
+      }
+
+      def publish(described):
+          edge.succeed(f"echo {shlex.quote(json.dumps(described))} > /var/lib/island/network.json")
+
+      def invitation():
+          return edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip()
+
+      def enrol_by_invite(machine, name):
+          machine.succeed("wg genkey > /root/key && chmod 600 /root/key")
+          machine.succeed(f"island join --invite '{invitation()}' --name {name} --public-key \"$(wg pubkey < /root/key)\" --network /root/network > /root/membership.json")
+          machine.succeed("${bring} /root/membership.json /root/key")
+          machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --network /root/network --interface island --rotate-every 10 --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
+          return machine.succeed("wg pubkey < /root/key").strip()
+
       def roster(lock, change):
           return f"echo yes | island roster --trust ${trustFile} --lock {lock} {change}"
 
@@ -157,6 +194,24 @@ in
           follow(machine)
           return machine.succeed("wg pubkey < /root/key").strip()
 
+      with subtest("a device without pins refuses a network the edge altered, and joins from the invitation alone"):
+          publish(network)
+          genuine = invitation()
+          assert genuine.startswith("island:enrol?code="), genuine
+          digest = genuine.split("&network=")[1]
+          publish(dict(network, lockKeys=[]))
+          altered = invitation()
+          assert altered.split("&network=")[1] != digest
+          forged = altered.split("&network=")[0] + "&network=" + digest
+          laptop.succeed("wg genkey > /root/key && chmod 600 /root/key")
+          refused = laptop.fail(f"island join --invite '{forged}' --name laptop --public-key \"$(wg pubkey < /root/key)\" --network /root/network 2>&1")
+          assert "not the one the invitation names" in refused, refused
+          laptop.fail("test -e /root/network")
+          edge.fail("journalctl -u island-coordinator | grep -q 'enrolled laptop'")
+          publish(network)
+          laptop.fail(f"island join --invite '{genuine.replace('code=', 'code=0')}' --name laptop --public-key \"$(wg pubkey < /root/key)\" --network /root/network")
+          laptop.fail("test -e /root/network")
+
       with subtest("an enrolled device waits: it reaches the edge, not the hub, until a lock key admits it"):
           member_key = enrol(member, "member")
           member.wait_until_succeeds("ping -c1 -W1 10.66.0.3", timeout=60)
@@ -170,7 +225,7 @@ in
           member.fail(f"${join} /root/key member --edge-kem {kem} --code {again}")
 
       with subtest("a roster signed by an untrusted lock key changes nothing"):
-          laptop_key = enrol(laptop, "laptop")
+          laptop_key = enrol_by_invite(laptop, "laptop")
           hub.succeed("island lock-keygen --out /root/rogue --name rogue")
           hub.fail(approve(laptop, laptop_key, "laptop", lock="/root/rogue"))
           laptop.wait_until_succeeds("ping -c1 -W1 10.66.0.3", timeout=60)
