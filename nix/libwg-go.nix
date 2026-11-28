@@ -65,7 +65,7 @@ in
   vendorHash = "sha256-M3tQCITsXmpGDR957fPvPHjNaS7oVxelRM7jOWJB730=";
 
   postPatch = ''
-    cp ${edge}/edge.go ${edge}/edge_test.go ${edge}/android/edge_android.go ${edge}/android/edge_jni.c tunnel/tools/libwg-go/
+    cp ${edge}/edge.go ${edge}/edge_test.go ${edge}/dns.go ${edge}/dns_test.go ${edge}/android/edge_android.go ${edge}/android/edge_jni.c tunnel/tools/libwg-go/
     substituteInPlace tunnel/tools/libwg-go/api-android.go \
       --replace-fail 'device.NewDevice(tun, conn.NewStdNetBind(), logger)' 'device.NewDevice(edgeFilter{tun}, conn.NewStdNetBind(), logger)'
   '';
@@ -86,7 +86,7 @@ in
   checkPhase = ''
     runHook preCheck
     mkdir edgecheck
-    cp edge.go edge_test.go edgecheck/
+    cp edge.go edge_test.go dns.go dns_test.go edgecheck/
     env -u GOOS -u GOARCH -u CC -u CGO_CFLAGS -u CGO_LDFLAGS CGO_ENABLED=0 go test ./edgecheck
     rm -r edgecheck
     runHook postCheck

@@ -104,10 +104,16 @@ func (filter edgeFilter) Write(buffer []byte, offset int) (int, error) {
 	return filter.Device.Write(buffer, offset)
 }
 
+var divert func(packet []byte, device tun.Device) bool
+
 func (filter edgeFilter) Read(buffer []byte, offset int) (int, error) {
 	for {
 		n, err := filter.Device.Read(buffer, offset)
-		if err != nil || n <= 0 || offset+n > len(buffer) || !outgoingDrops(buffer[offset:offset+n], atomic.LoadUint64(&edgeRule)) {
+		if err != nil || n <= 0 || offset+n > len(buffer) {
+			return n, err
+		}
+		packet := buffer[offset : offset+n]
+		if !outgoingDrops(packet, atomic.LoadUint64(&edgeRule)) && (divert == nil || !divert(packet, filter.Device)) {
 			return n, err
 		}
 	}
