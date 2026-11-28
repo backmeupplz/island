@@ -247,7 +247,13 @@ void main() {
       );
       await expectLater(
         public.target(const Invitation.code("old")),
-        throwsA(isA<JoinRefused>()),
+        throwsA(
+          isA<JoinRefused>().having(
+            (refusal) => refusal.problem,
+            "problem",
+            JoinRefused.older,
+          ),
+        ),
       );
     });
 

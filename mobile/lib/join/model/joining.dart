@@ -20,6 +20,10 @@ final class JoinRefused implements Exception {
       "This device doesn't know your island yet. Scan the code or paste the "
       "invite instead.";
 
+  static const older =
+      "This code comes from an older island app. Update the app that made it "
+      "and make a new code.";
+
   static const another =
       "This invite is for another island than the one this app was built for.";
 

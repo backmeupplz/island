@@ -62,7 +62,9 @@ class Edge {
     };
     if (pointer == null || code == null || known?.digest == pointer.digest) {
       return known == null
-          ? throw const JoinRefused(JoinRefused.unknown)
+          ? throw JoinRefused(
+              code == null ? JoinRefused.unknown : JoinRefused.older,
+            )
           : (at: known, fetched: null);
     }
     if (await bakedDeployment() != null) {
