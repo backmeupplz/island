@@ -231,6 +231,8 @@ let
     import shlex
 
     start_all()
+    router.wait_until_succeeds("iptables -t nat -S | grep -q MASQUERADE", timeout=120)
+    router.succeed("${pkgs.conntrack-tools}/bin/conntrack -F")
     edge.wait_for_unit("island-coordinator.service")
     hub.wait_for_unit("island-agent.service")
     hub.succeed("mkdir -p /run/island-test && echo 203.0.113.1 > /run/island-test/address")
