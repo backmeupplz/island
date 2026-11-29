@@ -7,12 +7,14 @@ import NetworkExtension
 import Security
 
 public class IslandTunnelPlugin: NSObject, FlutterPlugin {
-    static let extensionIdentifier = "org.purplenoodlesoop.island.tunnel"
+    static let extensionIdentifier = "org.purplenoodlesoop.island.tunnel.system"
     static let kemLifetime: TimeInterval = 120
     static let lockQueue = DispatchQueue(label: "org.purplenoodlesoop.island.lock", qos: .userInitiated)
     static let wantedKey = "island.wanted"
+    static let edgeMessage = "edge="
     private var kemKeys: [Int: (key: Any, born: TimeInterval)] = [:]
     private var nextKem = 1
+    private var migrated = false
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: registrar.messenger)
@@ -107,7 +109,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             Task { result(await self.apply(text, edge: edge)) }
         case "down":
             Task {
-                let manager = await self.manager(save: false)
+                let manager = await self.existing()
                 IslandLog.record(.tunnel, "stop asked while the system shows \(Self.named(manager?.connection.status))")
                 manager?.connection.stopVPNTunnel()
                 result(nil)
@@ -135,10 +137,18 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         case "lastError":
             Task { result(await self.lastError()) }
         case "readLog":
-            DispatchQueue.global(qos: .userInitiated).async {
-                let text = IslandLog.read()
-                DispatchQueue.main.async { result(text) }
+            Task {
+                let tunnel = await self.tunnelLog()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let text = IslandLog.merged(IslandLog.read(), tunnel)
+                    DispatchQueue.main.async { result(text) }
+                }
             }
+        case "extension":
+            result(Activation.shared.shown)
+        case "openApproval":
+            Activation.openApproval()
+            result(nil)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -321,7 +331,34 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func existing() async -> NETunnelProviderManager? {
-        (try? await NETunnelProviderManager.loadAllFromPreferences())?.first
+        (try? await NETunnelProviderManager.loadAllFromPreferences())?.first { Self.provider(of: $0) == Self.extensionIdentifier }
+    }
+
+    private static func provider(of manager: NETunnelProviderManager) -> String? {
+        (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier
+    }
+
+    @MainActor
+    private func migrate() async {
+        guard !migrated else {
+            return
+        }
+        guard let all = try? await NETunnelProviderManager.loadAllFromPreferences() else {
+            return
+        }
+        var left = false
+        for old in all where Self.provider(of: old) != Self.extensionIdentifier {
+            let named = Self.provider(of: old) ?? "no provider"
+            IslandLog.record(.tunnel, "removing the VPN configuration of the old tunnel \(named)")
+            old.connection.stopVPNTunnel()
+            do {
+                try await old.removeFromPreferences()
+            } catch {
+                left = true
+                IslandLog.record(.tunnel, "the old VPN configuration of \(named) could not be removed: \(error.localizedDescription)", error: true)
+            }
+        }
+        migrated = !left
     }
 
     private func saved(_ manager: NETunnelProviderManager) async -> NETunnelProviderManager? {
@@ -342,6 +379,10 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func manager(save: Bool) async -> NETunnelProviderManager? {
+        guard await Activation.shared.ready() else {
+            return nil
+        }
+        await migrate()
         if let found = await existing(), !save {
             return found
         }
@@ -352,18 +393,24 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         let edgeStored = TunnelKeychain.store(edge, account: "edge")
         let configStored = TunnelKeychain.store(text)
         let stored = configStored == errSecSuccess ? edgeStored : configStored
-        let unstored = FlutterError(code: "tunnel", message: "the tunnel keys could not be stored in the keychain: \(stored)", details: nil)
+        if stored != errSecSuccess {
+            IslandLog.record(.tunnel, "the tunnel keys could not be kept in the shared keychain: \(stored)", error: true)
+        }
         if let found = await existing(), let session = found.connection as? NETunnelProviderSession {
             for _ in 0..<100 where [.connecting, .reasserting].contains(session.status) {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             if session.status == .connected {
-                try? session.sendProviderMessage(Data(text.utf8)) { _ in }
-                return stored == errSecSuccess ? true : unstored
+                let config = Data(text.utf8)
+                do {
+                    try session.sendProviderMessage(Data((Self.edgeMessage + (edge ?? "")).utf8)) { _ in
+                        try? session.sendProviderMessage(config) { _ in }
+                    }
+                } catch {
+                    try? session.sendProviderMessage(config) { _ in }
+                }
+                return true
             }
-        }
-        guard stored == errSecSuccess else {
-            return unstored
         }
         guard Self.wanted else {
             IslandLog.record(.follow, "not starting the tunnel: the owner turned island off")
@@ -372,6 +419,9 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         guard let manager = await manager(save: true),
               let session = manager.connection as? NETunnelProviderSession
         else {
+            if case .failed(let reason, let detail) = Activation.shared.phase {
+                return FlutterError(code: "tunnel", message: "\(reason) \(detail)", details: nil)
+            }
             return FlutterError(code: "tunnel", message: "the VPN configuration could not be saved", details: nil)
         }
         for _ in 0..<50 where session.status == .disconnecting {
@@ -382,7 +432,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                 return "off"
             }
             do {
-                try session.startVPNTunnel()
+                try session.startVPNTunnel(options: ["config": text as NSString, "edge": (edge ?? "") as NSString])
                 return nil
             } catch {
                 return error.localizedDescription
@@ -398,6 +448,21 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         case let failure?:
             IslandLog.record(.tunnel, "starting the tunnel failed: \(failure)", error: true)
             return FlutterError(code: "tunnel", message: failure, details: nil)
+        }
+    }
+
+    private func tunnelLog() async -> String {
+        guard let session = await existing()?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
+            return ""
+        }
+        return await withCheckedContinuation { continuation in
+            do {
+                try session.sendProviderMessage(Data("log".utf8)) { data in
+                    continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) } ?? "")
+                }
+            } catch {
+                continuation.resume(returning: "")
+            }
         }
     }
 

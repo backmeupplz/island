@@ -1,7 +1,8 @@
 import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
-final class ChannelTunnel implements TunnelPlatform, TunnelSystem {
+final class ChannelTunnel
+    implements TunnelPlatform, TunnelSystem, TunnelExtension {
   const ChannelTunnel();
 
   static const _channel = MethodChannel("island/tunnel");
@@ -189,6 +190,32 @@ final class ChannelTunnel implements TunnelPlatform, TunnelSystem {
       return await _channel.invokeMethod<String>("lastError");
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  @override
+  Future<ExtensionState?> extension() async {
+    try {
+      final shown = await _channel.invokeMapMethod<String, String>("extension");
+      return switch (ExtensionPhase.named(shown?["state"])) {
+        final ExtensionPhase phase => ExtensionState(
+          phase,
+          reason: shown?["reason"],
+          detail: shown?["detail"],
+        ),
+        null => null,
+      };
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> openApproval() async {
+    try {
+      await _channel.invokeMethod<void>("openApproval");
+    } on MissingPluginException {
+      return;
     }
   }
 

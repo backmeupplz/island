@@ -1,3 +1,4 @@
+import "dart:io";
 import "dart:math";
 import "dart:typed_data";
 
@@ -50,8 +51,10 @@ final joining = Store<Joining>.accum((ctx) {
         }
         await keeper(ctx).keep(pair.private, membership, edgeKey);
         if (!await device.prepare()) {
-          yield const Joining.failed(
-            "Android didn't allow the VPN. Try again to allow it.",
+          yield Joining.failed(
+            Platform.isMacOS
+                ? "macOS didn't add island's network extension. Try again."
+                : "Android didn't allow the VPN. Try again to allow it.",
           );
           return;
         }

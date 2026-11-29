@@ -52,6 +52,41 @@ enum TunnelState {
   bool get up => this == connected || this == connecting;
 }
 
+enum ExtensionPhase {
+  idle,
+  activating,
+  approval,
+  ready,
+  failed;
+
+  static ExtensionPhase? named(String? name) =>
+      values.where((phase) => phase.name == name).firstOrNull;
+}
+
+final class ExtensionState {
+  const ExtensionState(this.phase, {this.reason, this.detail});
+
+  final ExtensionPhase phase;
+  final String? reason;
+  final String? detail;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ExtensionState &&
+      other.phase == phase &&
+      other.reason == reason &&
+      other.detail == detail;
+
+  @override
+  int get hashCode => Object.hash(phase, reason, detail);
+}
+
+abstract interface class TunnelExtension {
+  Future<ExtensionState?> extension();
+
+  Future<void> openApproval();
+}
+
 abstract interface class TunnelSystem {
   Future<bool> applyChosen(String config, {String? edge});
 
@@ -233,6 +268,17 @@ final class IslandTunnel {
     final TunnelSystem system => await system.readLog(),
     _ => "",
   };
+
+  Future<ExtensionState?> extension() async => switch (platform) {
+    final TunnelExtension system => await system.extension(),
+    _ => null,
+  };
+
+  Future<void> openApproval() async {
+    if (platform case final TunnelExtension system) {
+      await system.openApproval();
+    }
+  }
 
   static const answerWithin = Duration(seconds: 10);
 }

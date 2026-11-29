@@ -5,6 +5,7 @@ import "package:island/app/details.dart";
 import "package:island/app/island_mark.dart";
 import "package:island/app/screen_body.dart";
 import "package:island/follow/follower.dart";
+import "package:island/island/widget/extension_notice.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/join/model/joining.dart";
 import "package:island/join/store/fields.dart";
@@ -82,9 +83,15 @@ class _Fields extends StatelessWidget {
           ),
         ],
         switch (state) {
-          JoiningWorking() => const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: LinearProgressIndicator(),
+          JoiningWorking() => const Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: LinearProgressIndicator(),
+              ),
+              ExtensionNotice(),
+            ],
           ),
           JoiningFailed(:final problem, :final detail) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -397,7 +397,17 @@ Pure core first, tested on its own:
   behind a platform channel:**
   - Android: wireguard-android's tunnel library (`GoBackend`) behind
     `VpnService`, in Kotlin.
-  - macOS: WireGuardKit in a Network Extension packet tunnel, in Swift.
+  - macOS: WireGuardKit in a Network Extension packet tunnel, in Swift,
+    shipped as a system extension inside the app
+    (`org.purplenoodlesoop.island.tunnel.system`). The app activates it with
+    `OSSystemExtensionRequest` and shows each step: waiting for the owner's
+    approval (with a button to System Settings), activating, or failed with
+    the reason. The extension runs as root, so the app hands it the
+    configuration and the edge's address when it starts the tunnel and on
+    every apply, and the extension keeps its own root-only copy for starts
+    the system makes. An app that still has the earlier app-extension VPN
+    configuration removes it and makes the new one; keys, membership, lock
+    key and descriptor stay in the same keychain groups.
   - Linux: the kernel's WireGuard, set up through netlink by `island
     tunneld`, a root helper the app reaches on `/run/island/tunnel.sock`
     (root:island, 0660) with length-prefixed JSON named after the channel's
@@ -462,8 +472,9 @@ Pure core first, tested on its own:
   changed (counts and short public-key prefixes) and errors. macOS writes to
   the unified log (subsystem `org.purplenoodlesoop.island`, categories
   `tunnel`, `follow`, `watchdog`) and Android to logcat (tag `island`); both
-  also keep a file of at most two 1 MB parts, on macOS in the app group the
-  app and its extension share. On Linux the helper keeps that file for each
+  also keep a file of at most two 1 MB parts; on macOS the app and its
+  extension each keep one in their app group container, and the app merges
+  the extension's into its own when the log is read. On Linux the helper keeps that file for each
   user in `/var/lib/island-tunnel`, readable by root alone, and writes every
   line to its journal too. **Copy log** puts it on the clipboard.
 - Works with Android's always-on VPN. On macOS the tunnel is started from the
@@ -471,8 +482,10 @@ Pure core first, tested on its own:
 - **Distribution:**
   - Android: built with Nix (`nix run .#apk`), signed with a release key
     handed in through the environment, installed directly.
-  - macOS: built on a Mac (`nix run .#macos-app`), signed with the builder's
-    Apple developer team and installed directly.
+  - macOS: built on a Mac. `nix run .#macos-app` signs for development on
+    the team's registered Macs; `nix run .#macos-release` makes
+    `island-macos.dmg` for anyone, Developer ID signed with the hardened
+    runtime, notarized and stapled. The Mac app is not built in CI.
   - Linux: one self-extracting file from `nix run .#linux-app`, the app with
     its libraries and the `island` CLI; `sudo island-linux tunneld install`
     sets up the helper, and NixOS uses `services.island.tunnel`. The app's

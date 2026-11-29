@@ -67,6 +67,38 @@ enum IslandLog {
         }
     }
 
+    static func merged(_ own: String, _ tunnel: String) -> String {
+        guard !tunnel.isEmpty else {
+            return own
+        }
+        let left = entries(own)
+        let right = entries(tunnel)
+        var result: [Substring] = []
+        result.reserveCapacity(left.count + right.count)
+        var i = 0
+        var j = 0
+        while i < left.count || j < right.count {
+            if j >= right.count || (i < left.count && left[i].stamp <= right[j].stamp) {
+                result.append(left[i].text)
+                i += 1
+            } else {
+                result.append(right[j].text)
+                j += 1
+            }
+        }
+        return result.joined(separator: "\n") + "\n"
+    }
+
+    private static func entries(_ text: String) -> [(stamp: Date, text: Substring)] {
+        var last = Date.distantPast
+        return text.split(separator: "\n").map { line in
+            if let space = line.firstIndex(of: " "), let at = stamp.date(from: String(line[..<space])) {
+                last = at
+            }
+            return (last, line)
+        }
+    }
+
     private static func append(_ line: String) {
         guard let folder else {
             return

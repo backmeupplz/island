@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>island adds its tunnel to macOS so this Mac can reach your other devices.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>island scans an invitation's code to join.</string>
 	<key>CFBundleDevelopmentRegion</key>

@@ -4,6 +4,7 @@ import "package:island/follow/follower.dart";
 import "package:island/island/model/heard.dart";
 import "package:island/island/model/status.dart";
 import "package:island/island/store/following.dart";
+import "package:island/island/widget/extension_notice.dart";
 import "package:island/island/widget/leave.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island_tunnel/island_tunnel.dart";
@@ -17,6 +18,21 @@ class HomeStatus extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final waiting = context.state(approved) ? null : context.state(ownKey);
     final shown = context.state(system);
+    if (context.extensionShown case final ExtensionState extension) {
+      final words = extension.words;
+      return _Shown(
+        dot: extension.phase == ExtensionPhase.activating
+            ? colors.onSurfaceVariant
+            : colors.tertiary,
+        label: words.label,
+        headline: words.headline,
+        body: switch (words.body) {
+          final String body => Text(body),
+          null => null,
+        },
+        more: ExtensionMore(extension),
+      );
+    }
     return switch ((context.state(following), waiting)) {
       (StatusStopped(), _) when shown != null && shown.up => _Shown(
         dot: colors.onSurfaceVariant,

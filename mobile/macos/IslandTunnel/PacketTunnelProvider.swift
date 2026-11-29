@@ -15,6 +15,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     static let aliveFor: TimeInterval = 180
     static let lookEvery: TimeInterval = 5
     static let agesEvery: TimeInterval = 60
+    static let edgeMessage = "edge="
 
     private lazy var adapter = WireGuardAdapter(with: self) { level, message in
         if level == .error {
@@ -34,11 +35,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var agesLogged = Date.distantPast
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        IslandLog.record(.tunnel, "start asked\(options == nil ? "" : " with options from the system")")
-        let text = TunnelKeychain.config()
+        let given = options?["config"] as? String
+        if let given {
+            TunnelKeychain.keep(given, account: "config")
+            TunnelKeychain.keep((options?["edge"] as? String).flatMap { $0.isEmpty ? nil : $0 }, account: "edge")
+        }
+        IslandLog.record(.tunnel, "start asked\(given != nil ? " by the app" : options == nil ? "" : " with options from the system")")
+        let text = given
+            ?? TunnelKeychain.config()
             ?? (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["config"] as? String
         guard let text, let configuration = WgQuick.configuration(text) else {
-            IslandLog.record(.tunnel, "start failed: no configuration in the keychain", error: true)
+            IslandLog.record(.tunnel, "start failed: no configuration from the app and none kept", error: true)
             completionHandler(IslandError.noConfiguration)
             return
         }
@@ -88,7 +95,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             adapter.getRuntimeConfiguration { runtime in
                 completionHandler?(Data(WgQuick.handshakes(runtime ?? "").utf8))
             }
+        } else if message == "log" {
+            IslandLog.queue.async {
+                let text = IslandLog.read()
+                completionHandler?(Data(text.utf8))
+            }
+        } else if message.hasPrefix(Self.edgeMessage) {
+            let edge = String(message.dropFirst(Self.edgeMessage.count))
+            TunnelKeychain.keep(edge.isEmpty ? nil : edge, account: "edge")
+            completionHandler?(nil)
         } else if let configuration = WgQuick.configuration(message) {
+            TunnelKeychain.keep(message, account: "config")
             if case .found(let edge) = TunnelKeychain.read("edge") {
                 _ = WireGuardAdapter.filterEdge(edge)
             }
@@ -256,6 +273,51 @@ enum TunnelKeychain {
     }
 
     static func read(_ account: String) -> Kept {
+        if case .found(let kept?) = kept(account) {
+            return .found(kept)
+        }
+        return shared(account)
+    }
+
+    static func keep(_ text: String?, account: String) {
+        guard let path = path(account) else {
+            return
+        }
+        guard let text else {
+            unlink(path)
+            return
+        }
+        let staging = path + ".new"
+        let file = open(staging, O_CREAT | O_WRONLY | O_TRUNC, 0o600)
+        guard file >= 0 else {
+            IslandLog.record(.tunnel, "the tunnel could not keep its \(account): \(String(cString: strerror(errno)))", error: true)
+            return
+        }
+        let bytes = Array(text.utf8)
+        let written = bytes.withUnsafeBufferPointer { write(file, $0.baseAddress, $0.count) }
+        close(file)
+        guard written == bytes.count, rename(staging, path) == 0 else {
+            unlink(staging)
+            IslandLog.record(.tunnel, "the tunnel could not keep its \(account)", error: true)
+            return
+        }
+    }
+
+    private static func path(_ account: String) -> String? {
+        IslandLog.folder?.appendingPathComponent("tunnel-\(account)").path
+    }
+
+    private static func kept(_ account: String) -> Kept {
+        guard let path = path(account) else {
+            return .unreadable
+        }
+        guard let data = FileManager.default.contents(atPath: path) else {
+            return .found(nil)
+        }
+        return .found(String(decoding: data, as: UTF8.self))
+    }
+
+    private static func shared(_ account: String) -> Kept {
         guard let task = SecTaskCreateFromSelf(nil),
               let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String],
               let group = groups.first(where: { $0.hasSuffix(".org.purplenoodlesoop.island.shared") })
@@ -576,6 +638,27 @@ enum IslandLog {
         }
         let line = "\(stamp.string(from: Date())) \(origin) \(category.rawValue)\(error ? " error" : ""): \(message)\n"
         queue.async { append(line) }
+    }
+
+    static func read() -> String {
+        guard let folder else {
+            return ""
+        }
+        let path = folder.appendingPathComponent("island.log").path
+        let lock = open(folder.appendingPathComponent("island.log.lock").path, O_CREAT | O_RDWR, 0o600)
+        if lock >= 0 {
+            flock(lock, LOCK_EX)
+        }
+        defer {
+            if lock >= 0 {
+                flock(lock, LOCK_UN)
+                close(lock)
+            }
+        }
+        return [path + ".1", path]
+            .compactMap { FileManager.default.contents(atPath: $0) }
+            .map { String(decoding: $0, as: UTF8.self) }
+            .joined()
     }
 
     private static func append(_ line: String) {
