@@ -15,7 +15,7 @@ import Data.Text qualified as T
 import Island.Core.Roster (Roster (..))
 import Island.Server.Env (Journal (..))
 import Island.Server.HubService (HubClient (..), withHub)
-import Island.Server.Network (networkDigest)
+import Island.Server.Network (content, decodeNetwork)
 import Island.Server.Roster (Trust, Verified (..), verifySigned)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
@@ -47,7 +47,7 @@ movedFrom held current = do
   threadDelay 5_000_000
   next <- (>>= (.descriptor)) <$> readTVarIO held
   case next of
-    Just bytes | networkDigest bytes /= networkDigest current -> pure bytes
+    Just bytes | fmap content (decodeNetwork bytes) /= fmap content (decodeNetwork current) -> pure bytes
     _ -> movedFrom held current
 
 pairDirectly :: (T.Text, Int) -> Wire.PairRequest -> IO Wire.PairResponse
