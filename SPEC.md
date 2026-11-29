@@ -646,7 +646,6 @@ One flake, one `nix flake check`, every operation a `nix run .#<task>`.
 - Showing, for a machine or device reached through the hub, when the hub
   last heard from it, carried in the hub's signed directory, so the app can
   tell an indirect link from an absent one.
-- Building the aarch64 bundles, which needs a native aarch64 builder.
 
 ## Privacy
 
