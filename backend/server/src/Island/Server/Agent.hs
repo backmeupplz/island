@@ -25,7 +25,7 @@ import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Pairs (loadKept, loadPending)
 import Island.Server.Roster (Verified (..), checkTrust, decodeSigned)
 import Island.Server.Serve (limited, running, stopSignal)
-import Island.Server.Tagged (Remote (..))
+import Island.Server.Tagged (Edgeward (..), Remote (..))
 import Island.Server.Trust (hubTrust)
 import Island.Server.Wg (Wg (..))
 import Peculiar.Rpc qualified as Rpc
@@ -53,7 +53,7 @@ runAgent config journal wg = do
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
-  let remote = Remote{host = config.coordinator, port = config.port, base}
+  let remote = Remote{host = config.coordinator, port = config.port, base, edgeward = Clear}
       hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates}
       link =
         Link
@@ -65,6 +65,7 @@ runAgent config journal wg = do
           , base
           , baseIsFallback = True
           , pending = Just (config.state </> "edge-pending")
+          , edgeward = Clear
           }
   readTVarIO current >>= mapM_ (\held -> keepHistory hub held >> applyMembers hub held.roster.members)
   when (T.null base) (journal.write "the edge's pre-shared key file is not readable: the coordinator will refuse the hub")

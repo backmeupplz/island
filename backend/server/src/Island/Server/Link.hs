@@ -21,7 +21,7 @@ import Island.Core.Keys (rotated)
 import Island.Server.Coordinator (IslandClient (..))
 import Island.Server.Env (Clock (..), Journal (..), trySync)
 import Island.Server.Kem (decapsulate, keyPair)
-import Island.Server.Tagged (Remote (..), briefly, calling)
+import Island.Server.Tagged (Edgeward, Remote (..), briefly, calling)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -37,6 +37,7 @@ data Link = Link
   , base :: T.Text
   , baseIsFallback :: Bool
   , pending :: Maybe FilePath
+  , edgeward :: Edgeward
   }
 
 data Rotating = Rotating
@@ -120,7 +121,7 @@ forgetPending :: Link -> IO ()
 forgetPending link = for_ link.pending (void . try @IOException . removeFile)
 
 withRemote :: Link -> T.Text -> (IslandClient -> IO a) -> IO a
-withRemote link = calling Remote{host = link.coordinator, port = link.port, base = link.base} `flip` briefly
+withRemote link = calling Remote{host = link.coordinator, port = link.port, base = link.base, edgeward = link.edgeward} `flip` briefly
 
 guarding :: Rotating -> IO ()
 guarding Rotating{..} = forever do

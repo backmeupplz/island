@@ -29,7 +29,7 @@ import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, hand
 import Island.Server.Network (Network (..), NetworkMachine (..), loadNetwork, trustingOf)
 import Island.Server.Reach (choose, located, route)
 import Island.Server.Roster (checkTrust)
-import Island.Server.Tagged (Remote (..), briefly, calling)
+import Island.Server.Tagged (Edgeward (..), Remote (..), briefly, calling)
 import Island.Server.Trust (trustOf)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -64,6 +64,7 @@ data Pinned = Pinned
   , trusting :: Trusting
   , prefix :: Int
   , machines :: Map.Map T.Text T.Text
+  , edgeward :: Edgeward
   }
 
 pinnedOf :: Pins -> IO Pinned
@@ -71,7 +72,7 @@ pinnedOf = \case
   Given Flags{..} -> do
     signing <- LockPublic <$> ByteString.readFile (hubSigning </> "ed25519.pub") <*> ByteString.readFile (hubSigning </> "ml-dsa.pub")
     trusting <- readConfig trustFile >>= either (throwIO . userError . T.unpack) pure
-    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty}
+    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty, edgeward = Clear}
   Described path -> do
     network <- loadNetwork path
     pure
@@ -84,6 +85,7 @@ pinnedOf = \case
         , trusting = trustingOf network
         , prefix = fromIntegral network.prefix
         , machines = Map.fromList [(machine.publicKey, machine.address) | machine <- network.machines]
+        , edgeward = if ByteString.null network.certificate then Clear else PinnedTo network.certificate
         }
 
 follow :: Journal -> Following -> IO ()
@@ -92,8 +94,8 @@ follow journal Following{..} = do
   either (throwIO . userError . T.unpack) pure (checkTrust trusting.lockKeys trusting.recoveryKey trusting.rosterDigest)
   own <- netlinkWg.ownKey interface >>= either (throwIO . userError . T.unpack . describeWgError) pure
   tables <- newTables
-  let remote = Remote{host, port, base = edgeBase}
-      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing}
+  let remote = Remote{host, port, base = edgeBase, edgeward}
+      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
       mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, tables}

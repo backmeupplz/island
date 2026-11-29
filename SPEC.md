@@ -206,9 +206,15 @@ chain starts from; lock keys and members change only through signed rosters.
 - **Not signed by the hub.** A hub signature would be checked with the hub's
   key, which the descriptor itself names, so it proves nothing the digest
   does not; the anchor is the inviting device's own copy.
-- `island join --invite <text> --network <file>` fetches and checks it the
-  same way and saves it; `island follow --network <file>` takes every pin
-  from it. The older flags still work.
+- `island join <invitation> --network <file>` (or `--invite <text>`)
+  fetches it the same way, over TLS it cannot yet pin, or in plaintext from
+  an edge that serves enrolment without TLS (the request carries only the
+  code's digest, and the answer counts only if its digest is the
+  invitation's), checks it and saves it. It then enrols over TLS pinned to
+  the certificate in that descriptor, as the apps do, and `island follow
+  --network <file>` takes every pin from it and calls the coordinator over
+  TLS pinned the same way; only a descriptor with no certificate means
+  plaintext. The older flags still work, in plaintext.
 
 ## Lockdown
 
@@ -622,7 +628,9 @@ Settled trade-offs, so reviews do not reopen them:
   own tests.
 - **A NixOS VM test of one LAN** (`island-lan-vm`): two members and a
   machine taking part sit behind a NAT router, the hub and the edge outside
-  it. The hub sees all three at the router's address; the members link
+  it. The edge serves enrolment and the coordinator over TLS, and the
+  members join with `island join <invitation>` alone, pinning the
+  certificate from the descriptor the invitation names. The hub sees all three at the router's address; the members link
   directly through their local candidates, skipping an address both hold,
   and the machine links with a member the same way through its module
   option. With the local path blocked they fall back through home and link

@@ -41,7 +41,7 @@ commands =
     fmap Join $
       Joining
         <$> ( Invited
-                <$> strOption (long "invite" <> help "The invitation as text, as an app or `island-coordinator invite` shows it")
+                <$> (strOption (long "invite" <> help "The invitation as text, as an app or `island-coordinator invite` shows it") <|> strArgument (metavar "INVITATION" <> help "The invitation as text, the same as --invite"))
                   <|> Pinned
                 <$> strOption (long "host")
                 <*> option auto (long "port")

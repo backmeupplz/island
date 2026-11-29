@@ -110,6 +110,7 @@ let
       bytestring,
       containers,
       crypton,
+      crypton-x509,
       directory,
       entropy,
       extra,
@@ -133,6 +134,7 @@ let
       temporary,
       text,
       time,
+      tls,
       unix,
     }:
     mkDerivation {
@@ -153,6 +155,7 @@ let
         bytestring
         containers
         crypton
+        crypton-x509
         directory
         entropy
         extra
@@ -175,6 +178,7 @@ let
         temporary
         text
         time
+        tls
         unix
       ];
       libraryPkgconfigDepends = [ openssl ];

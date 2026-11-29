@@ -112,7 +112,6 @@ in
             last = "10.66.0.20";
           };
           dns = "10.66.0.1";
-          enrolment.tls = false;
           hubPresharedKeyFile = linkKey;
           network = "/var/lib/island/network.json";
           inherit lockKeys;
@@ -241,10 +240,11 @@ in
       kem = edge.succeed("base64 -w0 /var/lib/island/enrolment-kem/kem.pub").strip()
       hub.wait_for_file("/var/lib/island-agent/signing/ml-dsa.pub")
       signing = {part: hub.succeed(f"base64 -w0 /var/lib/island-agent/signing/{part}.pub").strip() for part in ["ed25519", "ml-dsa"]}
+      edge.wait_for_file("/var/lib/island/enrolment.crt")
       network = {
           "host": "203.0.113.3",
           "port": 7443,
-          "certificate": "",
+          "certificate": edge.succeed("cat /var/lib/island/enrolment.crt"),
           "hubKey": "${hubKey}",
           "hubAddress": "10.66.0.1",
           "edgeKey": "${edgeKey}",
@@ -269,7 +269,7 @@ in
       def enrol(machine, name):
           invite = edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip()
           machine.succeed("wg genkey > /root/key && chmod 600 /root/key")
-          machine.succeed(f"island join --invite '{invite}' --name {name} --public-key \"$(wg pubkey < /root/key)\" --network /root/network > /root/membership.json")
+          machine.succeed(f"island join '{invite}' --name {name} --public-key \"$(wg pubkey < /root/key)\" --network /root/network > /root/membership.json")
           machine.succeed("${bring} /root/membership.json /root/key")
           machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --network /root/network --interface island --rotate-every 10 --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
           key = machine.succeed("wg pubkey < /root/key").strip()

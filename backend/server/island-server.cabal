@@ -85,6 +85,7 @@ library
         Island.Server.Netlink
         Island.Server.Offline
         Island.Server.Pairs
+        Island.Server.Pinned
         Island.Server.Qr
         Island.Server.Random
         Island.Server.Reach
@@ -123,6 +124,7 @@ library
         bytestring,
         containers,
         crypton,
+        crypton-x509,
         directory,
         entropy,
         extra,
@@ -145,6 +147,7 @@ library
         temporary,
         text,
         time,
+        tls,
         unix
 
 test-suite island-server-test
