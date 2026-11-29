@@ -54,8 +54,10 @@ jobs:
             target: .#checks.x86_64-linux.proto-check
           - name: vm island
             target: .#checks.x86_64-linux.island-vm
-          - name: vm lan
-            target: .#checks.x86_64-linux.island-lan-vm
+          - name: vm lan direct
+            target: .#checks.x86_64-linux.island-lan-direct-vm
+          - name: vm lan machine
+            target: .#checks.x86_64-linux.island-lan-machine-vm
           - name: vm bundle
             target: .#checks.x86_64-linux.island-bundle-vm
           - name: vm tunneld

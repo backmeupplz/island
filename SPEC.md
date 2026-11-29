@@ -789,7 +789,9 @@ Settled trade-offs, so reviews do not reopen them:
   refusal on the hub.
   A response past the client's receive limit is refused in peculiar-rpc's
   own tests.
-- **A NixOS VM test of one LAN** (`island-lan-vm`): two members and a
+- **NixOS VM tests of one LAN** (`island-lan-direct-vm` and
+  `island-lan-machine-vm`, which start the same LAN and run in parallel,
+  the first for the members' own links, the second for the machine): two members and a
   machine taking part sit behind a NAT router, the hub and the edge outside
   it. The edge serves enrolment and the coordinator over TLS, and the
   members join with `island join <invitation>` alone, pinning the
