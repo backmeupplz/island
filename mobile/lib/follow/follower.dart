@@ -56,6 +56,7 @@ final homeDigest = Store<List<int>?>.accum((ctx) {
 }, debugLabel: "homeDigest");
 const pairsAsked = Event<void>(debugLabel: "pairsAsked");
 const handshakesRead = Event<Map<String, int>>(debugLabel: "handshakesRead");
+const fellowUnconfirmed = Event<String>(debugLabel: "fellowUnconfirmed");
 const handshakesMissed = Event<void>(debugLabel: "handshakesMissed");
 const tunnelRead = Event<({String? digest})>(debugLabel: "tunnelRead");
 const heldChanged = Event<Held>(debugLabel: "heldChanged");
@@ -375,7 +376,7 @@ final plan = Store<Plan?>.accum((ctx) {
           await keeper(ctx).keepHubEndpoint(hub);
           hubEndpointAsked(ctx);
         }
-        yield ctx.current?.located(endpoints);
+        yield ctx.current?.located(endpoints, own: ctx.read(ownKey));
       }
     }, concurrency: Concurrency.queue)
     ..on(homeDirectoryHeard, (signed) async* {
@@ -397,6 +398,7 @@ final plan = Store<Plan?>.accum((ctx) {
           seen,
           machines: at.machines,
           kept: ctx.read(pairKeys).unlock,
+          own: ctx.read(ownKey),
         );
         for (final fellow in current.neighbours.where(
           (fellow) =>
@@ -406,13 +408,29 @@ final plan = Store<Plan?>.accum((ctx) {
           note(
             ctx,
             "follow",
-            "${fellow.name} is on another network: through home until it "
-                "answers there",
+            "${fellow.name} goes through home until it answers on the new "
+                "path",
           );
         }
         yield next;
       }
     }, concurrency: Concurrency.queue)
+    ..on(fellowUnconfirmed, (key) async* {
+      if (ctx.current case final Plan current
+          when current.direct.contains(key)) {
+        final name = current.neighbours
+            .where((fellow) => fellow.publicKey == key)
+            .map((fellow) => fellow.name)
+            .join();
+        note(
+          ctx,
+          "follow",
+          "pairing with $name failed while direct: through home until it "
+              "answers again",
+        );
+        yield current.unconfirmed(key, DateTime.now());
+      }
+    })
     ..on(localsRead, (own) async* {
       yield ctx.current?.sited(reported ?? own);
     })

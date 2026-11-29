@@ -37,14 +37,21 @@ located mesh = do
   verifyDirectory mesh.signing now (response ^. #directory) >>= \case
     Nothing -> mesh.journal.write "the hub's directory did not verify"
     Just directory -> do
-      let sightings = [sighting | sighting <- sightingsOf mesh.island directory, sighting.publicKey /= mesh.own]
-          listed = Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- sightings]
+      let everyone = sightingsOf mesh.island directory
+          sightings = [sighting | sighting <- everyone, sighting.publicKey /= mesh.own]
+          listed = Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- everyone]
+          observed = Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- everyone]
       before <- readTVarIO mesh.tables.candidates
-      seen <- Map.union <$> readTVarIO mesh.tables.taking <*> readTVarIO mesh.tables.endpoints
+      seen <- readTVarIO mesh.tables.observed
       routed <- readTVarIO mesh.tables.routed
-      let moved = nubOrd (shifted before listed <> roamed seen (Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- sightings]))
+      kept <- readTVarIO mesh.tables.pairs
+      let changed = nubOrd (shifted before listed <> roamed seen observed)
+          itself = mesh.own `elem` changed
+          moved = if itself then Map.keys kept else changed
+      when itself (mesh.journal.write "the hub lists this device on another network: every neighbour through the hub until it answers here")
       atomically do
         writeTVar mesh.tables.candidates listed
+        writeTVar mesh.tables.observed observed
         modifyTVar' mesh.tables.trials (`Map.withoutKeys` Set.fromList moved)
         modifyTVar' mesh.tables.left (Map.union (Map.fromList [(peer, now) | peer <- moved]))
         modifyTVar' mesh.tables.routed (`Set.difference` Set.fromList moved)
@@ -52,7 +59,7 @@ located mesh = do
         modifyTVar' mesh.tables.endpoints (Map.union (Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- sightings, Map.notMember sighting.publicKey mesh.machines]))
       for_ [peer | peer <- moved, Set.member peer routed] \peer -> do
         report mesh (mesh.wg.clearRoute mesh.interface peer)
-        mesh.journal.write ("the hub lists " <> peer <> " on another network: through the hub until it answers there")
+        unless itself (mesh.journal.write ("the hub lists " <> peer <> " on another network: through the hub until it answers there"))
 
 choose :: Mesh -> IO ()
 choose mesh = do

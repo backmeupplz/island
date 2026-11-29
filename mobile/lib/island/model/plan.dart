@@ -87,6 +87,8 @@ abstract class Plan with _$Plan {
     String? hubLocal,
     DateTime? hubSince,
     @Default(false) bool hubGaveUp,
+    IList<String>? ownListed,
+    String? ownSeen,
   }) = _Plan;
 
   const Plan._();
@@ -133,9 +135,21 @@ abstract class Plan with _$Plan {
     Located seen, {
     Iterable<MachinePin> machines = const [],
     Map<String, String> kept = const {},
+    String? own,
   }) {
     final moved = seen.hub == null ? this : movedHub(seen.hub!);
     final local = seen.candidates;
+    final ownCandidates = switch ((own, local)) {
+      (final String key, final Map<String, List<String>> listed) =>
+        (listed[key] ?? const <String>[]).toIList(),
+      _ => null,
+    };
+    final ownEndpoint = own == null ? null : seen.endpoints[own];
+    final itself =
+        (ownCandidates != null &&
+            ownListed != null &&
+            ownListed!.toISet() != ownCandidates.toISet()) ||
+        Ladder.roamed(ownSeen, ownEndpoint);
     final known = {for (final fellow in neighbours) fellow.publicKey: fellow};
     final members = neighbours.where((fellow) => !fellow.machine).map((fellow) {
       final candidates = local == null
@@ -174,7 +188,8 @@ abstract class Plan with _$Plan {
       for (final fellow in after)
         if (known[fellow.publicKey] case final Fellow before
             when direct.contains(fellow.publicKey) &&
-                (local != null &&
+                (itself ||
+                    local != null &&
                         before.candidates.toISet() !=
                             fellow.candidates.toISet() ||
                     Ladder.roamed(before.endpoint, fellow.endpoint)))
@@ -198,6 +213,8 @@ abstract class Plan with _$Plan {
             if (local == null) ...taking.map((fellow) => fellow.publicKey),
           }.toISet(),
           listedFresh: true,
+          ownListed: ownCandidates ?? ownListed,
+          ownSeen: ownEndpoint ?? ownSeen,
           locatedAt: seen.at,
           homeHeard: seen.homeHeard?.lock ?? homeHeard,
           hubLocals: seen.hubCandidates?.toIList() ?? hubLocals,
@@ -208,6 +225,19 @@ abstract class Plan with _$Plan {
         )
         .hubChosen(seen.at);
   }
+
+  Plan unconfirmed(String key, DateTime now) => direct.contains(key)
+      ? copyWith(
+          neighbours: neighbours
+              .map(
+                (fellow) => fellow.publicKey == key
+                    ? fellow.restarted(locals, now, left: now)
+                    : fellow,
+              )
+              .toIList(),
+          direct: direct.remove(key),
+        )
+      : this;
 
   Plan sited(IList<String> own, [DateTime? at]) =>
       copyWith(locals: own).hubChosen(at ?? DateTime.now());

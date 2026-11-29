@@ -3,6 +3,7 @@ import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
 import "package:island/follow/model/rotation.dart";
+import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 
 void main() {
@@ -360,5 +361,88 @@ void main() {
       }, now.add(const Duration(seconds: 5))).direct,
       isEmpty,
     );
+  });
+
+  test(
+    "home seeing a neighbour at a private address it did not report is no move",
+    () {
+      final before = settled(planned(home, [laptop]), {laptopKey: heard});
+      final now = start.add(const Duration(seconds: 30));
+      Located seen(String endpoint) => (
+        endpoints: {laptopKey: endpoint},
+        hub: null,
+        candidates: {
+          laptopKey: ["192.168.1.23:51843"],
+        },
+        hubCandidates: null,
+        homeHeard: null,
+        rosterVersion: Int64(1),
+        rosterDigest: const <int>[],
+        at: now,
+      );
+      final hairpin = before.located(seen("192.168.1.1:51843"));
+      expect(hairpin.direct, contains(laptopKey));
+      final own = hairpin.located(seen("192.168.1.23:51843"));
+      expect(own.direct, contains(laptopKey));
+      expect(
+        own.located(seen("192.168.1.1:51843")).direct,
+        contains(laptopKey),
+      );
+      expect(Ladder.roamed("192.168.1.1:1", "192.168.1.23:1"), isFalse);
+      expect(Ladder.roamed("192.168.1.1:1", "198.51.100.9:1"), isFalse);
+      expect(Ladder.roamed("203.0.113.4:1", "198.51.100.9:1"), isTrue);
+    },
+  );
+
+  test("this device listed on another network drops every direct link", () {
+    const self = "self=";
+    final before = settled(planned(home, [laptop, server]), {
+      laptopKey: heard,
+      serverKey: heard,
+    });
+    expect(before.direct, hasLength(2));
+    final now = start.add(const Duration(seconds: 30));
+    Located seen(List<String> mine) => (
+      endpoints: {laptopKey: "198.51.100.9:51843", self: "203.0.113.70:51842"},
+      hub: null,
+      candidates: {
+        laptopKey: ["192.168.1.23:51843"],
+        serverKey: ["192.168.1.20:51842"],
+        self: mine,
+      },
+      hubCandidates: null,
+      homeHeard: null,
+      rosterVersion: Int64(1),
+      rosterDigest: const <int>[],
+      at: now,
+    );
+    final first = before.located(seen(["192.168.1.40:51842"]), own: self);
+    expect(first.direct, hasLength(2));
+    final again = first.located(seen(["192.168.1.40:51842"]), own: self);
+    expect(again.direct, hasLength(2));
+    final away = again.located(seen(["10.120.7.3:51842"]), own: self);
+    expect(away.direct, isEmpty);
+    expect(
+      away.routed({
+        laptopKey: heard,
+      }, now.add(const Duration(seconds: 5))).direct,
+      isEmpty,
+    );
+  });
+
+  test("a failed pairing while direct sends the next one through home", () {
+    final before = settled(planned(home, [server]), {serverKey: heard});
+    expect(before.direct, contains(serverKey));
+    final now = start.add(const Duration(seconds: 30));
+    final after = before.unconfirmed(serverKey, now);
+    expect(after.direct, isEmpty);
+    expect(after.config, isNot(contains("AllowedIPs = 10.66.0.2/32")));
+    expect(
+      after.routed({
+        serverKey: heard,
+      }, now.add(const Duration(seconds: 5))).direct,
+      isEmpty,
+    );
+    expect(after.unconfirmed(serverKey, now), after);
   });
 }

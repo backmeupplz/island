@@ -57,7 +57,8 @@ abstract class Ladder with _$Ladder {
 
   static bool roamed(String? before, String? after) =>
       switch ((before?.endpointHost, after?.endpointHost)) {
-        (final InternetAddress was, final InternetAddress now) => was != now,
+        (final InternetAddress was, final InternetAddress now) =>
+          !was.private && !now.private && was != now,
         _ => false,
       };
 

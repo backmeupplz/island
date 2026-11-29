@@ -157,7 +157,11 @@ shifted :: Map.Map T.Text [Endpoint] -> Map.Map T.Text [Endpoint] -> [T.Text]
 shifted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> Set.fromList old /= Set.fromList new) before after))
 
 roamed :: Map.Map T.Text Endpoint -> Map.Map T.Text Endpoint -> [T.Text]
-roamed before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> parseIp old.host /= parseIp new.host) before after))
+roamed before after = Map.keys (Map.filter id (Map.intersectionWith away before after))
+ where
+  away old new = case (parseIp old.host, parseIp new.host) of
+    (Just was, Just now) -> not (private was || private now) && was /= now
+    _ -> False
 
 retryAfter :: Int -> Integer
 retryAfter failures = fromMaybe 60 (listToMaybe (drop (max 0 (failures - 1)) [5, 10, 20, 40, 60]))

@@ -78,6 +78,7 @@ data Tables = Tables
   , addresses :: TVar [IpAddress]
   , left :: TVar (Map.Map T.Text Integer)
   , failures :: TVar (Map.Map T.Text (Int, Integer))
+  , observed :: TVar (Map.Map T.Text Endpoint)
   }
 
 newTables :: IO Tables
@@ -94,6 +95,7 @@ newTables =
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
     <*> newTVarIO []
+    <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
 

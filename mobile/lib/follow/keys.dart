@@ -181,6 +181,7 @@ final pairing = Store<String?>.accum((ctx) {
       final wait = Rotation.retryAfter(failed);
       retries[peer]?.cancel();
       retries[peer] = Timer(wait, () => fellowPairingDue(ctx, peer));
+      fellowUnconfirmed(ctx, peer);
       if (fellow.machine) {
         note(
           ctx,

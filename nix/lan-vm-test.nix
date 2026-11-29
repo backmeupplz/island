@@ -312,6 +312,25 @@ let
             machine.fail("journalctl -u island-follow | grep -q 'trying .* at 172.17.0.1:'")
   '';
 
+  hairpin = ''
+    with subtest("home seeing a member at its router's own address is no move, and its neighbours stay direct"):
+        snat = "POSTROUTING -s 192.168.7.21 -d 203.0.113.1 -p udp -j SNAT --to-source 192.168.7.1"
+        flush = "${pkgs.conntrack-tools}/bin/conntrack -F"
+        hub.succeed("ip route replace 192.168.7.0/24 via 203.0.113.9")
+        since = beta.succeed("date +%s").strip()
+        for _ in range(2):
+            router.succeed(f"iptables -t nat -I {snat} && {flush}")
+            hub.wait_until_succeeds(f"wg show island endpoints | grep -F '{alpha_key}' | grep -q '192.168.7.1:'", timeout=60)
+            beta.sleep(12)
+            router.succeed(f"iptables -t nat -D {snat} && {flush}")
+            hub.wait_until_succeeds(f"wg show island endpoints | grep -F '{alpha_key}' | grep -q '203.0.113.9:'", timeout=60)
+            beta.sleep(12)
+        beta.fail(f"journalctl -u island-follow --since @{since} | grep -qF 'the hub lists {alpha_key}'")
+        beta.succeed(f"wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'")
+        alpha.succeed(f"wg show island allowed-ips | grep -F '{beta_key}' | grep -q '{beta_address}/32'")
+        alpha.succeed(f"ping -c3 -W2 {beta_address}")
+  '';
+
   descriptor = ''
     import base64
     import hashlib
@@ -409,6 +428,7 @@ in
         setup
         enrolled
         linked
+        hairpin
         fallback
       ];
     };

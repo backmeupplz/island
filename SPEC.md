@@ -128,10 +128,17 @@ No traffic but the coordinator's messages ever reaches the edge.
     NAT, is dropped; the ladder keeps the reported candidates and a public
     endpoint.
   - When the candidates the hub lists for a neighbour change, or the hub
-    sees that neighbour at another address than before, every other member
-    and machine drops that neighbour's /32 at once and starts its ladder
-    again; the /32 comes back only on a handshake after the change. Members
-    and machines read the hub's directory every ten seconds.
+    sees that neighbour at another public address than before, every other
+    member and machine drops that neighbour's /32 at once and starts its
+    ladder again; the /32 comes back only on a handshake after the change.
+    A private address the hub sees, such as a router's own address when a
+    device reaches home through hairpin NAT, or the device's own LAN
+    address, is no move, however often it changes. The neighbour that moved
+    reads the same listing of itself and drops every /32 of its own in the
+    same way, so neither end stays direct while the other goes through the
+    hub. A pairing that fails while a neighbour is direct drops that /32
+    too, so the next attempt travels through the hub. Members and machines
+    read the hub's directory every ten seconds.
     A member reports its candidates again as soon as its network changes,
     and once more if that report was already in flight.
   - Switching a neighbour to another rung removes and re-adds that peer in

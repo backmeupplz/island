@@ -143,7 +143,7 @@ prop_a_failed_pairing_waits_longer_each_time = withTests 1 $ property do
 
 prop_a_peer_the_hub_sees_at_another_address_is_named :: Property
 prop_a_peer_the_hub_sees_at_another_address_is_named = withTests 1 $ property do
-  let before = Map.fromList [("laptop", Endpoint "198.51.100.9" 51843), ("phone", Endpoint "203.0.113.4" 40000), ("server", Endpoint "192.168.1.20" 51820)]
-      after = Map.fromList [("laptop", Endpoint "198.51.100.9" 40001), ("phone", Endpoint "198.51.100.77" 40000), ("tablet", Endpoint "203.0.113.8" 51824)]
+  let before = Map.fromList [("laptop", Endpoint "198.51.100.9" 51843), ("phone", Endpoint "203.0.113.4" 40000), ("server", Endpoint "192.168.1.20" 51820), ("mac", Endpoint "192.168.1.1" 51842), ("pad", Endpoint "203.0.113.5" 51844)]
+      after = Map.fromList [("laptop", Endpoint "198.51.100.9" 40001), ("phone", Endpoint "198.51.100.77" 40000), ("tablet", Endpoint "203.0.113.8" 51824), ("server", Endpoint "192.168.1.21" 51820), ("mac", Endpoint "192.168.1.47" 51842), ("pad", Endpoint "192.168.1.48" 51844)]
   Candidate.roamed before after === ["phone"]
   Candidate.roamed Map.empty after === []
