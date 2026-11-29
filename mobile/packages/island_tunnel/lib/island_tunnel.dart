@@ -87,6 +87,10 @@ abstract interface class TunnelExtension {
   Future<void> openApproval();
 }
 
+abstract interface class TunnelNetwork {
+  Stream<List<String>> networkChanges();
+}
+
 abstract interface class TunnelSystem {
   Future<bool> applyChosen(String config, {String? edge});
 
@@ -279,6 +283,19 @@ final class IslandTunnel {
       await system.openApproval();
     }
   }
+
+  Stream<List<String>> networkChanges() => switch (platform) {
+    final TunnelNetwork system =>
+      system
+          .networkChanges()
+          .handleError((Object _) {})
+          .distinct(
+            (before, after) =>
+                before.length == after.length &&
+                before.toSet().containsAll(after),
+          ),
+    _ => const Stream.empty(),
+  };
 
   static const answerWithin = Duration(seconds: 10);
 }

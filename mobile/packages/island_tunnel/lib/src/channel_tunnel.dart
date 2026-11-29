@@ -2,10 +2,18 @@ import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 final class ChannelTunnel
-    implements TunnelPlatform, TunnelSystem, TunnelExtension {
+    implements TunnelPlatform, TunnelSystem, TunnelExtension, TunnelNetwork {
   const ChannelTunnel();
 
   static const _channel = MethodChannel("island/tunnel");
+  static const _network = EventChannel("island/network");
+
+  @override
+  Stream<List<String>> networkChanges() =>
+      _network.receiveBroadcastStream().map(
+        (addresses) =>
+            (addresses as List<Object?>).whereType<String>().toList(),
+      );
 
   @override
   Future<KeyPair> keyPair() async {

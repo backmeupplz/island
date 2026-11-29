@@ -8,7 +8,7 @@ set(PLUGIN_NAME "island_tunnel_plugin")
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SCANNER REQUIRED IMPORTED_TARGET gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 zbar)
 
-add_library(${PLUGIN_NAME} SHARED "island_tunnel_plugin.cc" "scanner.cc")
+add_library(${PLUGIN_NAME} SHARED "island_tunnel_plugin.cc" "network.cc" "scanner.cc")
 apply_standard_settings(${PLUGIN_NAME})
 set_target_properties(${PLUGIN_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden)
 target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)

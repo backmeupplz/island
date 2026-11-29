@@ -313,6 +313,7 @@ final plan = Store<Plan?>.accum((ctx) {
       },
     _ => null,
   };
+  IList<String>? reported;
   ctx
     ..on(held, (_) async* {
       yield fresh();
@@ -398,6 +399,18 @@ final plan = Store<Plan?>.accum((ctx) {
     }, concurrency: Concurrency.queue)
     ..on(localsRead, (own) async* {
       yield ctx.current?.sited(own);
+    })
+    ..on(networkChanged, (own) async* {
+      final before = reported;
+      reported = own;
+      if ((before, ctx.current) case (
+        final IList<String> was,
+        final Plan current,
+      )) {
+        final moved = current.moved(was, own, DateTime.now());
+        note(ctx, "follow", moved.said);
+        yield moved.plan;
+      }
     })
     ..on(handshakesRead, (handshakes) async* {
       yield ctx.current?.routed(handshakes, DateTime.now());

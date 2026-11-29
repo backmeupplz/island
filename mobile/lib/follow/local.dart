@@ -10,6 +10,7 @@ import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 
 const localsRead = Event<IList<String>>(debugLabel: "localsRead");
+const networkChanged = Event<IList<String>>(debugLabel: "networkChanged");
 const homeDirectoryHeard = Event<SignedDirectory>(
   debugLabel: "homeDirectoryHeard",
 );
@@ -21,10 +22,15 @@ final homeDirectory = Store<String?>.accum((ctx) {
     (_) => homeDirectoryDue(ctx),
   );
   final first = Timer(const Duration(seconds: 1), () => homeDirectoryDue(ctx));
+  final changes = tunnel(ctx).networkChanges().listen((own) {
+    networkChanged(ctx, own.toIList());
+    homeDirectoryDue(ctx);
+  });
   ctx
     ..on(ctx.dispose, (_) async* {
       timer.cancel();
       first.cancel();
+      await changes.cancel();
     })
     ..on(homeDirectoryDue, (_) async* {
       final at = ctx.read(deployment);

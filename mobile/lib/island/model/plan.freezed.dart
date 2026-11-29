@@ -288,7 +288,7 @@ as String?,
 /// @nodoc
 mixin _$Fellow {
 
- String get name; String get address; String get publicKey; String get presharedKey; String? get endpoint; bool get machine; IList<String> get candidates; Trial? get trial;
+ String get name; String get address; String get publicKey; String get presharedKey; String? get endpoint; bool get machine; IList<String> get candidates; Trial? get trial; DateTime? get leftAt;
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -300,20 +300,20 @@ $FellowCopyWith<Fellow> get copyWith => _$FellowCopyWithImpl<Fellow>(this as Fel
 @override
 bool operator ==(Object other) {
   final _this = this as Fellow;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Fellow&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.publicKey, _this.publicKey) || other.publicKey == _this.publicKey)&&(identical(other.presharedKey, _this.presharedKey) || other.presharedKey == _this.presharedKey)&&(identical(other.endpoint, _this.endpoint) || other.endpoint == _this.endpoint)&&(identical(other.machine, _this.machine) || other.machine == _this.machine)&&const DeepCollectionEquality().equals(other.candidates, _this.candidates)&&(identical(other.trial, _this.trial) || other.trial == _this.trial));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Fellow&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.publicKey, _this.publicKey) || other.publicKey == _this.publicKey)&&(identical(other.presharedKey, _this.presharedKey) || other.presharedKey == _this.presharedKey)&&(identical(other.endpoint, _this.endpoint) || other.endpoint == _this.endpoint)&&(identical(other.machine, _this.machine) || other.machine == _this.machine)&&const DeepCollectionEquality().equals(other.candidates, _this.candidates)&&(identical(other.trial, _this.trial) || other.trial == _this.trial)&&(identical(other.leftAt, _this.leftAt) || other.leftAt == _this.leftAt));
 }
 
 
 @override
 int get hashCode {
   final _this = this as Fellow;
-  return Object.hash(runtimeType,_this.name,_this.address,_this.publicKey,_this.presharedKey,_this.endpoint,_this.machine,const DeepCollectionEquality().hash(_this.candidates),_this.trial);
+  return Object.hash(runtimeType,_this.name,_this.address,_this.publicKey,_this.presharedKey,_this.endpoint,_this.machine,const DeepCollectionEquality().hash(_this.candidates),_this.trial,_this.leftAt);
 }
 
 @override
 String toString() {
   final _this = this as Fellow;
-  return 'Fellow(name: ${_this.name}, address: ${_this.address}, publicKey: ${_this.publicKey}, presharedKey: ${_this.presharedKey}, endpoint: ${_this.endpoint}, machine: ${_this.machine}, candidates: ${_this.candidates}, trial: ${_this.trial})';
+  return 'Fellow(name: ${_this.name}, address: ${_this.address}, publicKey: ${_this.publicKey}, presharedKey: ${_this.presharedKey}, endpoint: ${_this.endpoint}, machine: ${_this.machine}, candidates: ${_this.candidates}, trial: ${_this.trial}, leftAt: ${_this.leftAt})';
 }
 
 
@@ -324,7 +324,7 @@ abstract mixin class $FellowCopyWith<$Res>  {
   factory $FellowCopyWith(Fellow value, $Res Function(Fellow) _then) = _$FellowCopyWithImpl;
 @useResult
 $Res call({
- String name, String address, String publicKey, String presharedKey, String? endpoint, bool machine, IList<String> candidates, Trial? trial
+ String name, String address, String publicKey, String presharedKey, String? endpoint, bool machine, IList<String> candidates, Trial? trial, DateTime? leftAt
 });
 
 
@@ -341,7 +341,7 @@ class _$FellowCopyWithImpl<$Res>
 
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,Object? machine = null,Object? candidates = null,Object? trial = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,Object? machine = null,Object? candidates = null,Object? trial = freezed,Object? leftAt = freezed,}) {
   return _then(Fellow(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
@@ -351,7 +351,8 @@ as String,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: c
 as String?,machine: null == machine ? _self.machine : machine // ignore: cast_nullable_to_non_nullable
 as bool,candidates: null == candidates ? _self.candidates : candidates // ignore: cast_nullable_to_non_nullable
 as IList<String>,trial: freezed == trial ? _self.trial : trial // ignore: cast_nullable_to_non_nullable
-as Trial?,
+as Trial?,leftAt: freezed == leftAt ? _self.leftAt : leftAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 /// Create a copy of Fellow
@@ -448,10 +449,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial,  DateTime? leftAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Fellow() when $default != null:
-return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial);case _:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial,_that.leftAt);case _:
   return orElse();
 
 }
@@ -469,10 +470,10 @@ return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial,  DateTime? leftAt)  $default,) {final _that = this;
 switch (_that) {
 case _Fellow():
-return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial);case _:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial,_that.leftAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -489,10 +490,10 @@ return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String address,  String publicKey,  String presharedKey,  String? endpoint,  bool machine,  IList<String> candidates,  Trial? trial,  DateTime? leftAt)?  $default,) {final _that = this;
 switch (_that) {
 case _Fellow() when $default != null:
-return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial);case _:
+return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_that.endpoint,_that.machine,_that.candidates,_that.trial,_that.leftAt);case _:
   return null;
 
 }
@@ -504,7 +505,7 @@ return $default(_that.name,_that.address,_that.publicKey,_that.presharedKey,_tha
 
 
 class _Fellow extends Fellow {
-  const _Fellow({required this.name, required this.address, required this.publicKey, required this.presharedKey, this.endpoint, this.machine = false, this.candidates = const IListConst<String>([]), this.trial}): super._();
+  const _Fellow({required this.name, required this.address, required this.publicKey, required this.presharedKey, this.endpoint, this.machine = false, this.candidates = const IListConst<String>([]), this.trial, this.leftAt}): super._();
   
 
 @override final  String name;
@@ -515,6 +516,7 @@ class _Fellow extends Fellow {
 @override@JsonKey() final  bool machine;
 @override@JsonKey() final  IList<String> candidates;
 @override final  Trial? trial;
+@override final  DateTime? leftAt;
 
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
@@ -526,18 +528,18 @@ _$FellowCopyWith<_Fellow> get copyWith => __$FellowCopyWithImpl<_Fellow>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Fellow&&(identical(other.name, name) || other.name == name)&&(identical(other.address, address) || other.address == address)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.presharedKey, presharedKey) || other.presharedKey == presharedKey)&&(identical(other.endpoint, endpoint) || other.endpoint == endpoint)&&(identical(other.machine, machine) || other.machine == machine)&&const DeepCollectionEquality().equals(other.candidates, candidates)&&(identical(other.trial, trial) || other.trial == trial));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Fellow&&(identical(other.name, name) || other.name == name)&&(identical(other.address, address) || other.address == address)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.presharedKey, presharedKey) || other.presharedKey == presharedKey)&&(identical(other.endpoint, endpoint) || other.endpoint == endpoint)&&(identical(other.machine, machine) || other.machine == machine)&&const DeepCollectionEquality().equals(other.candidates, candidates)&&(identical(other.trial, trial) || other.trial == trial)&&(identical(other.leftAt, leftAt) || other.leftAt == leftAt));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,name,address,publicKey,presharedKey,endpoint,machine,const DeepCollectionEquality().hash(candidates),trial);
+    return Object.hash(runtimeType,name,address,publicKey,presharedKey,endpoint,machine,const DeepCollectionEquality().hash(candidates),trial,leftAt);
 }
 
 @override
 String toString() {
-    return 'Fellow(name: $name, address: $address, publicKey: $publicKey, presharedKey: $presharedKey, endpoint: $endpoint, machine: $machine, candidates: $candidates, trial: $trial)';
+    return 'Fellow(name: $name, address: $address, publicKey: $publicKey, presharedKey: $presharedKey, endpoint: $endpoint, machine: $machine, candidates: $candidates, trial: $trial, leftAt: $leftAt)';
 }
 
 
@@ -548,7 +550,7 @@ abstract mixin class _$FellowCopyWith<$Res> implements $FellowCopyWith<$Res> {
   factory _$FellowCopyWith(_Fellow value, $Res Function(_Fellow) _then) = __$FellowCopyWithImpl;
 @override @useResult
 $Res call({
- String name, String address, String publicKey, String presharedKey, String? endpoint, bool machine, IList<String> candidates, Trial? trial
+ String name, String address, String publicKey, String presharedKey, String? endpoint, bool machine, IList<String> candidates, Trial? trial, DateTime? leftAt
 });
 
 
@@ -565,7 +567,7 @@ class __$FellowCopyWithImpl<$Res>
 
 /// Create a copy of Fellow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,Object? machine = null,Object? candidates = null,Object? trial = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? address = null,Object? publicKey = null,Object? presharedKey = null,Object? endpoint = freezed,Object? machine = null,Object? candidates = null,Object? trial = freezed,Object? leftAt = freezed,}) {
   return _then(_Fellow(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
@@ -575,7 +577,8 @@ as String,endpoint: freezed == endpoint ? _self.endpoint : endpoint // ignore: c
 as String?,machine: null == machine ? _self.machine : machine // ignore: cast_nullable_to_non_nullable
 as bool,candidates: null == candidates ? _self.candidates : candidates // ignore: cast_nullable_to_non_nullable
 as IList<String>,trial: freezed == trial ? _self.trial : trial // ignore: cast_nullable_to_non_nullable
-as Trial?,
+as Trial?,leftAt: freezed == leftAt ? _self.leftAt : leftAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -935,6 +938,294 @@ $SideCopyWith<$Res> get edge {
   
   return $SideCopyWith<$Res>(_self.edge, (value) {
     return _then(_self.copyWith(edge: value));
+  });
+}
+}
+
+/// @nodoc
+mixin _$Moved {
+
+ Plan get plan; IList<String> get home; IList<String> get back;
+/// Create a copy of Moved
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$MovedCopyWith<Moved> get copyWith => _$MovedCopyWithImpl<Moved>(this as Moved, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as Moved;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Moved&&(identical(other.plan, _this.plan) || other.plan == _this.plan)&&const DeepCollectionEquality().equals(other.home, _this.home)&&const DeepCollectionEquality().equals(other.back, _this.back));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as Moved;
+  return Object.hash(runtimeType,_this.plan,const DeepCollectionEquality().hash(_this.home),const DeepCollectionEquality().hash(_this.back));
+}
+
+@override
+String toString() {
+  final _this = this as Moved;
+  return 'Moved(plan: ${_this.plan}, home: ${_this.home}, back: ${_this.back})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $MovedCopyWith<$Res>  {
+  factory $MovedCopyWith(Moved value, $Res Function(Moved) _then) = _$MovedCopyWithImpl;
+@useResult
+$Res call({
+ Plan plan, IList<String> home, IList<String> back
+});
+
+
+$PlanCopyWith<$Res> get plan;
+
+}
+/// @nodoc
+class _$MovedCopyWithImpl<$Res>
+    implements $MovedCopyWith<$Res> {
+  _$MovedCopyWithImpl(this._self, this._then);
+
+  final Moved _self;
+  final $Res Function(Moved) _then;
+
+/// Create a copy of Moved
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? plan = null,Object? home = null,Object? back = null,}) {
+  return _then(Moved(
+plan: null == plan ? _self.plan : plan // ignore: cast_nullable_to_non_nullable
+as Plan,home: null == home ? _self.home : home // ignore: cast_nullable_to_non_nullable
+as IList<String>,back: null == back ? _self.back : back // ignore: cast_nullable_to_non_nullable
+as IList<String>,
+  ));
+}
+/// Create a copy of Moved
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$PlanCopyWith<$Res> get plan {
+  
+  return $PlanCopyWith<$Res>(_self.plan, (value) {
+    return _then(_self.copyWith(plan: value));
+  });
+}
+}
+
+
+/// Adds pattern-matching-related methods to [Moved].
+extension MovedPatterns on Moved {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _Moved value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _Moved() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _Moved value)  $default,){
+final _that = this;
+switch (_that) {
+case _Moved():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _Moved value)?  $default,){
+final _that = this;
+switch (_that) {
+case _Moved() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Plan plan,  IList<String> home,  IList<String> back)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _Moved() when $default != null:
+return $default(_that.plan,_that.home,_that.back);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Plan plan,  IList<String> home,  IList<String> back)  $default,) {final _that = this;
+switch (_that) {
+case _Moved():
+return $default(_that.plan,_that.home,_that.back);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Plan plan,  IList<String> home,  IList<String> back)?  $default,) {final _that = this;
+switch (_that) {
+case _Moved() when $default != null:
+return $default(_that.plan,_that.home,_that.back);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _Moved extends Moved {
+  const _Moved({required this.plan, this.home = const IListConst<String>([]), this.back = const IListConst<String>([])}): super._();
+  
+
+@override final  Plan plan;
+@override@JsonKey() final  IList<String> home;
+@override@JsonKey() final  IList<String> back;
+
+/// Create a copy of Moved
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$MovedCopyWith<_Moved> get copyWith => __$MovedCopyWithImpl<_Moved>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Moved&&(identical(other.plan, plan) || other.plan == plan)&&const DeepCollectionEquality().equals(other.home, home)&&const DeepCollectionEquality().equals(other.back, back));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,plan,const DeepCollectionEquality().hash(home),const DeepCollectionEquality().hash(back));
+}
+
+@override
+String toString() {
+    return 'Moved(plan: $plan, home: $home, back: $back)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$MovedCopyWith<$Res> implements $MovedCopyWith<$Res> {
+  factory _$MovedCopyWith(_Moved value, $Res Function(_Moved) _then) = __$MovedCopyWithImpl;
+@override @useResult
+$Res call({
+ Plan plan, IList<String> home, IList<String> back
+});
+
+
+@override $PlanCopyWith<$Res> get plan;
+
+}
+/// @nodoc
+class __$MovedCopyWithImpl<$Res>
+    implements _$MovedCopyWith<$Res> {
+  __$MovedCopyWithImpl(this._self, this._then);
+
+  final _Moved _self;
+  final $Res Function(_Moved) _then;
+
+/// Create a copy of Moved
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? plan = null,Object? home = null,Object? back = null,}) {
+  return _then(_Moved(
+plan: null == plan ? _self.plan : plan // ignore: cast_nullable_to_non_nullable
+as Plan,home: null == home ? _self.home : home // ignore: cast_nullable_to_non_nullable
+as IList<String>,back: null == back ? _self.back : back // ignore: cast_nullable_to_non_nullable
+as IList<String>,
+  ));
+}
+
+/// Create a copy of Moved
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$PlanCopyWith<$Res> get plan {
+  
+  return $PlanCopyWith<$Res>(_self.plan, (value) {
+    return _then(_self.copyWith(plan: value));
   });
 }
 }

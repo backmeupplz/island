@@ -6,12 +6,14 @@ import "dart:typed_data";
 import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
-final class IslandTunnelLinux implements TunnelPlatform, TunnelSystem {
+final class IslandTunnelLinux
+    implements TunnelPlatform, TunnelSystem, TunnelNetwork {
   const IslandTunnelLinux({this.socket = defaultSocket});
 
   static const defaultSocket = "/run/island/tunnel.sock";
   static const helperMissing = "nohelper";
   static const _clipboard = MethodChannel("island/clipboard");
+  static const _network = EventChannel("island/network");
   static const _helperMissing =
       "The island helper does not answer. Install it with "
       "`sudo island tunneld install`, then log in again so this user is in "
@@ -22,6 +24,13 @@ final class IslandTunnelLinux implements TunnelPlatform, TunnelSystem {
   static void registerWith() {
     IslandTunnel.platform = const IslandTunnelLinux();
   }
+
+  @override
+  Stream<List<String>> networkChanges() =>
+      _network.receiveBroadcastStream().map(
+        (addresses) =>
+            (addresses as List<Object?>).whereType<String>().toList(),
+      );
 
   Future<Map<String, Object?>> _call(
     String call, [

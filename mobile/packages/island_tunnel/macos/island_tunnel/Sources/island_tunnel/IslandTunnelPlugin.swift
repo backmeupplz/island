@@ -19,6 +19,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: registrar.messenger)
         registrar.addMethodCallDelegate(IslandTunnelPlugin(), channel: channel)
+        FlutterEventChannel(name: "island/network", binaryMessenger: registrar.messenger).setStreamHandler(Sites())
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

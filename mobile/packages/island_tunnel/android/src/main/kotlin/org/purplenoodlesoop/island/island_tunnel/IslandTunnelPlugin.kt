@@ -36,6 +36,7 @@ import com.wireguard.crypto.KeyPair
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
@@ -72,6 +73,8 @@ class IslandTunnelPlugin :
     ActivityAware,
     PluginRegistry.ActivityResultListener {
     private lateinit var channel: MethodChannel
+    private lateinit var network: EventChannel
+    private lateinit var sites: Sites
     private lateinit var context: Context
     private var activity: ActivityPluginBinding? = null
     private var permission: MethodChannel.Result? = null
@@ -83,10 +86,15 @@ class IslandTunnelPlugin :
         Lock.attach(context)
         channel = MethodChannel(binding.binaryMessenger, "island/tunnel")
         channel.setMethodCallHandler(this)
+        sites = Sites(context)
+        network = EventChannel(binding.binaryMessenger, "island/network")
+        network.setStreamHandler(sites)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        network.setStreamHandler(null)
+        sites.close()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

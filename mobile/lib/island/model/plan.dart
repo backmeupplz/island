@@ -31,11 +31,28 @@ abstract class Fellow with _$Fellow {
     @Default(false) bool machine,
     @Default(IListConst<String>([])) IList<String> candidates,
     Trial? trial,
+    DateTime? leftAt,
   }) = _Fellow;
 
   const Fellow._();
 
   String? get reach => trial?.chosen ?? endpoint;
+
+  bool heardSince(int handshake) => switch (leftAt) {
+    final DateTime left => DateTime.fromMillisecondsSinceEpoch(
+      handshake,
+    ).isAfter(left),
+    null => true,
+  };
+
+  Fellow restarted(Iterable<String> own, DateTime now, {DateTime? left}) =>
+      copyWith(
+        trial: switch (Ladder.of(own, endpoint, candidates)) {
+          final Ladder ladder => Trial(ladder: ladder, index: 0, since: now),
+          null => null,
+        },
+        leftAt: left,
+      );
 
   Fellow tried(Iterable<String> own, int handshake, DateTime now) => copyWith(
     trial: Trial.step(
@@ -140,6 +157,55 @@ abstract class Plan with _$Plan {
 
   Plan sited(IList<String> own) => copyWith(locals: own);
 
+  Moved moved(Iterable<String> before, IList<String> own, DateTime now) {
+    final was = Ladder.addresses(before);
+    final mine = Ladder.addresses(own);
+    bool on(Iterable<InternetAddress> addresses, String? endpoint) =>
+        endpoint != null && Ladder.reaches(addresses, endpoint);
+    final keyed = neighbours.where(
+      (fellow) => fellow.presharedKey.wireGuardKey,
+    );
+    final gone = keyed
+        .where((fellow) => on(was, fellow.reach) && !on(mine, fellow.reach))
+        .map((fellow) => fellow.publicKey)
+        .toISet();
+    final back = keyed
+        .where(
+          (fellow) =>
+              !gone.contains(fellow.publicKey) &&
+              !on(mine, fellow.reach) &&
+              fellow.candidates.any(
+                (candidate) => on(mine, candidate) && !on(was, candidate),
+              ),
+        )
+        .map((fellow) => fellow.publicKey)
+        .toISet();
+    return Moved(
+      plan: copyWith(
+        locals: own,
+        neighbours: neighbours
+            .map(
+              (fellow) => gone.contains(fellow.publicKey)
+                  ? fellow.restarted(own, now, left: now)
+                  : back.contains(fellow.publicKey)
+                  ? fellow.restarted(own, now)
+                  : fellow,
+            )
+            .toIList(),
+        direct: direct.removeAll(gone),
+      ),
+      home: neighbours
+          .where((fellow) => direct.contains(fellow.publicKey))
+          .where((fellow) => gone.contains(fellow.publicKey))
+          .map((fellow) => fellow.name)
+          .toIList(),
+      back: neighbours
+          .where((fellow) => back.contains(fellow.publicKey))
+          .map((fellow) => fellow.name)
+          .toIList(),
+    );
+  }
+
   Plan repinned(Deployment at) => copyWith(
     prefix: at.prefix,
     dns: at.hubAddress,
@@ -187,6 +253,7 @@ abstract class Plan with _$Plan {
             candidates:
                 known[fellow.publicKey]?.candidates ?? fellow.candidates,
             trial: known[fellow.publicKey]?.trial,
+            leftAt: known[fellow.publicKey]?.leftAt,
           ),
         ),
         ...neighbours.where((fellow) => fellow.machine),
@@ -211,8 +278,12 @@ abstract class Plan with _$Plan {
         )
         .toIList(),
     direct: paired
+        .where(
+          (neighbour) =>
+              _fresh(handshakes[neighbour.publicKey] ?? 0, now) &&
+              neighbour.heardSince(handshakes[neighbour.publicKey] ?? 0),
+        )
         .map((neighbour) => neighbour.publicKey)
-        .where((key) => _fresh(handshakes[key] ?? 0, now))
         .toISet(),
     hubFresh: _fresh(handshakes[hub.publicKey] ?? 0, now),
     hubSeen: (handshakes[hub.publicKey] ?? 0) > 0,
@@ -276,6 +347,34 @@ abstract class Plan with _$Plan {
       "PersistentKeepalive = $keepalive",
     ],
   ];
+}
+
+@freezed
+abstract class Moved with _$Moved {
+  const factory Moved({
+    required Plan plan,
+    @Default(IListConst<String>([])) IList<String> home,
+    @Default(IListConst<String>([])) IList<String> back,
+  }) = _Moved;
+
+  const Moved._();
+
+  static String _names(IList<String> names) => names.length < 2
+      ? names.join()
+      : "${names.take(names.length - 1).join(", ")} and ${names.last}";
+
+  String get said {
+    final parts = [
+      if (home.isNotEmpty)
+        "${_names(home)} ${home.length == 1 ? "goes" : "go"} through home",
+      if (back.length == 1)
+        "${_names(back)} tries its local address again"
+      else if (back.isNotEmpty)
+        "${_names(back)} try their local addresses again",
+    ];
+    return "network changed: "
+        "${parts.isEmpty ? "no direct link depended on it" : parts.join("; ")}";
+  }
 }
 
 extension PlanChanges on Plan {

@@ -93,6 +93,17 @@ No traffic but the coordinator's messages ever reaches the edge.
     to the neighbour only on a fresh handshake and back after 180 seconds
     without one, as before, so a candidate that does not answer costs ten
     seconds and the hub carries the traffic meanwhile.
+  - The apps also follow the device's own network: Android's connectivity
+    callbacks, the Mac's path monitor and Linux's netlink address and route
+    messages report the device's addresses whenever they change. A
+    neighbour reached on an address that shared a /24 or /64 with one the
+    device no longer holds moves to the hub at once instead of after 180
+    seconds of silence; its ladder starts again from the new addresses, and
+    its /32 comes back only on a handshake after the move. When the device
+    comes onto a network where a neighbour has a candidate, that neighbour's
+    ladder starts again at once from that candidate. A neighbour reached over
+    the internet keeps the silence rule. Each change reads in the log in
+    plain words, such as `network changed: laptop goes through home`.
   - The apps listen on a fixed port, 51820 plus the last octet of their
     island address, so their candidates name a port that stays the same.
 - **Last heard.** The copy the hub serves itself also carries, for every

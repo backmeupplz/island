@@ -19,16 +19,13 @@ abstract class Ladder with _$Ladder {
     String? public,
     Iterable<String> candidates,
   ) {
-    final mine = own.map(InternetAddress.tryParse).nonNulls.toList();
+    final mine = addresses(own);
     final theirs = candidates.where(
       (candidate) => !mine.any(
         (address) => address.address == candidate.endpointHost?.address,
       ),
     );
-    bool close(String candidate) => switch (candidate.endpointHost) {
-      final InternetAddress host => mine.any((address) => address.near(host)),
-      null => false,
-    };
+    bool close(String candidate) => reaches(mine, candidate);
     final tries = {
       ...theirs.where(close),
       ?public,
@@ -38,6 +35,15 @@ abstract class Ladder with _$Ladder {
         ? null
         : Ladder(tries: tries, rest: public ?? tries.first);
   }
+
+  static IList<InternetAddress> addresses(Iterable<String> own) =>
+      own.map(InternetAddress.tryParse).nonNulls.toIList();
+
+  static bool reaches(Iterable<InternetAddress> mine, String endpoint) =>
+      switch (endpoint.endpointHost) {
+        final InternetAddress host => mine.any((address) => address.near(host)),
+        null => false,
+      };
 
   static IList<String> accepted(String subnet, Iterable<String> candidates) {
     final parts = subnet.split("/");

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "network.h"
 #include "scanner.h"
 
 G_DECLARE_FINAL_TYPE(IslandPreview, island_preview, ISLAND, PREVIEW,
@@ -287,4 +288,5 @@ void island_tunnel_plugin_register_with_registrar(FlPluginRegistrar* registrar) 
   scanning.textures = fl_plugin_registrar_get_texture_registrar(registrar);
   scanning.events = fl_event_channel_new(messenger, "island/scanner/events",
                                          FL_METHOD_CODEC(codec));
+  island::watch_network(messenger, FL_METHOD_CODEC(codec));
 }
