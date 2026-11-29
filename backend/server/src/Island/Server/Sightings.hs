@@ -48,6 +48,7 @@ data View = View
   , version :: Word64
   , digest :: ByteString.ByteString
   , hub :: Maybe (T.Text, Int)
+  , heard :: [(T.Text, Integer)]
   }
   deriving stock (Eq, Show)
 
@@ -62,6 +63,7 @@ signView private view = do
               & #rosterDigest .~ view.digest
               & #hubHost .~ maybe "" fst view.hub
               & #hubPort .~ maybe 0 (fromIntegral . snd) view.hub
+              & #heard .~ [defMessage & #publicKey .~ key & #handshakeUnix .~ fromIntegral at | (key, at) <- view.heard]
               :: Wire.Directory
           )
   fmap (\signature -> defMessage & #directory .~ directory & #ed25519Signature .~ signature.ed25519 & #mlDsaSignature .~ signature.mlDsa) <$> sign private (directoryBytes directory)
@@ -104,8 +106,15 @@ viewOf hub held local = do
         , now - state.latestHandshake < 180
         , Just at <- [state.endpoint]
         ]
+      heard =
+        [ (state.publicKey, state.latestHandshake)
+        | local
+        , Right listed <- [states]
+        , state <- listed
+        , Set.member state.publicKey (Set.fromList (fmap (.publicKey) members) <> declared)
+        ]
       (version, digest) = maybe (0, mempty) (\verified -> (verified.roster.version, rosterDigest (verified.signed ^. #roster))) held
-  pure View{issued = now, seen, version, digest, hub = endpoint}
+  pure View{issued = now, seen, version, digest, hub = endpoint, heard}
 
 directoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubDirectoryRequest -> IO Wire.HubDirectoryResponse
 directoryWith hub current context request = do

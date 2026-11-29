@@ -62,6 +62,12 @@ extension SignedDirectoryCheck on SignedDirectory {
                 ]).unlock,
             }
           : null,
+      homeHeard: fromHome
+          ? {
+              for (final heard in listed.heard)
+                heard.publicKey: heard.handshakeUnix.toInt() * 1000,
+            }
+          : null,
       rosterVersion: listed.rosterVersion,
       rosterDigest: listed.rosterDigest,
       at: now,
@@ -73,6 +79,7 @@ typedef Located = ({
   Map<String, String> endpoints,
   String? hub,
   Map<String, List<String>>? candidates,
+  Map<String, int>? homeHeard,
   Int64 rosterVersion,
   List<int> rosterDigest,
   DateTime at,

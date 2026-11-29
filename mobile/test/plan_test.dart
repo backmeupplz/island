@@ -90,6 +90,7 @@ void main() {
     endpoints: endpoints,
     hub: hub,
     candidates: null,
+    homeHeard: null,
     rosterVersion: Int64(2),
     rosterDigest: const <int>[],
     at: DateTime.now(),

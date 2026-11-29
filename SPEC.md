@@ -95,6 +95,11 @@ No traffic but the coordinator's messages ever reaches the edge.
     seconds and the hub carries the traffic meanwhile.
   - The apps listen on a fixed port, 51820 plus the last octet of their
     island address, so their candidates name a port that stays the same.
+- **Last heard.** The copy the hub serves itself also carries, for every
+  approved member and every machine it declares, the time of its last
+  handshake with the hub, zero when there was none. Like the candidates it
+  never reaches the edge, which would otherwise learn when each device was
+  last at home.
 - **The hub's own endpoint.** Home routers often offer neither UPnP nor
   NAT-PMP, so the hub asks two independent HTTPS services for the home line's
   address and signs it into the directory only when they agree. The apps take
@@ -390,6 +395,15 @@ Pure core first, tested on its own:
     address used (marked "(local)" for a private one), and the last answer,
     or, without a direct link, the plain reason ("no address outside home",
     "direct to <address> not answering"). Nothing hides behind a tap;
+  - a member or machine reached through home says when home last heard
+    from it, from the hub's own signed directory: `Via home · heard 20 s
+    ago` while that handshake is at most 180 seconds old, and `Offline since
+    14:05` (with the date when not today) after. 180 seconds is WireGuard's
+    reject-after time: a live peer keeps a 25-second keepalive and
+    handshakes again every two minutes, so its last handshake is never
+    older than that, and past it no session with home can carry a packet.
+    While home itself is silent the rows keep their old reasons, since then
+    nothing tells a gone member from a gone home;
   - opening the app shows the last status the tunnel's task saved and asks it
     for a fresh one, again whenever the app comes back to the foreground;
   - turn on and turn off;
@@ -664,9 +678,6 @@ One flake, one `nix flake check`, every operation a `nix run .#<task>`.
   it directly when it takes part), and while the hub is down only the local
   network reaches it. A port forwarded to it would give it direct links from
   anywhere; that is left for later.
-- Showing, for a machine or device reached through the hub, when the hub
-  last heard from it, carried in the hub's signed directory, so the app can
-  tell an indirect link from an absent one.
 
 ## Privacy
 

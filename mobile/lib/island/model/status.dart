@@ -77,6 +77,7 @@ sealed class Status with _$Status {
     String? edge,
     @Default(0) int edgeHeard,
     @Default(IListConst<FellowStatus>([])) IList<FellowStatus> fellows,
+    @Default(IMapConst<String, int>({})) IMap<String, int> homeHeard,
     String? failure,
     String? pairing,
     @Default(false) bool starting,
@@ -121,6 +122,13 @@ sealed class Status with _$Status {
         attempt: message["attempt"] as int? ?? 0,
         retryAt: message["retryAt"] as int? ?? 0,
         fellows: fellows.map(FellowStatus.fromMessage).nonNulls.toIList(),
+        homeHeard: switch (message["homeHeard"]) {
+          final Map<String, Object?> heard => {
+            for (final MapEntry(:key, :value) in heard.entries)
+              if (value case final int at) key: at,
+          }.lock,
+          _ => const IMapConst<String, int>({}),
+        },
       ),
     _ => const Status.stopped(),
   };
@@ -144,6 +152,7 @@ extension PlanMessage on Plan {
     "starting": restart.starting,
     "attempt": restart.attempt,
     "retryAt": restart.retryAt,
+    "homeHeard": homeHeard.unlock,
     "fellows": [
       for (final fellow in neighbours)
         FellowStatus(

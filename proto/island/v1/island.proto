@@ -286,6 +286,17 @@ message Directory {
   // while it does not know.
   string hub_host = 5;
   uint32 hub_port = 6;
+  // When the hub last completed a handshake with each approved member and
+  // each machine it declares, so a device can tell a member that is alive
+  // behind home from one that is gone; only in the directory the hub serves
+  // itself.
+  repeated Heard heard = 7;
+}
+
+message Heard {
+  string public_key = 1;
+  // Zero when the hub never had one.
+  int64 handshake_unix = 2;
 }
 
 message Seen {

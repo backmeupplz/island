@@ -61,6 +61,7 @@ abstract class Plan with _$Plan {
     @Default(false) bool hubFresh,
     @Default(false) bool hubSeen,
     @Default(IMapConst<String, int>({})) IMap<String, int> heard,
+    @Default(IMapConst<String, int>({})) IMap<String, int> homeHeard,
     @Default(ISetConst<String>({})) ISet<String> listed,
     @Default(false) bool listedFresh,
     DateTime? locatedAt,
@@ -133,6 +134,7 @@ abstract class Plan with _$Plan {
       }.toISet(),
       listedFresh: true,
       locatedAt: seen.at,
+      homeHeard: seen.homeHeard?.lock ?? homeHeard,
     );
   }
 

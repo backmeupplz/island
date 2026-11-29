@@ -16,6 +16,31 @@ extension HeardAgo on int {
     };
   }
 
+  String get since {
+    final at = DateTime.fromMillisecondsSinceEpoch(this);
+    final now = DateTime.now();
+    String two(int number) => number.toString().padLeft(2, "0");
+    final clock = "${two(at.hour)}:${two(at.minute)}";
+    return at.year == now.year && at.month == now.month && at.day == now.day
+        ? clock
+        : "${at.day} ${_months[at.month - 1]}, $clock";
+  }
+
+  static const _months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+
   bool get fresh =>
       this > 0 &&
       DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(this)) <

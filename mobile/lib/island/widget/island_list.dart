@@ -27,6 +27,8 @@ class IslandList extends StatelessWidget {
       for (final fellow in status.fellows)
         if (fellow.machine) fellow.publicKey: fellow,
     };
+    int fromHome(String publicKey) =>
+        status.home ? status.homeHeard[publicKey] ?? 0 : 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -68,14 +70,19 @@ class IslandList extends StatelessWidget {
             name: machine.name.isEmpty ? "Machine" : machine.name,
             address: machine.address,
             facts:
-                machines[machine.publicKey]?.facts ??
-                [
-                  "Via home",
-                  if (status.home)
-                    "no address outside home"
-                  else
-                    "home is not answering",
-                ],
+                machines[machine.publicKey]?.facts(
+                  fromHome(machine.publicKey),
+                ) ??
+                switch (fromHome(machine.publicKey)) {
+                  final heard when heard > 0 => heard.throughHome(),
+                  _ => [
+                    "Via home",
+                    if (status.home)
+                      "no address outside home"
+                    else
+                      "home is not answering",
+                  ],
+                },
           ),
         for (final member in members ?? const <Admitted>[])
           _Member(
@@ -84,10 +91,16 @@ class IslandList extends StatelessWidget {
             fellow: status.fellows.firstWhereOrNull(
               (each) => each.publicKey == member.publicKey,
             ),
+            fromHome: fromHome(member.publicKey),
           ),
         if (members == null)
           for (final fellow in status.fellows.where((each) => !each.machine))
-            _Member(name: fellow.name, address: fellow.address, fellow: fellow),
+            _Member(
+              name: fellow.name,
+              address: fellow.address,
+              fellow: fellow,
+              fromHome: fromHome(fellow.publicKey),
+            ),
       ],
     );
   }
@@ -117,16 +130,26 @@ class _Facts extends StatelessWidget {
 }
 
 class _Member extends StatelessWidget {
-  const _Member({required this.name, required this.address, this.fellow});
+  const _Member({
+    required this.name,
+    required this.address,
+    this.fellow,
+    this.fromHome = 0,
+  });
 
   final String name;
   final String address;
   final FellowStatus? fellow;
+  final int fromHome;
 
   @override
   Widget build(BuildContext context) => _Facts(
     name: name,
     address: address,
-    facts: fellow?.facts ?? const ["Offline", "not seen by home lately"],
+    facts:
+        fellow?.facts(fromHome) ??
+        (fromHome > 0
+            ? fromHome.throughHome()
+            : const ["Offline", "not seen by home lately"]),
   );
 }

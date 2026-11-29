@@ -39,6 +39,7 @@ void main() {
     endpoints: {serverKey: "192.168.1.1:40000"},
     hub: null,
     candidates: candidates,
+    homeHeard: null,
     rosterVersion: Int64(1),
     rosterDigest: const <int>[],
     at: DateTime.now(),
@@ -147,7 +148,7 @@ void main() {
         paired: true,
         endpoint: "192.168.1.23:51820",
         heard: now,
-      ).facts,
+      ).facts(),
       ["Direct", "192.168.1.23:51820 (local)", "just now"],
     );
     expect(
@@ -159,7 +160,7 @@ void main() {
         online: true,
         paired: true,
         endpoint: "192.168.1.20:41000",
-      ).facts,
+      ).facts(),
       ["Via home", "direct to 192.168.1.20:41000 (local) not answering"],
     );
     expect(
@@ -170,9 +171,51 @@ void main() {
         direct: false,
         online: true,
         paired: true,
-      ).facts,
+      ).facts(),
       ["Via home", "no address outside home"],
     );
+  });
+
+  test("a member behind home says when home last heard from it", () {
+    final now = DateTime.now();
+    const laptop = FellowStatus(
+      name: "laptop",
+      address: "10.66.0.23",
+      publicKey: "laptop=",
+      direct: false,
+      online: true,
+      paired: true,
+    );
+    expect(
+      laptop.facts(
+        now.subtract(const Duration(seconds: 20)).millisecondsSinceEpoch,
+      ),
+      ["Via home", "heard 20 s ago"],
+    );
+    expect(
+      laptop
+          .copyWith(endpoint: "198.51.100.7:51830")
+          .facts(now.millisecondsSinceEpoch),
+      [
+        "Via home",
+        "direct to 198.51.100.7:51830 not answering",
+        "heard just now",
+      ],
+    );
+    final gone = laptop.facts(
+      now.subtract(const Duration(minutes: 4)).millisecondsSinceEpoch,
+    );
+    expect(gone, hasLength(1));
+    expect(
+      gone.single,
+      matches(RegExp(r"^Offline since (\d+ [A-Z][a-z]{2}, )?\d\d:\d\d$")),
+    );
+    final status = Status.fromMessage({
+      "address": "10.66.0.22",
+      "fellows": <Object>[],
+      "homeHeard": {"laptop=": 1800000000000},
+    });
+    expect((status as StatusRunning).homeHeard["laptop="], 1800000000000);
   });
 
   test("a saved status shows at once, judged by how old its handshake is", () {
