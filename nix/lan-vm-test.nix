@@ -11,9 +11,10 @@ let
     edgeKey
     linkKey
     lockFiles
-    lockKeys
+    secondLockFiles
+    twoLockKeys
+    trustFileWith
     bring
-    trustFile
     hubPrivate
     edgePrivate
     ;
@@ -22,6 +23,8 @@ let
 
   machinePrivate = "MMU7SGVy+qsSkTrbajNp32ZqtcF3c1vUG06k4Fik038=";
   machineKey = "VP+pg0wkMLZpMtY6QedzJET/2I6+hc6sNZMDgIdd1jI=";
+  trustFile = trustFileWith twoLockKeys;
+
   machineLink = toString (
     pkgs.writeText "island-machine-psk" "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k="
   );
@@ -114,7 +117,7 @@ in
           dns = "10.66.0.1";
           hubPresharedKeyFile = linkKey;
           network = "/var/lib/island/network.json";
-          inherit lockKeys;
+          lockKeys = twoLockKeys;
         };
       };
 
@@ -152,7 +155,7 @@ in
           rotateEvery = 10;
           publicAddressSources = [ "file:///run/island-test/address" ];
           edgePresharedKeyFile = linkKey;
-          inherit lockKeys;
+          lockKeys = twoLockKeys;
           edge = {
             address = "10.66.0.3";
             publicKey = edgeKey;
@@ -228,6 +231,8 @@ in
     };
 
     testScript = ''
+      import base64
+      import hashlib
       import json
       import shlex
 
@@ -235,7 +240,7 @@ in
       edge.wait_for_unit("island-coordinator.service")
       hub.wait_for_unit("island-agent.service")
       hub.succeed("mkdir -p /run/island-test && echo 203.0.113.1 > /run/island-test/address")
-      hub.succeed("cp -r ${lockFiles} /root/lock && chmod -R u+w /root/lock")
+      hub.succeed("cp -r ${lockFiles} /root/lock && cp -r ${secondLockFiles} /root/second && chmod -R u+w /root/lock /root/second")
       edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'the hub moved'", timeout=60)
       kem = edge.succeed("base64 -w0 /var/lib/island/enrolment-kem/kem.pub").strip()
       hub.wait_for_file("/var/lib/island-agent/signing/ml-dsa.pub")
@@ -258,10 +263,12 @@ in
           "poolFirst": "10.66.0.10",
           "poolLast": "10.66.0.20",
           "machines": [{"name": "server", "address": "10.66.0.2", "publicKey": "${machineKey}"}],
-          "lockKeys": json.loads('${builtins.toJSON lockKeys}'),
+          "lockKeys": json.loads('${builtins.toJSON twoLockKeys}'),
       }
+      started = shlex.quote(json.dumps(dict(network, machines=[])))
       described = shlex.quote(json.dumps(network))
-      edge.succeed(f"echo {described} > /var/lib/island/network.json")
+      edge.succeed(f"echo {started} > /var/lib/island/network.json")
+      hub.succeed(f"echo {started} > /root/started.json && echo {described} > /root/with-server.json")
       server.succeed(f"mkdir -p /var/lib/island-machine && echo {described} > /var/lib/island-machine/network.json")
       server.succeed("systemctl restart island-machine")
       server.wait_for_unit("island-machine.service")
@@ -302,6 +309,57 @@ in
           assert 0 in tried, tried
           for machine in [alpha, beta]:
               machine.fail("journalctl -u island-follow | grep -q 'trying .* at 172.17.0.1:'")
+
+      def fields(data):
+          at = 0
+          while at < len(data):
+              tag, at = varint(data, at)
+              size, at = varint(data, at)
+              yield tag >> 3, data[at:at + size]
+              at += size
+
+      def varint(data, at):
+          value, shift = 0, 0
+          while True:
+              byte = data[at]
+              at += 1
+              value |= (byte & 0x7F) << shift
+              shift += 7
+              if byte < 0x80:
+                  return value, at
+
+      def deliver_from_edge(signed):
+          body = shlex.quote(json.dumps({"roster": signed}))
+          return edge.execute(f"echo {body} | ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d @ 10.66.0.1:740 island.v1.Hub/Deliver")[0]
+
+      with subtest("a machine added to the descriptor waits for two lock keys, and the edge cannot push it through"):
+          alpha.fail("wg show island peers | grep -qF '${machineKey}'")
+          held = alpha.succeed("sha256sum /root/network").split()[0]
+          approved = edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip().split("&network=")[1]
+          edge.succeed(f"echo {described} > /var/lib/island/network.json && systemctl restart island-coordinator")
+          edge.wait_for_unit("island-coordinator.service")
+          edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'Adds machine server · 10.66.0.2'", timeout=30)
+          assert edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip().split("&network=")[1] == approved
+          hub.succeed("echo yes | island network --trust ${trustFile} --lock /root/lock --from /root/started.json --out /root/proposal propose --network /root/with-server.json | grep -q 'signed once'")
+          version = hub.succeed("journalctl -u island-agent | grep -o 'roster version [0-9]* accepted' | tail -1").strip()
+          proposal = dict(fields(base64.b64decode(hub.succeed("base64 -w0 /root/proposal"))))
+          signed = {"roster": base64.b64encode(proposal[1]).decode(), "signer": base64.b64encode(proposal[2]).decode(), "ed25519Signature": base64.b64encode(proposal[3]).decode(), "mlDsaSignature": base64.b64encode(proposal[4]).decode(), "network": base64.b64encode(proposal[6]).decode()}
+          assert deliver_from_edge(signed) != 0
+          second = hashlib.sha256(base64.b64decode("${fixtures.secondLockEd25519}") + base64.b64decode("${fixtures.secondLockMlDsa}")).digest()
+          forged = dict(signed, countersignatures=[{"signer": base64.b64encode(second).decode(), "ed25519Signature": signed["ed25519Signature"], "mlDsaSignature": signed["mlDsaSignature"]}])
+          assert deliver_from_edge(forged) != 0
+          hub.succeed("journalctl -u island-agent | grep -q 'a roster was refused: Incomplete'")
+          assert hub.succeed("journalctl -u island-agent | grep -o 'roster version [0-9]* accepted' | tail -1").strip() == version
+          alpha.succeed(f"[ \"$(sha256sum /root/network | cut -d' ' -f1)\" = '{held}' ]")
+          alpha.fail("wg show island peers | grep -qF '${machineKey}'")
+
+      with subtest("approved by a second lock key, the new descriptor reaches members that joined from an invitation"):
+          hub.succeed("echo yes | island network --trust ${trustFile} --lock /root/second --from /root/started.json approve --proposal /root/proposal | grep -q 'the hub took roster version'")
+          for machine in [alpha, beta]:
+              machine.wait_until_succeeds("journalctl -u island-follow | grep -q 'the roster names another network descriptor: following it'", timeout=120)
+              machine.fail(f"[ \"$(sha256sum /root/network | cut -d' ' -f1)\" = '{held}' ]")
+          edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'roster version'", timeout=60)
+          edge.wait_until_succeeds(f"island-coordinator invite | awk '/^invite/ {{print $2}}' | grep -qv 'network={approved}'", timeout=60)
 
       with subtest("a member links directly with a machine that takes part, which the host configures"):
           direct(alpha, "${machineKey}", "10.66.0.2", "192.168.7.20")
