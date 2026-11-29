@@ -8,7 +8,7 @@ module Island.Server.Member
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (mapConcurrently_, race)
 import Control.Exception (throwIO)
-import Control.Monad (forever, unless, void)
+import Control.Monad (forever, replicateM_, unless, void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (fold)
 import Data.Map.Strict qualified as Map
@@ -118,7 +118,7 @@ followOnce journal Following{..} = do
       ( mapConcurrently_
           id
           [ streaming (calling remote "WatchMembers" Nothing \watched -> watched.watchMembers defMessage (meet mesh))
-          , forever (route mesh >> choose mesh >> threadDelay 5_000_000)
+          , forever (route mesh >> choose mesh >> replicateM_ 5 (threadDelay 1_000_000 >> route mesh))
           , forever (trySync (located mesh) >>= either (\failure -> journal.write ("the hub's directory was not read: " <> T.pack (show failure)) >> threadDelay 5_000_000) (const (threadDelay 30_000_000)))
           , forever (pairNeighbours mesh >> threadDelay 5_000_000)
           , forever (rollBack mesh >> threadDelay 15_000_000)

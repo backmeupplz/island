@@ -5,7 +5,7 @@ module Island.Server.Machine
 
 import Control.Concurrent (MVar, forkIO, newEmptyMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Exception (throwIO)
-import Control.Monad (forever, void)
+import Control.Monad (forever, replicateM_, void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (find, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -79,7 +79,7 @@ takePart journal serving stop network = do
     [Rpc.serveEndpoints (limited local Rpc.defaultSettings{Rpc.host = address, Rpc.port = port}) [Rpc.endpoint (machineServer mesh)]]
     [ every 30 (catchUp trust journal hub tables.roster)
     , every 30 (located mesh)
-    , every 5 (prune mesh >> route mesh >> choose mesh)
+    , every 1 (prune mesh >> route mesh >> choose mesh >> replicateM_ 4 (threadDelay 1_000_000 >> route mesh))
     , every 15 (rollBack mesh)
     , movedFrom tables.roster (encodeNetwork network) >>= \bytes -> writeIORef moved (Just bytes) >> void (tryPutMVar local ()) >> forever (threadDelay maxBound)
     ]
