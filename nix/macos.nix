@@ -7,6 +7,7 @@
 let
   xcodebuild = "/usr/bin/xcodebuild";
   copySdk = "${pkgs.rsync}/bin/rsync --archive --copy-unsafe-links --chmod=Du+rwx,Fu+rw";
+  release = "${pkgs.bash}/bin/bash ${./macos-release.sh}";
   needsAMac = task: ''
     set -euo pipefail
     printf '%s\n' '${task} needs a Mac: Xcode links and signs the bundle, and Xcode runs on macOS only.' >&2
@@ -78,10 +79,24 @@ let
     touch "''${apps[0]}"
     printf '%s\n' "''${apps[0]}"
   '';
+
+  distribution = ''
+    set -euo pipefail
+    cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
+    PATH=${pkgs.git}/bin:$PATH ${release} check
+    ${setup "macos-release"}
+    ${xcode "CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"}
+    PATH=${pkgs.git}/bin:$PATH ${release} package "''${apps[0]}" "$PWD/build/macos/release" "$PWD/build/macos/island-macos.dmg"
+  '';
 in
 {
   tasks.macos-app = {
     description = "Build the island app for macOS with its network extension, signed for development on this team's Macs; with mobile/assets/deployment.json it is pinned to that island, without it it joins any island from an invitation";
     body = if pkgs.stdenv.hostPlatform.isDarwin then development else needsAMac "macos-app";
+  };
+
+  tasks.macos-release = {
+    description = "Build island-macos.dmg for anyone: Developer ID signed with the hardened runtime, notarized and stapled";
+    body = if pkgs.stdenv.hostPlatform.isDarwin then distribution else needsAMac "macos-release";
   };
 }

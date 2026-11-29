@@ -237,10 +237,21 @@ signing key, keeps the island.
   `ISLAND_KEY_ALIAS` and `ISLAND_KEY_PASSWORD` to sign with your own key;
   without them it signs with the debug key.
 - **macOS:** `nix run .#macos-app` on a Mac with Xcode. The VPN runs as a
-  Network Extension, which must be signed by an Apple developer team: set
-  `ISLAND_DEVELOPMENT_TEAM` to your team ID. The bundle identifier is
-  `org.purplenoodlesoop.island`; change it in `mobile/macos` and
-  `mobile/android` if you publish your own build.
+  Network Extension system extension, which must be signed by an Apple
+  developer team: set `ISLAND_DEVELOPMENT_TEAM` to your team ID. This build
+  is signed for development: it runs on the Macs registered with that team,
+  from `/Applications`, and Xcode makes its development profiles (it needs
+  your Apple account in Xcode's settings). `nix run .#macos-release` makes
+  `mobile/build/macos/island-macos.dmg` that runs on any Mac; see
+  [Releasing the Mac app](#releasing-the-mac-app). The bundle identifiers
+  are `org.purplenoodlesoop.island` and
+  `org.purplenoodlesoop.island.tunnel.system`; change them in `mobile/macos`,
+  `nix/macos-release.sh` and `mobile/android` if you publish your own build.
+
+  On first start, macOS asks once to allow island's network extension: in
+  System Settings, General, Login Items & Extensions, Network Extensions
+  (Privacy & Security on macOS 13 and 14). The app says when it waits for
+  this and opens the pane.
 - **Linux:** `nix run .#linux-app` builds one self-extracting file,
   `mobile/build/linux/island-linux-x86_64-linux`, with the app, its libraries
   and the `island` command. The tunnel, the app's keys and secrets, and
@@ -271,6 +282,59 @@ nix run .#codegen      # regenerate protobuf code
 The NixOS VM tests start an edge, a hub and members, move the hub to a new
 address mid-test, enrol devices, play a hostile edge and check that the
 single-file bundles work on a machine without Nix.
+
+### Releasing the Mac app
+
+`nix run .#macos-release` stops before building and names whatever of this
+is missing. Do it once, on developer.apple.com and on the Mac that builds:
+
+1. **App IDs.** In Certificates, Identifiers & Profiles, Identifiers:
+   - `org.purplenoodlesoop.island`: tick **Network Extensions** and
+     **System Extension**, then Save.
+   - `org.purplenoodlesoop.island.tunnel.system` (register it with **+**,
+     App IDs, App, if it is not there yet): tick **Network Extensions**,
+     then Save.
+2. **Developer ID profiles.** In Profiles, **+**, Distribution,
+   **Developer ID**, then for each App ID pick it, pick your Developer ID
+   Application certificate, name it and Generate, and Download. Save them as
+
+   ```
+   ~/.config/island/macos/app.provisionprofile      # org.purplenoodlesoop.island
+   ~/.config/island/macos/tunnel.provisionprofile   # org.purplenoodlesoop.island.tunnel.system
+   ```
+
+   (`ISLAND_APP_PROFILE` and `ISLAND_TUNNEL_PROFILE` point elsewhere.)
+3. **Notarization credentials**, kept in the login keychain under a name of
+   your choice, here `island-notary`. Either an App Store Connect API key:
+   in App Store Connect, Users and Access, Integrations, App Store Connect
+   API, Team Keys, **+**, access **Developer**; download the `.p8` (it is
+   offered once) and note its Key ID and the Issuer ID above the list:
+
+   ```sh
+   xcrun notarytool store-credentials island-notary \
+     --key ~/Downloads/AuthKey_<KEY_ID>.p8 --key-id <KEY_ID> --issuer <ISSUER_ID>
+   ```
+
+   or an app-specific password from account.apple.com, Sign-In and
+   Security, App-Specific Passwords:
+
+   ```sh
+   xcrun notarytool store-credentials island-notary \
+     --apple-id <your Apple ID> --team-id <TEAM_ID> --password <app-specific password>
+   ```
+
+Then build, sign, notarize, staple and package:
+
+```sh
+ISLAND_DEVELOPMENT_TEAM=<TEAM_ID> ISLAND_NOTARY_PROFILE=island-notary \
+  nix run .#macos-release
+```
+
+It prints the path of `mobile/build/macos/island-macos.dmg`. Opening the
+disk image, dragging island to Applications and opening it is all a user
+does, besides allowing the network extension once. An earlier development
+build is replaced in place: the app removes its old VPN configuration and
+makes the new one, and keeps its keys, membership and lock key.
 
 CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-store --export` of the new `libwg-go` closure to a draft release and run the Seed cache workflow to push it to the island-vpn cache.
 
