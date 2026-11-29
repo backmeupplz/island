@@ -37,6 +37,7 @@ let
       version = "0.1.0.0";
       src = coreSource;
       doHaddock = false;
+      enableLibraryProfiling = false;
       libraryHaskellDepends = [
         base
         base16-bytestring
@@ -79,6 +80,7 @@ let
       version = "0.1.0.0";
       src = protoSource;
       doHaddock = false;
+      enableLibraryProfiling = false;
       libraryHaskellDepends = [
         base
         proto-lens-runtime
@@ -142,6 +144,7 @@ let
       version = "0.1.0.0";
       src = serverSource;
       doHaddock = false;
+      enableLibraryProfiling = false;
       isLibrary = true;
       isExecutable = true;
       libraryHaskellDepends = [

@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -O0 #-}
+
 module Island.Server.Config
   ( Machine (..)
   , Range (..)
