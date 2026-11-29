@@ -7,7 +7,7 @@
 }:
 let
   haskellPackages = import "${peculiar-rpc}/nix/haskell-packages.nix" { inherit lib pkgs; };
-  inherit (pkgs.haskell.lib.compose) overrideCabal;
+  inherit (pkgs.haskell.lib.compose) overrideCabal justStaticExecutables;
 
   messageLimit = overrideCabal (drv: {
     postPatch = (drv.postPatch or "") + ''
@@ -25,17 +25,23 @@ let
     protoHs = config.flake.packages.proto-hs;
   };
 
+  # What machines run: the programs alone, with the Haskell libraries linked
+  # in. The server derivation as built also installs its library and keeps
+  # GHC and every library output in its runtime closure, gigabytes that each
+  # machine running island would otherwise download and keep.
+  programs = justStaticExecutables island.server;
+
   cli = pkgs.runCommandLocal "island-cli" { meta.mainProgram = "island"; } ''
     mkdir -p "$out/bin"
-    cp ${island.server}/bin/island "$out/bin/island"
+    cp ${programs}/bin/island "$out/bin/island"
   '';
 in
 {
   flake.packages = {
     island-core = island.core;
     island-proto = island.proto;
-    island = island.server;
+    island = programs;
     island-cli = cli;
-    default = island.server;
+    default = programs;
   };
 }
