@@ -15,7 +15,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
 import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Base64.URL qualified as Base64Url
-import Data.Foldable (for_)
+import Data.Foldable (fold, for_)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
@@ -38,8 +38,8 @@ admin :: FilePath -> (IslandClient -> IO a) -> IO a
 admin socket call = Rpc.connect Rpc.defaultDialing (Rpc.Unix socket) \connection ->
   call (Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} (Rpc.Http2 connection Rpc.Grpc))
 
-invite :: FilePath -> Bool -> IO Wire.InviteResponse
-invite socket pin = admin socket \remote -> remote.invite (defMessage & #pin .~ pin)
+invite :: FilePath -> Bool -> Maybe T.Text -> IO Wire.InviteResponse
+invite socket pin address = admin socket \remote -> remote.invite (defMessage & #pin .~ pin & #address .~ fold address)
 
 revoke :: FilePath -> T.Text -> IO ()
 revoke socket key = admin socket \remote -> void (remote.revoke (defMessage & #publicKey .~ key))

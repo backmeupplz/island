@@ -26,7 +26,7 @@ import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Hub (hubEndpoint, observe)
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Server.Caller (addressOf, require, standingOf)
+import Island.Server.Caller (addressOf, invitationAddress, isLimited, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Capabilities (..), Edge (..), newEdge, reconcileEdge)
 import Island.Server.Enrol (enrolWith)
@@ -126,6 +126,7 @@ inviteWith :: Edge -> Rpc.Context -> Wire.InviteRequest -> IO Wire.InviteRespons
 inviteWith edge context request = do
   require edge ApprovedOnly context
   now <- edge.clock.now
+  fixed <- invitationAddress edge context now (request ^. #address)
   code <- edge.random.code
   open' <- Map.size . sweep now <$> readTVarIO edge.invitations
   when (open' >= 16) (Rpc.throwRpc Rpc.ResourceExhausted "too many invitations are open")
@@ -135,7 +136,7 @@ inviteWith edge context request = do
         if pinIsFree pin (sweep now taken) then pure pin else choose
   pin <- whenMaybe (request ^. #pin) choose
   invitation <- atomically do
-    (invitation, invitations) <- open now code pin . sweep now <$> readTVar edge.invitations
+    (invitation, invitations) <- open now code pin fixed . sweep now <$> readTVar edge.invitations
     writeTVar edge.invitations invitations
     pure invitation
   edge.journal.write "invitation opened"
@@ -160,7 +161,7 @@ watchMembersWith edge context _ send = do
         current <- readTVarIO edge.roster
         seen <- readTVarIO edge.endpoints
         offers <- atomically (offersFor edge me.publicKey)
-        let others = if caller == Approved then admittedOf edge current stored else []
+        let others = if caller == Approved && not (isLimited edge me.address) then admittedOf edge current stored else []
         published <- readTVarIO edge.directory
         send (neighboursMessage me.publicKey (if caller == Approved then others else []) seen & #maybe'roster .~ (if caller == Approved then fmap (.signed) current else Nothing) & #offers .~ offers & #maybe'directory .~ (if caller == Approved then published else Nothing))
       loop previous = do

@@ -23,6 +23,7 @@ data Invitation = Invitation
   , pin :: Maybe T.Text
   , expires :: Integer
   , wrongPins :: Int
+  , address :: Maybe T.Text
   }
   deriving stock (Eq, Show)
 
@@ -48,10 +49,10 @@ validPin pin = T.length pin == 4 && T.all isDigit pin
 pinIsFree :: T.Text -> Invitations -> Bool
 pinIsFree pin = all (\invitation -> invitation.pin /= Just pin)
 
-open :: Integer -> T.Text -> Maybe T.Text -> Invitations -> (Invitation, Invitations)
-open now code pin invitations = (invitation, Map.insert code invitation invitations)
+open :: Integer -> T.Text -> Maybe T.Text -> Maybe T.Text -> Invitations -> (Invitation, Invitations)
+open now code pin address invitations = (invitation, Map.insert code invitation invitations)
  where
-  invitation = Invitation{code, pin, expires = now + lifetime, wrongPins = 0}
+  invitation = Invitation{code, pin, expires = now + lifetime, wrongPins = 0, address}
 
 sweep :: Integer -> Invitations -> Invitations
 sweep now = Map.filter (\invitation -> invitation.expires > now && invitation.wrongPins < pinAttempts)

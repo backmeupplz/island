@@ -95,6 +95,7 @@ data Coordinator = Coordinator
   , rosterDigest :: Maybe T.Text
   , tunnel :: Maybe Tunnel
   , network :: Maybe FilePath
+  , limited :: Maybe [T.Text]
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Coordinator

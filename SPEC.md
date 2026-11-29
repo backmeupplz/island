@@ -685,6 +685,34 @@ so members on its network reach it without the hub:
   port can stay closed, because the machine dials its neighbours' candidates
   itself and their answers come back on that flow.
 
+## Limited members
+
+A member the owner wants to reach only some of the island, such as a
+guest's laptop, is **limited**: its island address is listed in the edge's
+configuration (`services.island.coordinator.limited`). The coordinator then:
+
+- gives a limited address out only to an invitation that names it.
+  `island-coordinator invite --address <address>` on the edge opens one; the
+  address must lie in the pool and be free, and no other open invitation may
+  name it. Only the edge's own command line, over the admin socket, may name
+  an address. The device that redeems it enrols at exactly that address, or
+  is refused if it was taken meanwhile. An ordinary invitation's allocation
+  skips every limited address, so the address is known before the device
+  enrols and stays its own;
+- relays a limited member's pair offers with the hub alone: an offer from it
+  to another member, or from another member to it, is refused, so it never
+  holds a pair key with anything but the hub and never has a direct link
+  with another member;
+- shows it no neighbours on `WatchMembers` (its roster, its offers and the
+  hub's directory still reach it, since it needs the hub's endpoint);
+- refuses its invitations, so it cannot bring in devices of its own.
+
+What a limited member reaches through the hub, and on each machine, is the
+hosts' firewalls to decide: the hub forwards its traffic only where the
+operator allows, and a machine taking part in direct links filters what it
+accepts from that address. The coordinator only keeps it from links that no
+firewall in the operator's hands could see.
+
 ## Against the edge
 
 The edge is usually a rented machine, so the island assumes it may be hostile. These

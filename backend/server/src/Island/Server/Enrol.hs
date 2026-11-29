@@ -14,13 +14,13 @@ import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Address (Address, Pool (..), allocate, parseAddress, renderAddress)
-import Island.Core.Invite (Attempt (..), redeem)
+import Island.Core.Address (Address, allocateOrdinary, fixedAt, parseAddress, renderAddress)
+import Island.Core.Invite (Attempt (..), Invitation (..), redeem)
 import Island.Core.Keys (Enrolled (..), enrolled, seal, unseal)
 import Island.Core.Mesh (label)
 import Island.Core.Roster (Policy (..), printableName)
-import Island.Server.Caller (addressOf)
-import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
+import Island.Server.Caller (addressOf, limitedAddresses, poolOf, takenBy)
+import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..), reconcileEdge)
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Kem (Encapsulated (..), decapsulate)
@@ -52,10 +52,10 @@ enrolWith edge context request = do
     (result, invitations) <- redeem now attempt <$> readTVar edge.invitations
     writeTVar edge.invitations invitations
     pure result
-  either (const refuse) (const (pure ())) redeemed
+  invitation <- either (const refuse) pure redeemed
   everyone <- edge.store.everyone
   when (Set.member key edge.trust.policy.reservedKeys || any (\stored -> stored.publicKey == key || label stored.name == Just labelled) everyone) refuse
-  address <- either (const (Rpc.throwRpc Rpc.ResourceExhausted "the island has no free address")) pure (allocateFor edge everyone)
+  address <- maybe (Rpc.throwRpc Rpc.ResourceExhausted "the island has no free address") pure (allocateFor edge everyone invitation.address)
   let stored = Stored{publicKey = key, name, address = renderAddress address, hubKey = "", edgeKey = keys.edge, edgeBase = keys.edge, joined = now}
   withMVar edge.writing \_ -> edge.store.admit stored
   reconcileEdge edge
@@ -78,17 +78,13 @@ throttle edge source = do
     pure (count < 10)
   unless allowed (Rpc.throwRpc Rpc.ResourceExhausted "too many enrolment attempts; try again later")
 
-allocateFor :: Edge -> [Stored] -> Either () Address
-allocateFor edge everyone = do
-  first <- maybe (Left ()) Right (parseAddress edge.config.pool.first)
-  final <- maybe (Left ()) Right (parseAddress edge.config.pool.last)
-  let taken =
-        Set.fromList
-          [ address
-          | text <- edge.config.hub.address : edge.config.edge.address : fmap (.address) edge.config.machines <> fmap (.address) everyone
-          , Just address <- [parseAddress text]
-          ]
-  either (const (Left ())) Right (allocate Pool{first, last = final} taken)
+allocateFor :: Edge -> [Stored] -> Maybe T.Text -> Maybe Address
+allocateFor edge everyone fixed = do
+  pool <- poolOf edge
+  let taken = takenBy edge everyone
+  case fixed of
+    Just text -> parseAddress text >>= eitherToMaybe . fixedAt pool taken
+    Nothing -> eitherToMaybe (allocateOrdinary pool (limitedAddresses edge) taken)
 
 membership :: Edge -> Stored -> Wire.Membership
 membership edge stored =

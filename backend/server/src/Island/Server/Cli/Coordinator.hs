@@ -45,7 +45,7 @@ data Installing = Installing
 data Command
   = Run FilePath
   | Install Installing
-  | Invite FilePath Bool
+  | Invite FilePath Bool (Maybe T.Text)
   | Revoke FilePath T.Text
   | Locks FilePath
   | KemKeygen FilePath
@@ -60,7 +60,7 @@ commands =
   hsubparser
     ( command "run" (info (Run <$> strArgument (metavar "CONFIG")) (progDesc "Serve the coordinator on the edge"))
         <> command "install" (info (Install <$> installing') (progDesc "Write the configuration and a hardened systemd unit, then start it"))
-        <> command "invite" (info (Invite <$> socket <*> switch (long "pin" <> help "Also accept four digits")) (progDesc "Open an invitation, from the edge itself"))
+        <> command "invite" (info (Invite <$> socket <*> switch (long "pin" <> help "Also accept four digits") <*> optional (strOption (long "address" <> metavar "ADDRESS" <> help "Enrol the invited device at this free address in the pool"))) (progDesc "Open an invitation, from the edge itself"))
         <> command "revoke" (info (Revoke <$> socket <*> strOption (long "public-key")) (progDesc "Remove a device no roster admits, from the edge itself"))
         <> command "locks" (info (Locks <$> socket) (progDesc "List the lock keys devices have offered, with their fingerprints"))
         <> command "kem-keygen" (info (KemKeygen <$> strOption (long "out")) (progDesc "Make the edge's static ML-KEM key for sealed enrolment and print its public half"))
@@ -98,8 +98,8 @@ commands =
 run :: Command -> IO ()
 run = \case
   Run path -> loaded path runCoordinator
-  Invite path pin -> do
-    invitation <- invite path pin
+  Invite path pin address -> do
+    invitation <- invite path pin address
     TIO.putStrLn ("code " <> invitation ^. #code)
     TIO.putStrLn ("pin " <> invitation ^. #pin)
     unless (T.null (invitation ^. #text)) do
@@ -151,6 +151,7 @@ install flags = do
           , rosterDigest = flags.pins.rosterDigest
           , tunnel
           , network = flags.network
+          , limited = Nothing
           }
   installUnit
     flags.placement

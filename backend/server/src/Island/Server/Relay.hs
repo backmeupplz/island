@@ -13,6 +13,8 @@ import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Authority (Caller (..))
+import Island.Core.Mesh (pairAllowed)
+import Island.Server.Caller (limitedKeys)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..), Offer (..))
 import Island.Server.Kem (ciphertextLength, publicKeyLength)
@@ -32,10 +34,12 @@ pairWith edge context request = do
   (me, _, caller) <- partyOf edge context
   unless (caller `elem` [Approved, Hub]) (Rpc.throwRpc Rpc.PermissionDenied "only approved members pair")
   approved <- approvedKeys <$> readTVarIO edge.roster
-  everyone <- Set.fromList . fmap (.publicKey) <$> edge.store.everyone
-  let peer = request ^. #peerKey
+  stored <- edge.store.everyone
+  let everyone = Set.fromList (fmap (.publicKey) stored)
+      peer = request ^. #peerKey
       known = peer == edge.config.hub.publicKey || Set.member peer (if lockdown edge.trust then approved else everyone)
   unless (known && peer /= me) (Rpc.throwRpc Rpc.NotFound "no approved member has this key")
+  unless (pairAllowed edge.config.hub.publicKey (limitedKeys edge stored) me peer) (Rpc.throwRpc Rpc.PermissionDenied "a limited member pairs only with the hub")
   unless (ByteString.length (request ^. #kemPublicKey) == publicKeyLength) (Rpc.throwRpc Rpc.InvalidArgument "the key is not an ML-KEM-768 encapsulation key")
   offer <- edge.random.rotation
   answer <- newEmptyTMVarIO

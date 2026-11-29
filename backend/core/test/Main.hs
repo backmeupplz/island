@@ -54,6 +54,53 @@ prop_allocate_skips_taken = withTests 1 $ property do
   allocate pool taken === Right (address "10.66.0.12")
   allocate pool (Set.insert (address "10.66.0.12") taken) === Left PoolExhausted
 
+prop_ordinary_allocation_skips_limited :: Property
+prop_ordinary_allocation_skips_limited = property do
+  firstOctet <- forAll (Gen.integral (Range.linear 1 200))
+  size <- forAll (Gen.integral (Range.linear 1 40))
+  let pool = Pool{first = Address firstOctet, last = Address (firstOctet + size)}
+      inPool = Gen.integral (Range.linear firstOctet (firstOctet + size))
+  limited <- Set.map Address <$> forAll (Gen.set (Range.linear 0 10) inPool)
+  taken <- Set.map Address <$> forAll (Gen.set (Range.linear 0 10) inPool)
+  case allocateOrdinary pool limited taken of
+    Right address -> do
+      assert (Set.notMember address limited)
+      assert (Set.notMember address taken)
+      assert (address >= pool.first && address <= pool.last)
+    Left PoolExhausted -> Set.size (Set.union limited taken) === fromIntegral size + 1
+
+prop_fixed_address_rules :: Property
+prop_fixed_address_rules = withTests 1 $ property do
+  let address = fromMaybe (Address 0) . parseAddress
+      pool = Pool{first = address "10.66.0.20", last = address "10.66.0.30"}
+      taken = Set.fromList [address "10.66.0.21"]
+  fixedAt pool taken (address "10.66.0.25") === Right (address "10.66.0.25")
+  fixedAt pool taken (address "10.66.0.21") === Left AddressTaken
+  fixedAt pool taken (address "10.66.0.19") === Left OutsidePool
+  fixedAt pool taken (address "10.66.0.31") === Left OutsidePool
+  fixedAt pool taken (address "10.66.0.20") === Right (address "10.66.0.20")
+  fixedAt pool taken (address "10.66.0.30") === Right (address "10.66.0.30")
+
+prop_limited_pairs_only_with_the_hub :: Property
+prop_limited_pairs_only_with_the_hub = property do
+  let key = Gen.text (Range.singleton 8) Gen.alphaNum
+  hub <- forAll key
+  a <- forAll (Gen.filter (/= hub) key)
+  b <- forAll (Gen.filter (`notElem` [hub, a]) key)
+  limitedA <- forAll Gen.bool
+  limitedB <- forAll Gen.bool
+  let limited = Set.fromList ([a | limitedA] <> [b | limitedB])
+  assert (pairAllowed hub limited a hub)
+  assert (pairAllowed hub limited hub a)
+  pairAllowed hub limited a b === not (limitedA || limitedB)
+  pairAllowed hub limited b a === not (limitedA || limitedB)
+
+prop_invitation_keeps_its_address :: Property
+prop_invitation_keeps_its_address = withTests 1 $ property do
+  let fixed = snd (open 0 "fixed" Nothing (Just "10.66.0.40") Map.empty)
+  fmap (.address) (fst (redeem 1 (ByCode "fixed") fixed)) === Right (Just "10.66.0.40")
+  fmap (.address) (fst (redeem 1 (ByCode "code") opened)) === Right Nothing
+
 dump :: T.Text
 dump =
   T.unlines
@@ -89,7 +136,7 @@ prop_observe = withTests 1 $ property do
   observe 40 (Just second) seen === Just Sighting{endpoint = second, since = 40}
 
 opened :: Invitations
-opened = snd (open 0 "code" (Just "1234") Map.empty)
+opened = snd (open 0 "code" (Just "1234") Nothing Map.empty)
 
 prop_code_is_single_use :: Property
 prop_code_is_single_use = withTests 1 $ property do
@@ -333,8 +380,8 @@ prop_call_tag_matches_the_reference = withTests 1 $ property do
 
 prop_wrong_pins_spare_code_only_invitations :: Property
 prop_wrong_pins_spare_code_only_invitations = withTests 1 $ property do
-  let quiet = snd (open 0 "qr" Nothing Map.empty)
-      both = snd (open 0 "pinned" (Just "1234") quiet)
+  let quiet = snd (open 0 "qr" Nothing Nothing Map.empty)
+      both = snd (open 0 "pinned" (Just "1234") Nothing quiet)
       wrong = "0000"
       after = foldl' (\invitations _ -> snd (redeem 1 (ByPin wrong) invitations)) both [1 .. pinAttempts]
   fst (redeem 1 (ByPin wrong) quiet) === Left UnknownInvitation

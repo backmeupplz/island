@@ -380,6 +380,10 @@ message InviteRequest {
   reserved "access";
   // Also accept the four digits; otherwise only the QR code's long code.
   bool pin = 2;
+  // The island address the device that redeems it enrols at, inside the pool
+  // and free. Only the edge's own command line may name one; empty means the
+  // next free address that is not limited.
+  string address = 3;
 }
 
 message InviteResponse {

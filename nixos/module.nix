@@ -91,7 +91,7 @@ let
       minRosterVersion = cfg.minRosterVersion;
       recoveryKey = cfg.recoveryKey;
       rosterDigest = cfg.rosterDigest;
-      inherit (cfg.coordinator) network;
+      inherit (cfg.coordinator) network limited;
     }
   );
 
@@ -236,6 +236,12 @@ in
         default = null;
         example = "/var/lib/island/network.json";
         description = "A file on the edge holding the network descriptor in the app's deployment.json form. The coordinator serves it to devices that join from an invitation, and `island-coordinator invite` prints the invitation as text and a QR code. It is read when asked for, so it can be put in place or replaced while the coordinator runs; one that does not decode, or names other keys than the edge holds, stops the coordinator at start.";
+      };
+      limited = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "10.66.0.40" ];
+        description = "Island addresses of limited members. The coordinator gives them out only to an invitation that names them (`island-coordinator invite --address`), relays their pair keys with the hub alone, never with another member, shows them no neighbours and lets them invite nobody. What they may reach through the hub and on each machine is the hosts' firewalls to decide.";
       };
       hubPresharedKeyFile = mkOption {
         type = types.nullOr types.str;

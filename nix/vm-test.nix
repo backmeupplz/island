@@ -73,6 +73,7 @@ in
               first = "10.66.0.10";
               last = "10.66.0.20";
             };
+            limited = [ "10.66.0.18" ];
             dns = "10.66.0.1";
             enrolment.tls = false;
             hubPresharedKeyFile = linkKey;
@@ -332,6 +333,18 @@ in
               laptop.execute(f"${join} /root/third flood --edge-kem {kem} --pin {wrong}")
           code = edge.succeed("island-coordinator invite | awk '/^code/ {print $2}'").strip()
           laptop.fail(f"${join} /root/third late --edge-kem {kem} --code {code}")
+
+      with subtest("an invitation that names an address enrols there, and the edge alone names one"):
+          edge.fail("island-coordinator invite --address 10.66.0.30")
+          edge.fail(f"island-coordinator invite --address {member_address}")
+          code = edge.succeed("island-coordinator invite --address 10.66.0.18 | awk '/^code/ {print $2}'").strip()
+          edge.fail("island-coordinator invite --address 10.66.0.18")
+          hub.succeed("wg genkey > /root/limited && chmod 600 /root/limited")
+          hub.succeed(f"${join} /root/limited limited --edge-kem {kem} --code {code} > /root/limited.json")
+          hub.succeed("[ \"$(jq -r .address /root/limited.json)\" = 10.66.0.18 ]")
+          limited = hub.succeed("wg pubkey < /root/limited").strip()
+          edge.succeed(f"wg show island allowed-ips | grep -F '{limited}' | grep -q '10.66.0.18/32'")
+          edge.succeed(f"island-coordinator revoke --public-key '{limited}'")
 
       with subtest("only callers holding their link's key are served, whatever their island address"):
           hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.3:7401 island.v1.Island/Members")

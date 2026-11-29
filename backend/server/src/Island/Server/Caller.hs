@@ -3,15 +3,25 @@ module Island.Server.Caller
   , standingOf
   , require
   , addressOf
+  , isLimited
+  , limitedAddresses
+  , limitedKeys
+  , poolOf
+  , takenBy
+  , invitationAddress
   ) where
 
 import Control.Concurrent.STM (readTVarIO)
+import Control.Monad (when)
 import Data.ByteString.Char8 qualified as Char8
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text qualified as T
+import Island.Core.Address (Address, FixedError (..), Pool (..), fixedAt, parseAddress, renderAddress)
 import Island.Core.Authority (Caller (..), Need, authorize)
+import Island.Core.Invite (Invitation (..), sweep)
 import Island.Core.Keys (callHeader, callMatches)
-import Island.Server.Config (Coordinator (..), Machine (..))
+import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
 import Island.Server.Edge (Edge (..))
 import Island.Server.Env (Clock (..))
 import Island.Server.Messages (dottedAddress)
@@ -62,3 +72,41 @@ addressOf :: Rpc.Context -> Maybe T.Text
 addressOf context = case context.peer of
   Just (SockAddrInet _ host) -> Just (dottedAddress host)
   _ -> Nothing
+
+limitedAddresses :: Edge -> Set.Set Address
+limitedAddresses edge = Set.fromList (mapMaybe parseAddress (fromMaybe [] edge.config.limited))
+
+isLimited :: Edge -> T.Text -> Bool
+isLimited edge text = any (`Set.member` limitedAddresses edge) (parseAddress text)
+
+limitedKeys :: Edge -> [Stored] -> Set.Set T.Text
+limitedKeys edge everyone = Set.fromList [stored.publicKey | stored <- everyone, isLimited edge stored.address]
+
+poolOf :: Edge -> Maybe Pool
+poolOf edge = Pool <$> parseAddress edge.config.pool.first <*> parseAddress edge.config.pool.last
+
+takenBy :: Edge -> [Stored] -> Set.Set Address
+takenBy edge everyone =
+  Set.fromList
+    ( mapMaybe
+        parseAddress
+        (edge.config.hub.address : edge.config.edge.address : fmap (.address) edge.config.machines <> fmap (.address) everyone)
+    )
+
+invitationAddress :: Edge -> Rpc.Context -> Integer -> T.Text -> IO (Maybe T.Text)
+invitationAddress edge context now text = do
+  caller <- callerOf edge context
+  when (caller /= Local && any (isLimited edge) (addressOf context)) (Rpc.throwRpc Rpc.PermissionDenied "a limited member cannot invite devices")
+  if
+    | T.null text -> pure Nothing
+    | caller /= Local -> Rpc.throwRpc Rpc.PermissionDenied "only the edge itself names an invitation's address"
+    | otherwise -> do
+        address <- maybe (Rpc.throwRpc Rpc.InvalidArgument "the address is not an IPv4 address") pure (parseAddress text)
+        pool <- maybe (Rpc.throwRpc Rpc.FailedPrecondition "the pool does not parse") pure (poolOf edge)
+        everyone <- edge.store.everyone
+        open <- sweep now <$> readTVarIO edge.invitations
+        when (any (\invitation -> invitation.address == Just (renderAddress address)) open) (Rpc.throwRpc Rpc.AlreadyExists "an open invitation already names the address")
+        case fixedAt pool (takenBy edge everyone) address of
+          Left OutsidePool -> Rpc.throwRpc Rpc.InvalidArgument "the address is outside the pool"
+          Left AddressTaken -> Rpc.throwRpc Rpc.AlreadyExists "the address is taken"
+          Right fixed -> pure (Just (renderAddress fixed))

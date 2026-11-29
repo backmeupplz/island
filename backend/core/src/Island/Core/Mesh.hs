@@ -4,6 +4,7 @@ module Island.Core.Mesh
   , fresh
   , direct
   , pairOf
+  , pairAllowed
   ) where
 
 import Data.Char (isAsciiLower, isDigit, toLower)
@@ -28,3 +29,7 @@ direct now handshakes = Set.fromList [key | (key, handshake) <- handshakes, fres
 
 pairOf :: T.Text -> T.Text -> (T.Text, T.Text)
 pairOf a b = (min a b, max a b)
+
+pairAllowed :: T.Text -> Set.Set T.Text -> T.Text -> T.Text -> Bool
+pairAllowed hub limited from to =
+  from == hub || to == hub || not (Set.member from limited || Set.member to limited)

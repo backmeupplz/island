@@ -2,9 +2,12 @@ module Island.Core.Address
   ( Address (..)
   , Pool (..)
   , AllocationError (..)
+  , FixedError (..)
   , parseAddress
   , renderAddress
   , allocate
+  , allocateOrdinary
+  , fixedAt
   ) where
 
 import Data.Bits (shift, (.&.), (.|.))
@@ -25,6 +28,11 @@ data Pool = Pool
 
 data AllocationError = PoolExhausted
   deriving stock (Eq, Show)
+
+data FixedError
+  = OutsidePool
+  | AddressTaken
+  deriving stock (Eq, Show, Enum, Bounded)
 
 parseAddress :: T.Text -> Maybe Address
 parseAddress text = case traverse octet (T.splitOn "." text) of
@@ -47,3 +55,12 @@ allocate pool taken =
 candidates :: Pool -> [Address]
 candidates pool = case (pool.first, pool.last) of
   (Address from, Address to) -> Address <$> [from .. to]
+
+allocateOrdinary :: Pool -> Set.Set Address -> Set.Set Address -> Either AllocationError Address
+allocateOrdinary pool limited taken = allocate pool (Set.union taken limited)
+
+fixedAt :: Pool -> Set.Set Address -> Address -> Either FixedError Address
+fixedAt pool taken address
+  | address < pool.first || address > pool.last = Left OutsidePool
+  | Set.member address taken = Left AddressTaken
+  | otherwise = Right address
