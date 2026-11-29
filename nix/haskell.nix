@@ -29,7 +29,8 @@ let
   # in. The server derivation as built also installs its library and keeps
   # GHC and every library output in its runtime closure, gigabytes that each
   # machine running island would otherwise download and keep.
-  programs = justStaticExecutables island.server;
+  programs =
+    if pkgs.stdenv.hostPlatform.isDarwin then island.server else justStaticExecutables island.server;
 
   cli = pkgs.runCommandLocal "island-cli" { meta.mainProgram = "island"; } ''
     mkdir -p "$out/bin"
