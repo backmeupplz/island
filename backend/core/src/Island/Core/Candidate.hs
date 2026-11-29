@@ -4,11 +4,15 @@ module Island.Core.Candidate
   , parseIp
   , islandWith
   , local
+  , private
   , within
   , near
   , accepted
   , candidatesOf
   , ladderOf
+  , observed
+  , shifted
+  , retryAfter
   , step
   , chosen
   , tryFor
@@ -22,7 +26,9 @@ import Data.Bits (shift, (.&.))
 import Data.ByteString qualified as ByteString
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Read qualified as Read
 import Data.Word (Word16, Word8)
@@ -95,6 +101,13 @@ local = \case
     first : _ -> first .&. 0xfe == 0xfc || first .&. 0xe0 == 0x20
     [] -> False
 
+private :: IpAddress -> Bool
+private = \case
+  V6 bytes -> case ByteString.unpack bytes of
+    first : _ -> first .&. 0xfe == 0xfc
+    [] -> False
+  address -> local address
+
 within :: Allowed -> IpAddress -> Bool
 within network address = sameFamily && (subnetOf Allowed{address, prefix = network.prefix}).address == (subnetOf network).address
  where
@@ -122,14 +135,28 @@ candidatesOf :: Allowed -> Word16 -> [IpAddress] -> [Endpoint]
 candidatesOf island port addresses = accepted island [Endpoint{host = renderIp address, port} | address <- addresses]
 
 ladderOf :: [IpAddress] -> Maybe Endpoint -> [Endpoint] -> Maybe Ladder
-ladderOf own public candidates = case nubOrd (close <> foldMap pure public <> far) of
+ladderOf own seen candidates = case nubOrd (close <> foldMap pure public <> far) of
   [] -> Nothing
   tries@(first : _) -> Just Ladder{tries, rest = fromMaybe first public}
  where
+  public = seen >>= observed candidates
   theirs = filter (all (`notElem` own) . parsed) candidates
   (close, far) = partition (\candidate -> any (\address -> any (near address) (parsed candidate)) own) theirs
   parsed :: Endpoint -> Maybe IpAddress
   parsed = parseIp . (.host)
+
+observed :: [Endpoint] -> Endpoint -> Maybe Endpoint
+observed candidates endpoint = case parseIp endpoint.host of
+  Just address | private address && not (any (same address) candidates) -> Nothing
+  _ -> Just endpoint
+ where
+  same address candidate = parseIp candidate.host == Just address && candidate.port == endpoint.port
+
+shifted :: Map.Map T.Text [Endpoint] -> Map.Map T.Text [Endpoint] -> [T.Text]
+shifted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> Set.fromList old /= Set.fromList new) before after))
+
+retryAfter :: Int -> Integer
+retryAfter failures = fromMaybe 60 (listToMaybe (drop (max 0 (failures - 1)) [5, 10, 20, 40, 60]))
 
 step :: Integer -> Integer -> Maybe Ladder -> Maybe Trial -> Maybe Trial
 step now handshake wanted previous = case wanted of

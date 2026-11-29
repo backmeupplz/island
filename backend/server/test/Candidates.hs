@@ -39,7 +39,7 @@ genSighting =
   dedupe = foldr (\endpoint kept -> endpoint : filter (/= endpoint) kept) []
 
 genView :: Integer -> Gen View
-genView now = View now <$> Gen.list (Range.linear 0 6) genSighting <*> Gen.word64 (Range.linear 0 99) <*> Gen.bytes (Range.singleton 32) <*> pure (Just ("203.0.113.4", 51820)) <*> Gen.list (Range.linear 0 6) ((,) <$> (TE.decodeUtf8 <$> Gen.utf8 (Range.singleton 8) Gen.alphaNum) <*> Gen.integral (Range.linear 0 now))
+genView now = View now <$> Gen.list (Range.linear 0 6) genSighting <*> Gen.word64 (Range.linear 0 99) <*> Gen.bytes (Range.singleton 32) <*> pure (Just ("203.0.113.4", 51820)) <*> Gen.list (Range.linear 0 6) ((,) <$> (TE.decodeUtf8 <$> Gen.utf8 (Range.singleton 8) Gen.alphaNum) <*> Gen.integral (Range.linear 0 now)) <*> Gen.list (Range.linear 0 4) genLocal
 
 prop_signed_candidates_reach_members_unchanged :: Property
 prop_signed_candidates_reach_members_unchanged = withTests 20 $ property do
@@ -49,6 +49,7 @@ prop_signed_candidates_reach_members_unchanged = withTests 20 $ property do
   directory <- evalMaybe =<< evalIO (verifyDirectory public 1_800_000_000 signed)
   sightingsOf (islandWith "10.66.0.1" 24) directory === view.seen
   [(entry ^. #publicKey, fromIntegral (entry ^. #handshakeUnix)) | entry <- directory ^. #heard] === view.heard
+  [Endpoint (entry ^. #host) (fromIntegral (entry ^. #port)) | entry <- directory ^. #hubCandidates] === view.near
 
 prop_altered_candidates_are_refused :: Property
 prop_altered_candidates_are_refused = withTests 20 $ property do
@@ -70,7 +71,7 @@ prop_a_member_reads_only_local_candidates :: Property
 prop_a_member_reads_only_local_candidates = withTests 1 $ property do
   (public, private) <- evalMaybe =<< evalIO lockKeyPair
   let offered = [Endpoint "192.168.1.23" 51820, Endpoint "203.0.113.9" 51820, Endpoint "10.66.0.40" 51820, Endpoint "fe80::1" 51820]
-      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered] 3 (ByteString.replicate 32 1) Nothing [("member", 1_799_999_990)]
+      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered] 3 (ByteString.replicate 32 1) Nothing [("member", 1_799_999_990)] [Endpoint "192.168.1.2" 51820]
   signed <- evalMaybe =<< evalIO (signView private view)
   directory <- evalMaybe =<< evalIO (verifyDirectory public 1_800_000_000 signed)
   fmap (.candidates) (sightingsOf (islandWith "10.66.0.1" 24) directory) === [[Endpoint "192.168.1.23" 51820]]

@@ -12,6 +12,8 @@ module Island.Server.Sightings
 import Control.Applicative ((<|>))
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', readTVarIO)
 import Data.ByteString qualified as ByteString
+import Data.Either (fromRight)
+import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -20,7 +22,7 @@ import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Word (Word64)
-import Island.Core.Candidate (accepted, islandWith)
+import Island.Core.Candidate (accepted, candidatesOf, islandWith)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Roster (Admitted (..), Roster (..), directoryBytes, rosterDigest)
 import Island.Core.WireGuard (Allowed)
@@ -28,6 +30,7 @@ import Island.Server.Caller (addressOf)
 import Island.Server.Config (Agent (..), Machine (..))
 import Island.Server.Env (Clock (..), systemClock)
 import Island.Server.Hub (Hub (..))
+import Island.Server.Kernel (localAddresses)
 import Island.Server.Lock (LockPrivate, LockPublic, Signature (..), sign, verify)
 import Island.Server.Roster (Verified (..))
 import Island.Server.Wg (Wg (..))
@@ -49,6 +52,7 @@ data View = View
   , digest :: ByteString.ByteString
   , hub :: Maybe (T.Text, Int)
   , heard :: [(T.Text, Integer)]
+  , near :: [Endpoint]
   }
   deriving stock (Eq, Show)
 
@@ -64,6 +68,7 @@ signView private view = do
               & #hubHost .~ maybe "" fst view.hub
               & #hubPort .~ maybe 0 (fromIntegral . snd) view.hub
               & #heard .~ [defMessage & #publicKey .~ key & #handshakeUnix .~ fromIntegral at | (key, at) <- view.heard]
+              & #hubCandidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- view.near]
               :: Wire.Directory
           )
   fmap (\signature -> defMessage & #directory .~ directory & #ed25519Signature .~ signature.ed25519 & #mlDsaSignature .~ signature.mlDsa) <$> sign private (directoryBytes directory)
@@ -96,6 +101,8 @@ viewOf hub held local = do
   states <- hub.wg.peers hub.config.interface
   endpoint <- readTVarIO hub.publicEndpoint
   reported <- if local then Map.filter (\(_, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
+  addresses <- if local then fromRight [] <$> localAddresses hub.config.interface else pure []
+  port <- if local then eitherToMaybe <$> hub.wg.listenPort hub.config.interface else pure Nothing
   let declared = Set.fromList [machine.publicKey | machine <- hub.config.machines, machine.publicKey /= hub.config.edge.publicKey]
       approved = Set.fromList (fmap (.publicKey) members) <> Set.intersection declared (Map.keysSet reported)
       seen =
@@ -114,7 +121,8 @@ viewOf hub held local = do
         , Set.member state.publicKey (Set.fromList (fmap (.publicKey) members) <> declared)
         ]
       (version, digest) = maybe (0, mempty) (\verified -> (verified.roster.version, rosterDigest (verified.signed ^. #roster))) held
-  pure View{issued = now, seen, version, digest, hub = endpoint, heard}
+      near = foldMap (\at -> candidatesOf (islandOf hub.config) (fromIntegral at) addresses) port
+  pure View{issued = now, seen, version, digest, hub = endpoint, heard, near}
 
 directoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubDirectoryRequest -> IO Wire.HubDirectoryResponse
 directoryWith hub current context request = do

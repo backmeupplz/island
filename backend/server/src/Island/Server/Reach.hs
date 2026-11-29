@@ -13,7 +13,8 @@ import Data.Map.Strict qualified as Map
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
-import Island.Core.Candidate (candidatesOf, chosen, ladderOf, step)
+import Data.Text qualified as T
+import Island.Core.Candidate (candidatesOf, chosen, ladderOf, shifted, step)
 import Island.Core.Dump (Endpoint (..), renderEndpoint)
 import Island.Core.Mesh (direct)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
@@ -36,10 +37,20 @@ located mesh = do
     Nothing -> mesh.journal.write "the hub's directory did not verify"
     Just directory -> do
       let sightings = [sighting | sighting <- sightingsOf mesh.island directory, sighting.publicKey /= mesh.own]
+          listed = Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- sightings]
+      before <- readTVarIO mesh.tables.candidates
+      routed <- readTVarIO mesh.tables.routed
+      let moved = shifted before listed
       atomically do
-        writeTVar mesh.tables.candidates (Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- sightings])
+        writeTVar mesh.tables.candidates listed
+        modifyTVar' mesh.tables.trials (`Map.withoutKeys` Set.fromList moved)
+        modifyTVar' mesh.tables.left (Map.union (Map.fromList [(peer, now) | peer <- moved]))
+        modifyTVar' mesh.tables.routed (`Set.difference` Set.fromList moved)
         writeTVar mesh.tables.taking (Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- sightings, Map.member sighting.publicKey mesh.machines])
         modifyTVar' mesh.tables.endpoints (Map.union (Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- sightings, Map.notMember sighting.publicKey mesh.machines]))
+      for_ [peer | peer <- moved, Set.member peer routed] \peer -> do
+        report mesh (mesh.wg.clearRoute mesh.interface peer)
+        mesh.journal.write ("the hub lists " <> peer <> " on another network: through the hub until it answers there")
 
 choose :: Mesh -> IO ()
 choose mesh = do
@@ -47,7 +58,7 @@ choose mesh = do
   kept <- readTVarIO mesh.tables.pairs
   own <- readTVarIO mesh.tables.addresses
   local <- readTVarIO mesh.tables.candidates
-  seen <- handshakes mesh
+  seen <- since mesh
   now <- systemClock.now
   for_ (Map.keys (Map.restrictKeys wanted (Map.keysSet kept))) \peer -> do
     public <- publicOf mesh peer
@@ -55,6 +66,9 @@ choose mesh = do
     let after = step now (sum (lookup peer seen)) (ladderOf own public (Map.findWithDefault [] peer local)) before
     atomically (modifyTVar' mesh.tables.trials (Map.alter (const after) peer))
     for_ after \trial -> when (fmap chosen before /= Just (chosen trial)) do
+      for_ (Map.lookup peer kept) \psk -> do
+        report mesh (mesh.wg.removePeer mesh.interface peer)
+        report mesh (mesh.wg.setKey mesh.interface peer psk)
       report mesh (mesh.wg.setEndpoint mesh.interface peer (chosen trial) (Just 5))
       mesh.journal.write ("trying " <> peer <> " at " <> renderEndpoint (chosen trial))
 
@@ -63,7 +77,7 @@ route mesh = do
   wanted <- neighbours mesh
   kept <- readTVarIO mesh.tables.pairs
   let known = Map.restrictKeys wanted (Map.keysSet kept)
-  seen <- handshakes mesh
+  seen <- since mesh
   now <- systemClock.now
   let fresh = direct now [(key, handshake) | (key, handshake) <- seen, Map.member key known]
   current <- readTVarIO mesh.tables.routed
@@ -73,3 +87,9 @@ route mesh = do
       report mesh (if should then mesh.wg.setRoute mesh.interface key address else mesh.wg.clearRoute mesh.interface key)
       mesh.journal.write ((if should then "direct to " else "through the hub to ") <> address)
   atomically (writeTVar mesh.tables.routed fresh)
+
+since :: Mesh -> IO [(T.Text, Integer)]
+since mesh = do
+  seen <- handshakes mesh
+  left <- readTVarIO mesh.tables.left
+  pure [(peer, if any (>= handshake) (Map.lookup peer left) then 0 else handshake) | (peer, handshake) <- seen]

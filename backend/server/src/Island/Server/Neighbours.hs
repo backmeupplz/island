@@ -30,7 +30,7 @@ import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Candidate (Trial, chosen)
+import Island.Core.Candidate (Trial, chosen, observed, retryAfter)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Keys (answerBytes, answerProof, identityProof, offerDigest, offerProof, paired)
 import Island.Core.Roster (Admitted (..), Roster (..))
@@ -76,6 +76,8 @@ data Tables = Tables
   , taking :: TVar (Map.Map T.Text Endpoint)
   , trials :: TVar (Map.Map T.Text Trial)
   , addresses :: TVar [IpAddress]
+  , left :: TVar (Map.Map T.Text Integer)
+  , failures :: TVar (Map.Map T.Text (Int, Integer))
   }
 
 newTables :: IO Tables
@@ -92,6 +94,8 @@ newTables =
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
     <*> newTVarIO []
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
 
 neighbours :: Mesh -> IO (Map.Map T.Text T.Text)
 neighbours mesh = do
@@ -101,7 +105,10 @@ neighbours mesh = do
   pure (Map.filterWithKey (\key _ -> key `notElem` (mesh.own : mesh.fixed)) (members <> Map.restrictKeys mesh.machines (Map.keysSet taking)))
 
 publicOf :: Mesh -> T.Text -> IO (Maybe Endpoint)
-publicOf mesh peer = (<|>) . Map.lookup peer <$> readTVarIO mesh.tables.endpoints <*> (Map.lookup peer <$> readTVarIO mesh.tables.taking)
+publicOf mesh peer = do
+  seen <- (<|>) . Map.lookup peer <$> readTVarIO mesh.tables.endpoints <*> (Map.lookup peer <$> readTVarIO mesh.tables.taking)
+  local <- Map.findWithDefault [] peer <$> readTVarIO mesh.tables.candidates
+  pure (seen >>= observed local)
 
 install :: Mesh -> T.Text -> IO ()
 install mesh peer = do
@@ -132,6 +139,8 @@ prune mesh = do
     atomically do
       modifyTVar' mesh.tables.pairs (Map.delete gone)
       modifyTVar' mesh.tables.trials (Map.delete gone)
+      modifyTVar' mesh.tables.left (Map.delete gone)
+      modifyTVar' mesh.tables.failures (Map.delete gone)
     report mesh (mesh.wg.removePeer mesh.interface gone)
 
 forget :: Mesh -> IO ()
@@ -180,7 +189,8 @@ pairNeighbours mesh = do
   wanted <- neighbours mesh
   kept <- readTVarIO mesh.tables.pairs
   now <- systemClock.now
-  for_ [peer | peer <- Map.keys wanted, Map.notMember peer kept, mesh.own < peer || Map.member peer mesh.machines] \peer -> do
+  waiting <- readTVarIO mesh.tables.failures
+  for_ [peer | peer <- Map.keys wanted, Map.notMember peer kept, mesh.own < peer || Map.member peer mesh.machines, all ((<= now) . snd) (Map.lookup peer waiting)] \peer -> do
     outcome <- trySync do
       (public, private) <- keyPair >>= either (throwIO . userError . show) pure
       previous <- currentKey mesh peer
@@ -195,7 +205,13 @@ pairNeighbours mesh = do
       unless proven (throwIO (userError "the answer carries no valid proof"))
       secret <- decapsulate private (response ^. #kemCiphertext) >>= either (throwIO . userError . show) pure
       either (throwIO . userError . show) (adopt mesh peer previous) (paired mesh.own peer secret)
-    either (\failure -> mesh.journal.write ("pairing with a neighbour failed: " <> T.pack (show failure))) pure outcome
+    case outcome of
+      Left failure -> do
+        let failed = maybe 1 ((+ 1) . fst) (Map.lookup peer waiting)
+            wait = retryAfter failed
+        atomically (modifyTVar' mesh.tables.failures (Map.insert peer (failed, now + wait)))
+        mesh.journal.write ("pairing with a neighbour failed: " <> T.pack (show failure) <> "; trying again in " <> T.pack (show wait) <> " s")
+      Right () -> atomically (modifyTVar' mesh.tables.failures (Map.delete peer))
 
 rollBack :: Mesh -> IO ()
 rollBack mesh = do

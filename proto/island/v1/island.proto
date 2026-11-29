@@ -312,6 +312,7 @@ message Directory {
   // behind home from one that is gone; only in the directory the hub serves
   // itself.
   repeated Heard heard = 7;
+  repeated Candidate hub_candidates = 8;
 }
 
 message Heard {

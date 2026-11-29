@@ -2,6 +2,7 @@ module Main (main) where
 
 import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Hedgehog
@@ -105,3 +106,37 @@ prop_a_fresh_handshake_holds_the_endpoint = property do
   Candidate.step (now + 500) answered (Just ladder) Nothing === Nothing
   Candidate.step (now + 500) 0 (Just other) (Just trial) === Just (if other == ladder then trial{index = 2, since = now + 500} else Trial{ladder = other, index = 0, since = now + 500})
   Candidate.step now 0 Nothing (Just trial) === Nothing
+
+prop_an_endpoint_the_hub_only_saw_on_its_own_network_is_no_rung :: Property
+prop_an_endpoint_the_hub_only_saw_on_its_own_network_is_no_rung = withTests 1 $ property do
+  let ip = fromMaybe (V4 mempty) . Candidate.parseIp
+      at host = Endpoint{host, port = 51842}
+      router = at "192.168.1.1"
+      own = [at "192.168.1.47"]
+  Candidate.observed own router === Nothing
+  Candidate.observed own (at "192.168.1.47") === Just (at "192.168.1.47")
+  Candidate.observed own Endpoint{host = "192.168.1.47", port = 40000} === Nothing
+  Candidate.observed [] (at "fd00::7") === Nothing
+  Candidate.observed [] (at "203.0.113.9") === Just (at "203.0.113.9")
+  Candidate.observed [] (at "2001:db8::9") === Just (at "2001:db8::9")
+  Candidate.ladderOf [ip "192.168.1.40"] (Just router) own === Just Ladder{tries = own, rest = at "192.168.1.47"}
+  Candidate.ladderOf [ip "192.168.1.40"] (Just router) [] === Nothing
+
+prop_an_observed_endpoint_is_kept_only_when_public_or_reported :: Property
+prop_an_observed_endpoint_is_kept_only_when_public_or_reported = property do
+  endpoint <- forAll genEndpoint
+  reported <- forAll (Gen.list (Range.linear 0 4) genEndpoint)
+  let address = fromMaybe (V4 mempty) (Candidate.parseIp endpoint.host)
+  Candidate.observed reported endpoint === if Candidate.private address && endpoint `notElem` reported then Nothing else Just endpoint
+
+prop_a_peer_whose_candidates_change_is_named :: Property
+prop_a_peer_whose_candidates_change_is_named = withTests 1 $ property do
+  let at host = Endpoint{host, port = 51841}
+      before = Map.fromList [("laptop", [at "192.168.1.23"]), ("phone", [at "192.168.1.21", at "fd00::21"]), ("server", [at "192.168.1.20"])]
+      after = Map.fromList [("laptop", [at "10.120.7.9"]), ("phone", [at "fd00::21", at "192.168.1.21"]), ("tablet", [at "192.168.1.24"])]
+  Candidate.shifted before after === ["laptop"]
+  Candidate.shifted Map.empty after === []
+
+prop_a_failed_pairing_waits_longer_each_time :: Property
+prop_a_failed_pairing_waits_longer_each_time = withTests 1 $ property do
+  fmap Candidate.retryAfter [1 .. 7] === [5, 10, 20, 40, 60, 60, 60]

@@ -12,7 +12,7 @@ import Data.Bits ((.|.))
 import Data.ByteString qualified as ByteString
 import Data.Foldable (fold, for_, traverse_)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Read qualified as Read
@@ -84,7 +84,8 @@ applyQuick interface edge previous quick = try do
       wanted = [if Set.member peer.publicKey unmoved && Set.member update.publicKey known then PeerUpdate{publicKey = update.publicKey, remove = update.remove, presharedKey = update.presharedKey, endpoint = Nothing, keepalive = update.keepalive, allowed = update.allowed} else update | (peer, update) <- zip quick.peers made]
       keys = Set.fromList (fmap (.publicKey) wanted)
       stale = [(peerUpdate old.publicKey){remove = True} | old <- existing.peers, Set.notMember old.publicKey keys]
-  kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = fromIntegral <$> quick.listenPort, peers = stale <> wanted})
+      moved = [(peerUpdate update.publicKey){remove = True} | isJust previous, update <- wanted, Set.member update.publicKey known, isJust update.endpoint]
+  kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = fromIntegral <$> quick.listenPort, peers = stale <> moved <> wanted})
   held <- addressesOn index <$> routed dumpAddressKind dumpFlags dumpRequest
   for_ addresses (routed addressKind (ackFlag .|. createFlag .|. replaceFlag) . newAddress index)
   for_ held \entry -> unless (entry `elem` addresses) (void (routed deleteAddressKind ackFlag (newAddress index entry)))
