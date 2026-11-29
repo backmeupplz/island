@@ -26,7 +26,7 @@ import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Hub (hubEndpoint, observe)
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Server.Caller (addressOf, invitationAddress, isLimited, require, standingOf)
+import Island.Server.Caller (addressOf, invitationAddress, isLimited, replacedFor, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Capabilities (..), Edge (..), newEdge, reconcileEdge)
 import Island.Server.Enrol (enrolWith)
@@ -126,7 +126,7 @@ inviteWith :: Edge -> Rpc.Context -> Wire.InviteRequest -> IO Wire.InviteRespons
 inviteWith edge context request = do
   require edge ApprovedOnly context
   now <- edge.clock.now
-  fixed <- invitationAddress edge context now (request ^. #address)
+  fixed <- invitationAddress edge context now (request ^. #address) (request ^. #slot)
   code <- edge.random.code
   open' <- Map.size . sweep now <$> readTVarIO edge.invitations
   when (open' >= 16) (Rpc.throwRpc Rpc.ResourceExhausted "too many invitations are open")
@@ -136,7 +136,7 @@ inviteWith edge context request = do
         if pinIsFree pin (sweep now taken) then pure pin else choose
   pin <- whenMaybe (request ^. #pin) choose
   invitation <- atomically do
-    (invitation, invitations) <- open now code pin fixed . sweep now <$> readTVar edge.invitations
+    (invitation, invitations) <- open now code pin fixed . replacedFor (request ^. #slot) fixed . sweep now <$> readTVar edge.invitations
     writeTVar edge.invitations invitations
     pure invitation
   edge.journal.write "invitation opened"

@@ -9,17 +9,21 @@ module Island.Server.Caller
   , poolOf
   , takenBy
   , invitationAddress
+  , freeSlots
+  , replacedFor
   ) where
 
 import Control.Concurrent.STM (readTVarIO)
-import Control.Monad (when)
+import Control.Monad (unless, when)
 import Data.ByteString.Char8 qualified as Char8
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Foldable (fold)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Address (Address, FixedError (..), Pool (..), fixedAt, parseAddress, renderAddress)
 import Island.Core.Authority (Caller (..), Need, authorize)
-import Island.Core.Invite (Invitation (..), sweep)
+import Island.Core.Invite (Invitation (..), Invitations, sweep)
 import Island.Core.Keys (callHeader, callMatches)
 import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
 import Island.Server.Edge (Edge (..))
@@ -74,7 +78,7 @@ addressOf context = case context.peer of
   _ -> Nothing
 
 limitedAddresses :: Edge -> Set.Set Address
-limitedAddresses edge = Set.fromList (mapMaybe parseAddress (fromMaybe [] edge.config.limited))
+limitedAddresses edge = Set.fromList (mapMaybe parseAddress (foldMap Map.elems edge.config.limited))
 
 isLimited :: Edge -> T.Text -> Bool
 isLimited edge text = any (`Set.member` limitedAddresses edge) (parseAddress text)
@@ -93,11 +97,29 @@ takenBy edge everyone =
         (edge.config.hub.address : edge.config.edge.address : fmap (.address) edge.config.machines <> fmap (.address) everyone)
     )
 
-invitationAddress :: Edge -> Rpc.Context -> Integer -> T.Text -> IO (Maybe T.Text)
-invitationAddress edge context now text = do
+freeSlots :: Edge -> [Stored] -> [(T.Text, T.Text)]
+freeSlots edge everyone =
+  [ (name, renderAddress address)
+  | pool <- foldMap pure (poolOf edge)
+  , (name, text) <- foldMap Map.toList edge.config.limited
+  , Just declared <- [parseAddress text]
+  , Right address <- [fixedAt pool (takenBy edge everyone) declared]
+  ]
+
+replacedFor :: T.Text -> Maybe T.Text -> Invitations -> Invitations
+replacedFor slot fixed
+  | T.null slot = id
+  | otherwise = Map.filter (\held -> held.address /= fixed)
+
+invitationAddress :: Edge -> Rpc.Context -> Integer -> T.Text -> T.Text -> IO (Maybe T.Text)
+invitationAddress edge context now text slot = do
   caller <- callerOf edge context
   when (caller /= Local && any (isLimited edge) (addressOf context)) (Rpc.throwRpc Rpc.PermissionDenied "a limited member cannot invite devices")
   if
+    | not (T.null slot) -> do
+        unless (Map.member slot (fold edge.config.limited)) (Rpc.throwRpc Rpc.NotFound "no limited device has this name")
+        everyone <- edge.store.everyone
+        maybe (Rpc.throwRpc Rpc.AlreadyExists "this device has already joined") (pure . Just) (lookup slot (freeSlots edge everyone))
     | T.null text -> pure Nothing
     | caller /= Local -> Rpc.throwRpc Rpc.PermissionDenied "only the edge itself names an invitation's address"
     | otherwise -> do

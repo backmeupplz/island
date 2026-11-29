@@ -73,7 +73,7 @@ in
               first = "10.66.0.10";
               last = "10.66.0.20";
             };
-            limited = [ "10.66.0.18" ];
+            limited.guest = "10.66.0.18";
             dns = "10.66.0.1";
             enrolment.tls = false;
             hubPresharedKeyFile = linkKey;
@@ -128,6 +128,9 @@ in
     };
 
     testScript = ''
+      import base64
+      import hashlib
+      import hmac
       import json
       import shlex
 
@@ -345,6 +348,39 @@ in
           limited = hub.succeed("wg pubkey < /root/limited").strip()
           edge.succeed(f"wg show island allowed-ips | grep -F '{limited}' | grep -q '10.66.0.18/32'")
           edge.succeed(f"island-coordinator revoke --public-key '{limited}'")
+
+      def call(machine, method, body):
+          base = base64.b64decode(machine.succeed("jq -r .edge.presharedKey /root/membership.json").strip())
+          unix = edge.succeed("date +%s").strip()
+          prk = hmac.new(b"", base, hashlib.sha256).digest()
+          key = hmac.new(prk, b"island/v1 calls\x01", hashlib.sha256).digest()
+          path = f"/island.v1.Island/{method}"
+          tag = hmac.new(key, b"island/v1 call\x00" + path.encode() + b"\x00" + unix.encode(), hashlib.sha256).hexdigest()
+          return machine.execute(f"${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -H 'island-call: {unix}.{tag}' -import-path ${../proto} -proto island/v1/island.proto -d {shlex.quote(json.dumps(body))} 10.66.0.3:7400 island.v1.Island/{method}")
+
+      def slots(machine):
+          status, out = call(machine, "Members", {})
+          assert status == 0, out
+          return json.loads(out).get("limitedSlots", [])
+
+      with subtest("a member invites a declared limited device by its name, and a joined one is not offered again"):
+          assert slots(member) == [{"name": "guest", "address": "10.66.0.18"}], slots(member)
+          status, _ = call(member, "Invite", {"slot": "stranger"})
+          assert status != 0
+          status, _ = call(member, "Invite", {"slot": "guest"})
+          assert status == 0
+          status, out = call(member, "Invite", {"slot": "guest", "pin": True})
+          assert status == 0, out
+          code = json.loads(out)["code"]
+          status, _ = call(member, "Invite", {"address": "10.66.0.18"})
+          assert status != 0
+          hub.succeed(f"${join} /root/limited guest --edge-kem {kem} --code {code} > /root/guest.json")
+          hub.succeed("[ \"$(jq -r .address /root/guest.json)\" = 10.66.0.18 ]")
+          assert slots(member) == [], slots(member)
+          status, _ = call(member, "Invite", {"slot": "guest"})
+          assert status != 0
+          guest = hub.succeed("wg pubkey < /root/limited").strip()
+          edge.succeed(f"island-coordinator revoke --public-key '{guest}'")
 
       with subtest("only callers holding their link's key are served, whatever their island address"):
           hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.3:7401 island.v1.Island/Members")

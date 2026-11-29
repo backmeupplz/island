@@ -384,6 +384,12 @@ message InviteRequest {
   // and free. Only the edge's own command line may name one; empty means the
   // next free address that is not limited.
   string address = 3;
+  string slot = 4;
+}
+
+message LimitedSlot {
+  string name = 1;
+  string address = 2;
 }
 
 message InviteResponse {
@@ -421,6 +427,7 @@ message MembersResponse {
   // configured with when it differs from the approved one, then those members
   // offered. Unsigned: nothing takes effect until two trusted devices approve.
   repeated bytes offered_networks = 5;
+  repeated LimitedSlot limited_slots = 6;
 }
 
 message WatchMembersRequest {}

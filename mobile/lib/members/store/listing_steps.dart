@@ -49,6 +49,7 @@ extension ListingSteps on StoreAcc<Listing> {
             if (built == null || !each.sameContent(built))
               NetworkOffer(network: each, fromBuild: false),
         ].toIList(),
+        slots: response.limitedSlots.toIList(),
         proposal: response.hasProposal() ? response.proposal : null,
         problem: problem,
         detail: detail,

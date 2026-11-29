@@ -20,7 +20,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Roster (Admitted (..), LockKey (..), Roster (..), printableName)
-import Island.Server.Caller (addressOf, callerOf, require)
+import Island.Server.Caller (addressOf, callerOf, freeSlots, isLimited, require)
 import Island.Server.Config (Coordinator (..))
 import Island.Server.Edge (Edge (..))
 import Island.Server.Env (Journal (..))
@@ -139,4 +139,5 @@ membersWith edge context _ = do
         & #maybe'proposal .~ (if caller == Waiting then Nothing else proposal)
         & #offeredLockKeys .~ mapMaybe (eitherToMaybe . decodeMessage) offered
         & #offeredNetworks .~ maybe id (\bytes -> (bytes :) . filter (/= bytes)) configured offeredNetworks
+        & #limitedSlots .~ (if caller `elem` [Approved, Local] && not (any (isLimited edge) (addressOf context)) then [defMessage & #name .~ name & #address .~ address | (name, address) <- freeSlots edge listed] else [])
     )

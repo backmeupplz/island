@@ -15,6 +15,7 @@ module Island.Server.Config
 
 import Data.Aeson (FromJSON, ToJSON, eitherDecodeFileStrict)
 import Data.Either.Extra (mapLeft)
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Word (Word64)
 import GHC.Generics (Generic, Generically (..))
@@ -95,7 +96,7 @@ data Coordinator = Coordinator
   , rosterDigest :: Maybe T.Text
   , tunnel :: Maybe Tunnel
   , network :: Maybe FilePath
-  , limited :: Maybe [T.Text]
+  , limited :: Maybe (Map.Map T.Text T.Text)
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Coordinator

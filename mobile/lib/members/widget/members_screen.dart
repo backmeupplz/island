@@ -94,7 +94,7 @@ class _Listed extends StatelessWidget {
         const SizedBox(height: 28),
         FilledButton(
           onPressed: () {
-            inviteAsked(Caffeine.of(context));
+            inviteAsked(Caffeine.of(context), "");
             Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const InviteScreen()),
             );

@@ -694,17 +694,25 @@ so members on its network reach it without the hub:
 ## Limited members
 
 A member the owner wants to reach only some of the island, such as a
-guest's laptop, is **limited**: its island address is listed in the edge's
-configuration (`services.island.coordinator.limited`). The coordinator then:
+guest's laptop, is **limited**: it is declared by name with its island
+address in the edge's configuration (`services.island.coordinator.limited`).
+The coordinator then:
 
-- gives a limited address out only to an invitation that names it.
-  `island-coordinator invite --address <address>` on the edge opens one; the
-  address must lie in the pool and be free, and no other open invitation may
-  name it. Only the edge's own command line, over the admin socket, may name
-  an address. The device that redeems it enrols at exactly that address, or
-  is refused if it was taken meanwhile. An ordinary invitation's allocation
-  skips every limited address, so the address is known before the device
-  enrols and stays its own;
+- lists each declared name whose address is still free, in the pool and not
+  enrolled, to approved members that are not limited themselves, with the
+  members on `Members`. The apps' "Add a device" offers those names beside
+  an ordinary invitation; choosing one opens an invitation for that name,
+  which replaces any invitation still open for it. A name already enrolled
+  is not offered, and an invitation for it is refused. Joining and the
+  owner's approval are the same as for any device;
+- gives a limited address out only to an invitation for its name. The edge's
+  command line can still open one by address, `island-coordinator invite
+  --address <address>`, over the admin socket; only it may name an address
+  directly, and no other open invitation may name it. The device that
+  redeems it enrols at exactly that address, or is refused if it was taken
+  meanwhile. An ordinary invitation's allocation skips every limited
+  address, so the address is known before the device enrols and stays its
+  own;
 - relays a limited member's pair offers with the hub alone: an offer from it
   to another member, or from another member to it, is refused, so it never
   holds a pair key with anything but the hub and never has a direct link

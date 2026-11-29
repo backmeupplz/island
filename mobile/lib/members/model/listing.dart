@@ -9,11 +9,12 @@ part "listing.freezed.dart";
 sealed class Inviting with _$Inviting {
   const factory Inviting.idle() = InvitingIdle;
 
-  const factory Inviting.working() = InvitingWorking;
+  const factory Inviting.working({String? slot}) = InvitingWorking;
 
-  const factory Inviting.open(InviteResponse invitation) = InvitingOpen;
+  const factory Inviting.open(InviteResponse invitation, {String? slot}) =
+      InvitingOpen;
 
-  const factory Inviting.failed(String detail) = InvitingFailed;
+  const factory Inviting.failed(String detail, {String? slot}) = InvitingFailed;
 }
 
 @freezed
@@ -32,6 +33,7 @@ sealed class Listing with _$Listing {
     required IList<Member> members,
     required IList<LockKey> offered,
     @Default(IListConst<NetworkOffer>([])) IList<NetworkOffer> networks,
+    @Default(IListConst<LimitedSlot>([])) IList<LimitedSlot> slots,
     SignedRoster? proposal,
     String? problem,
     String? detail,

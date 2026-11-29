@@ -1,4 +1,5 @@
 import "package:caffeine/caffeine.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:island/app/details.dart";
 import "package:island/app/screen_body.dart";
@@ -7,6 +8,7 @@ import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/members/model/listing.dart";
 import "package:island/members/store/inviting.dart";
+import "package:island/members/store/members.dart";
 import "package:material_ui/material_ui.dart";
 import "package:qr_flutter/qr_flutter.dart";
 
@@ -14,12 +16,29 @@ class InviteScreen extends StatelessWidget {
   const InviteScreen({super.key});
 
   @override
+  Widget build(BuildContext context) => InviteView(
+    state: context.state(inviting),
+    slots: switch (context.state(listing)) {
+      ListingListed(:final slots) => slots,
+      _ => const IListConst<LimitedSlot>([]),
+    },
+  );
+}
+
+class InviteView extends StatelessWidget {
+  const InviteView({required this.state, required this.slots, super.key});
+
+  final Inviting state;
+
+  final IList<LimitedSlot> slots;
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text("Add a device")),
-    body: switch (context.state(inviting)) {
+    body: switch (state) {
       InvitingIdle() ||
       InvitingWorking() => const Center(child: CircularProgressIndicator()),
-      InvitingFailed(:final detail) => ScreenBody(
+      InvitingFailed(:final detail, :final slot) => ScreenBody(
         spacing: 8,
         children: [
           Text(
@@ -29,20 +48,63 @@ class InviteScreen extends StatelessWidget {
           Details(detail),
           const Spacer(),
           FilledButton(
-            onPressed: () => inviteAsked(Caffeine.of(context)),
+            onPressed: () => inviteAsked(Caffeine.of(context), slot ?? ""),
             child: const Text("Try again"),
           ),
         ],
       ),
-      InvitingOpen(:final invitation) => _Open(invitation: invitation),
+      InvitingOpen(:final invitation, :final slot) => _Open(
+        invitation: invitation,
+        slot: slot,
+        slots: slots,
+      ),
     },
   );
 }
 
+class _For extends StatelessWidget {
+  const _For({required this.slot, required this.slots});
+
+  final String? slot;
+
+  final IList<LimitedSlot> slots;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (name, label) in [
+          (null, "Any device"),
+          for (final each in slots) (each.name, each.name),
+        ])
+          ChoiceChip(
+            label: Text(label),
+            selected: slot == name,
+            selectedColor: colors.primary.withValues(alpha: 0.12),
+            checkmarkColor: colors.primary,
+            side: BorderSide(color: colors.outlineVariant),
+            onSelected: (_) {
+              if (slot != name) {
+                inviteAsked(Caffeine.of(context), name ?? "");
+              }
+            },
+          ),
+      ],
+    );
+  }
+}
+
 class _Open extends StatelessWidget {
-  const _Open({required this.invitation});
+  const _Open({required this.invitation, this.slot, required this.slots});
 
   final InviteResponse invitation;
+
+  final String? slot;
+
+  final IList<LimitedSlot> slots;
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +124,7 @@ class _Open extends StatelessWidget {
     return ScreenBody(
       spacing: 24,
       children: [
+        if (slots.isNotEmpty || slot != null) _For(slot: slot, slots: slots),
         Text(
           "Install island on the new device, open it and scan this code.",
           style: Theme.of(context).textTheme.bodyLarge
@@ -77,10 +140,13 @@ class _Open extends StatelessWidget {
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: QrImageView(
-                data: text,
-                size: 208,
-                padding: EdgeInsets.zero,
+              child: SizedBox.square(
+                dimension: 208,
+                child: QrImageView(
+                  data: text,
+                  size: 208,
+                  padding: EdgeInsets.zero,
+                ),
               ),
             ),
           ),

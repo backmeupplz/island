@@ -126,13 +126,13 @@ return failed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  idle,TResult Function()?  working,TResult Function( InviteResponse invitation)?  open,TResult Function( String detail)?  failed,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  idle,TResult Function( String? slot)?  working,TResult Function( InviteResponse invitation,  String? slot)?  open,TResult Function( String detail,  String? slot)?  failed,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case InvitingIdle() when idle != null:
 return idle();case InvitingWorking() when working != null:
-return working();case InvitingOpen() when open != null:
-return open(_that.invitation);case InvitingFailed() when failed != null:
-return failed(_that.detail);case _:
+return working(_that.slot);case InvitingOpen() when open != null:
+return open(_that.invitation,_that.slot);case InvitingFailed() when failed != null:
+return failed(_that.detail,_that.slot);case _:
   return orElse();
 
 }
@@ -150,13 +150,13 @@ return failed(_that.detail);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  idle,required TResult Function()  working,required TResult Function( InviteResponse invitation)  open,required TResult Function( String detail)  failed,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  idle,required TResult Function( String? slot)  working,required TResult Function( InviteResponse invitation,  String? slot)  open,required TResult Function( String detail,  String? slot)  failed,}) {final _that = this;
 switch (_that) {
 case InvitingIdle():
 return idle();case InvitingWorking():
-return working();case InvitingOpen():
-return open(_that.invitation);case InvitingFailed():
-return failed(_that.detail);}
+return working(_that.slot);case InvitingOpen():
+return open(_that.invitation,_that.slot);case InvitingFailed():
+return failed(_that.detail,_that.slot);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -170,13 +170,13 @@ return failed(_that.detail);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  idle,TResult? Function()?  working,TResult? Function( InviteResponse invitation)?  open,TResult? Function( String detail)?  failed,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  idle,TResult? Function( String? slot)?  working,TResult? Function( InviteResponse invitation,  String? slot)?  open,TResult? Function( String detail,  String? slot)?  failed,}) {final _that = this;
 switch (_that) {
 case InvitingIdle() when idle != null:
 return idle();case InvitingWorking() when working != null:
-return working();case InvitingOpen() when open != null:
-return open(_that.invitation);case InvitingFailed() when failed != null:
-return failed(_that.detail);case _:
+return working(_that.slot);case InvitingOpen() when open != null:
+return open(_that.invitation,_that.slot);case InvitingFailed() when failed != null:
+return failed(_that.detail,_that.slot);case _:
   return null;
 
 }
@@ -220,42 +220,79 @@ String toString() {
 
 
 class InvitingWorking implements Inviting {
-  const InvitingWorking();
+  const InvitingWorking({this.slot});
   
 
+ final  String? slot;
 
-
+/// Create a copy of Inviting
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$InvitingWorkingCopyWith<InvitingWorking> get copyWith => _$InvitingWorkingCopyWithImpl<InvitingWorking>(this, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is InvitingWorking);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is InvitingWorking&&(identical(other.slot, slot) || other.slot == slot));
 }
 
 
 @override
-int get hashCode => runtimeType.hashCode;
+int get hashCode {
+    return Object.hash(runtimeType,slot);
+}
 
 @override
 String toString() {
-    return 'Inviting.working()';
+    return 'Inviting.working(slot: $slot)';
 }
 
 
 }
 
+/// @nodoc
+abstract mixin class $InvitingWorkingCopyWith<$Res> implements $InvitingCopyWith<$Res> {
+  factory $InvitingWorkingCopyWith(InvitingWorking value, $Res Function(InvitingWorking) _then) = _$InvitingWorkingCopyWithImpl;
+@useResult
+$Res call({
+ String? slot
+});
 
 
+
+
+}
+/// @nodoc
+class _$InvitingWorkingCopyWithImpl<$Res>
+    implements $InvitingWorkingCopyWith<$Res> {
+  _$InvitingWorkingCopyWithImpl(this._self, this._then);
+
+  final InvitingWorking _self;
+  final $Res Function(InvitingWorking) _then;
+
+/// Create a copy of Inviting
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? slot = freezed,}) {
+  return _then(InvitingWorking(
+slot: freezed == slot ? _self.slot : slot // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+
+}
 
 /// @nodoc
 
 
 class InvitingOpen implements Inviting {
-  const InvitingOpen(this.invitation);
+  const InvitingOpen(this.invitation, {this.slot});
   
 
  final  InviteResponse invitation;
+ final  String? slot;
 
 /// Create a copy of Inviting
 /// with the given fields replaced by the non-null parameter values.
@@ -267,18 +304,18 @@ $InvitingOpenCopyWith<InvitingOpen> get copyWith => _$InvitingOpenCopyWithImpl<I
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is InvitingOpen&&(identical(other.invitation, invitation) || other.invitation == invitation));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is InvitingOpen&&(identical(other.invitation, invitation) || other.invitation == invitation)&&(identical(other.slot, slot) || other.slot == slot));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,invitation);
+    return Object.hash(runtimeType,invitation,slot);
 }
 
 @override
 String toString() {
-    return 'Inviting.open(invitation: $invitation)';
+    return 'Inviting.open(invitation: $invitation, slot: $slot)';
 }
 
 
@@ -289,7 +326,7 @@ abstract mixin class $InvitingOpenCopyWith<$Res> implements $InvitingCopyWith<$R
   factory $InvitingOpenCopyWith(InvitingOpen value, $Res Function(InvitingOpen) _then) = _$InvitingOpenCopyWithImpl;
 @useResult
 $Res call({
- InviteResponse invitation
+ InviteResponse invitation, String? slot
 });
 
 
@@ -306,10 +343,11 @@ class _$InvitingOpenCopyWithImpl<$Res>
 
 /// Create a copy of Inviting
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? invitation = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? invitation = null,Object? slot = freezed,}) {
   return _then(InvitingOpen(
 null == invitation ? _self.invitation : invitation // ignore: cast_nullable_to_non_nullable
-as InviteResponse,
+as InviteResponse,slot: freezed == slot ? _self.slot : slot // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -320,10 +358,11 @@ as InviteResponse,
 
 
 class InvitingFailed implements Inviting {
-  const InvitingFailed(this.detail);
+  const InvitingFailed(this.detail, {this.slot});
   
 
  final  String detail;
+ final  String? slot;
 
 /// Create a copy of Inviting
 /// with the given fields replaced by the non-null parameter values.
@@ -335,18 +374,18 @@ $InvitingFailedCopyWith<InvitingFailed> get copyWith => _$InvitingFailedCopyWith
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is InvitingFailed&&(identical(other.detail, detail) || other.detail == detail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is InvitingFailed&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.slot, slot) || other.slot == slot));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,detail);
+    return Object.hash(runtimeType,detail,slot);
 }
 
 @override
 String toString() {
-    return 'Inviting.failed(detail: $detail)';
+    return 'Inviting.failed(detail: $detail, slot: $slot)';
 }
 
 
@@ -357,7 +396,7 @@ abstract mixin class $InvitingFailedCopyWith<$Res> implements $InvitingCopyWith<
   factory $InvitingFailedCopyWith(InvitingFailed value, $Res Function(InvitingFailed) _then) = _$InvitingFailedCopyWithImpl;
 @useResult
 $Res call({
- String detail
+ String detail, String? slot
 });
 
 
@@ -374,10 +413,11 @@ class _$InvitingFailedCopyWithImpl<$Res>
 
 /// Create a copy of Inviting
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? detail = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? detail = null,Object? slot = freezed,}) {
   return _then(InvitingFailed(
 null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
-as String,
+as String,slot: freezed == slot ? _self.slot : slot // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -780,11 +820,11 @@ return failed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  loading,TResult Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult Function( String detail)?  failed,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  loading,TResult Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  IList<LimitedSlot> slots,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult Function( String detail)?  failed,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ListingLoading() when loading != null:
 return loading();case ListingListed() when listed != null:
-return listed(_that.members,_that.offered,_that.networks,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
+return listed(_that.members,_that.offered,_that.networks,_that.slots,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
 return failed(_that.detail);case _:
   return orElse();
 
@@ -803,11 +843,11 @@ return failed(_that.detail);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  loading,required TResult Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)  listed,required TResult Function( String detail)  failed,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  loading,required TResult Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  IList<LimitedSlot> slots,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)  listed,required TResult Function( String detail)  failed,}) {final _that = this;
 switch (_that) {
 case ListingLoading():
 return loading();case ListingListed():
-return listed(_that.members,_that.offered,_that.networks,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed():
+return listed(_that.members,_that.offered,_that.networks,_that.slots,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed():
 return failed(_that.detail);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -822,11 +862,11 @@ return failed(_that.detail);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  loading,TResult? Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult? Function( String detail)?  failed,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  loading,TResult? Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  IList<LimitedSlot> slots,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult? Function( String detail)?  failed,}) {final _that = this;
 switch (_that) {
 case ListingLoading() when loading != null:
 return loading();case ListingListed() when listed != null:
-return listed(_that.members,_that.offered,_that.networks,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
+return listed(_that.members,_that.offered,_that.networks,_that.slots,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
 return failed(_that.detail);case _:
   return null;
 
@@ -871,12 +911,13 @@ String toString() {
 
 
 class ListingListed implements Listing {
-  const ListingListed({required this.members, required this.offered, this.networks = const IListConst<NetworkOffer>([]), this.proposal, this.problem, this.detail, this.working});
+  const ListingListed({required this.members, required this.offered, this.networks = const IListConst<NetworkOffer>([]), this.slots = const IListConst<LimitedSlot>([]), this.proposal, this.problem, this.detail, this.working});
   
 
  final  IList<Member> members;
  final  IList<LockKey> offered;
 @JsonKey() final  IList<NetworkOffer> networks;
+@JsonKey() final  IList<LimitedSlot> slots;
  final  SignedRoster? proposal;
  final  String? problem;
  final  String? detail;
@@ -892,18 +933,18 @@ $ListingListedCopyWith<ListingListed> get copyWith => _$ListingListedCopyWithImp
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is ListingListed&&const DeepCollectionEquality().equals(other.members, members)&&const DeepCollectionEquality().equals(other.offered, offered)&&const DeepCollectionEquality().equals(other.networks, networks)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.problem, problem) || other.problem == problem)&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.working, working) || other.working == working));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ListingListed&&const DeepCollectionEquality().equals(other.members, members)&&const DeepCollectionEquality().equals(other.offered, offered)&&const DeepCollectionEquality().equals(other.networks, networks)&&const DeepCollectionEquality().equals(other.slots, slots)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.problem, problem) || other.problem == problem)&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.working, working) || other.working == working));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(members),const DeepCollectionEquality().hash(offered),const DeepCollectionEquality().hash(networks),proposal,problem,detail,working);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(members),const DeepCollectionEquality().hash(offered),const DeepCollectionEquality().hash(networks),const DeepCollectionEquality().hash(slots),proposal,problem,detail,working);
 }
 
 @override
 String toString() {
-    return 'Listing.listed(members: $members, offered: $offered, networks: $networks, proposal: $proposal, problem: $problem, detail: $detail, working: $working)';
+    return 'Listing.listed(members: $members, offered: $offered, networks: $networks, slots: $slots, proposal: $proposal, problem: $problem, detail: $detail, working: $working)';
 }
 
 
@@ -914,7 +955,7 @@ abstract mixin class $ListingListedCopyWith<$Res> implements $ListingCopyWith<$R
   factory $ListingListedCopyWith(ListingListed value, $Res Function(ListingListed) _then) = _$ListingListedCopyWithImpl;
 @useResult
 $Res call({
- IList<Member> members, IList<LockKey> offered, IList<NetworkOffer> networks, SignedRoster? proposal, String? problem, String? detail, String? working
+ IList<Member> members, IList<LockKey> offered, IList<NetworkOffer> networks, IList<LimitedSlot> slots, SignedRoster? proposal, String? problem, String? detail, String? working
 });
 
 
@@ -931,12 +972,13 @@ class _$ListingListedCopyWithImpl<$Res>
 
 /// Create a copy of Listing
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? members = null,Object? offered = null,Object? networks = null,Object? proposal = freezed,Object? problem = freezed,Object? detail = freezed,Object? working = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? members = null,Object? offered = null,Object? networks = null,Object? slots = null,Object? proposal = freezed,Object? problem = freezed,Object? detail = freezed,Object? working = freezed,}) {
   return _then(ListingListed(
 members: null == members ? _self.members : members // ignore: cast_nullable_to_non_nullable
 as IList<Member>,offered: null == offered ? _self.offered : offered // ignore: cast_nullable_to_non_nullable
 as IList<LockKey>,networks: null == networks ? _self.networks : networks // ignore: cast_nullable_to_non_nullable
-as IList<NetworkOffer>,proposal: freezed == proposal ? _self.proposal : proposal // ignore: cast_nullable_to_non_nullable
+as IList<NetworkOffer>,slots: null == slots ? _self.slots : slots // ignore: cast_nullable_to_non_nullable
+as IList<LimitedSlot>,proposal: freezed == proposal ? _self.proposal : proposal // ignore: cast_nullable_to_non_nullable
 as SignedRoster?,problem: freezed == problem ? _self.problem : problem // ignore: cast_nullable_to_non_nullable
 as String?,detail: freezed == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String?,working: freezed == working ? _self.working : working // ignore: cast_nullable_to_non_nullable
