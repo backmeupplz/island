@@ -24,7 +24,9 @@ import Island.Server.Caller (addressOf, callerOf, require)
 import Island.Server.Config (Coordinator (..))
 import Island.Server.Edge (Edge (..))
 import Island.Server.Env (Journal (..))
+import Island.Server.Network (networkDigest)
 import Island.Server.Roster (RosterProblem (..), Verified (..), approvedKeys, fromWireLock, lockdown, verifySigned, wireLockKey)
+import Island.Server.Served (configuredOffer)
 import Island.Server.Store (Store (..), Stored (..))
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -41,8 +43,8 @@ signWith edge context request = do
       Right verified -> pure verified
       Left Incomplete -> do
         atomically (writeTVar edge.proposal (Just (request ^. #roster)))
-        edge.journal.write "a lock key change waits for a second trusted device"
-        Rpc.throwRpc Rpc.FailedPrecondition "this change to the lock keys needs a second trusted device to countersign"
+        edge.journal.write "a change to the lock keys or the network waits for a second trusted device"
+        Rpc.throwRpc Rpc.FailedPrecondition "this change to the lock keys or the network needs a second trusted device to countersign"
       Left problem -> Rpc.throwRpc Rpc.FailedPrecondition ("the roster was refused: " <> T.pack (show problem))
   everyone <- edge.store.everyone
   let enrolled member = any (\stored -> stored.publicKey == member.publicKey && stored.address == member.address) everyone
@@ -50,13 +52,15 @@ signWith edge context request = do
   let admitted = Set.fromList (fmap (.publicKey) verified.roster.members)
       removed = Set.difference (approvedKeys previous) admitted
   withMVar edge.writing \_ -> do
-    edge.store.keepRoster (encodeMessage (request ^. #roster))
+    for_ verified.descriptor \bytes -> edge.store.keepNetwork False (networkDigest bytes) bytes
+    edge.store.keepRoster (encodeMessage verified.signed)
     for_ removed \key -> do
       edge.store.forget key
       edge.wg.removePeer edge.config.interface key >>= either (edge.journal.write . describeWgError) pure
   atomically do
     writeTVar edge.roster (Just verified)
     writeTVar edge.proposal Nothing
+    when (verified.descriptor /= (previous >>= (.descriptor))) (writeTVar edge.offeredNetworks [])
     modifyTVar' edge.generation (+ 1)
     modifyTVar' edge.neighbourhood (+ 1)
   edge.journal.write ("roster version " <> T.pack (show verified.roster.version) <> " admits " <> T.pack (show (Set.size admitted)) <> " members")
@@ -116,6 +120,8 @@ membersWith edge context _ = do
   current <- readTVarIO edge.roster
   offered <- if caller == Waiting then pure [] else edge.store.offeredLocks
   proposal <- readTVarIO edge.proposal
+  configured <- if caller == Waiting then pure Nothing else configuredOffer edge
+  offeredNetworks <- if caller == Waiting then pure [] else readTVarIO edge.offeredNetworks
   let approved = approvedKeys current
       everyone = if caller == Waiting then filter (\device -> Just device.address == addressOf context) listed else listed
   pure
@@ -132,4 +138,5 @@ membersWith edge context _ = do
         & #maybe'roster .~ (if caller == Waiting then Nothing else fmap (.signed) current)
         & #maybe'proposal .~ (if caller == Waiting then Nothing else proposal)
         & #offeredLockKeys .~ mapMaybe (eitherToMaybe . decodeMessage) offered
+        & #offeredNetworks .~ maybe id (\bytes -> (bytes :) . filter (/= bytes)) configured offeredNetworks
     )

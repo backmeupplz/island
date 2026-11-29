@@ -57,10 +57,25 @@ instance Table LockOfferT where
     deriving anyclass (Beamable)
   primaryKey row = LockOfferKey row.fingerprint
 
+data NetworkT f = NetworkT
+  { digest :: C f ByteString.ByteString
+  , network :: C f ByteString.ByteString
+  , first :: C f Bool
+  }
+  deriving stock (Generic)
+  deriving anyclass (Beamable)
+
+instance Table NetworkT where
+  newtype PrimaryKey NetworkT f = NetworkKey (C f ByteString.ByteString)
+    deriving stock (Generic)
+    deriving anyclass (Beamable)
+  primaryKey row = NetworkKey row.digest
+
 data IslandDb f = IslandDb
   { members :: f (TableEntity MemberT)
   , rosters :: f (TableEntity RosterT)
   , lockOffers :: f (TableEntity LockOfferT)
+  , networks :: f (TableEntity NetworkT)
   }
   deriving stock (Generic)
   deriving anyclass (Database be)
@@ -83,6 +98,7 @@ islandDb =
                 }
       , rosters = setEntityName "roster" <> modifyTableFields RosterT{slot = fieldNamed "slot", signed = fieldNamed "signed"}
       , lockOffers = setEntityName "lock_offers" <> modifyTableFields LockOfferT{fingerprint = fieldNamed "fingerprint", offered = fieldNamed "offered"}
+      , networks = setEntityName "networks" <> modifyTableFields NetworkT{digest = fieldNamed "digest", network = fieldNamed "network", first = fieldNamed "first"}
       }
 
 data Stored = Stored
@@ -105,6 +121,9 @@ data Store = Store
   , keepRoster :: ByteString.ByteString -> IO ()
   , offeredLocks :: IO [ByteString.ByteString]
   , offerLock :: ByteString.ByteString -> ByteString.ByteString -> IO ()
+  , networkBy :: ByteString.ByteString -> IO (Maybe ByteString.ByteString)
+  , firstNetwork :: IO (Maybe ByteString.ByteString)
+  , keepNetwork :: Bool -> ByteString.ByteString -> ByteString.ByteString -> IO ()
   }
 
 class HasStore env where
@@ -132,6 +151,7 @@ openStore path = do
     "DROP TABLE IF EXISTS pairs"
   Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS roster (slot INTEGER PRIMARY KEY CHECK (slot = 1), signed BLOB NOT NULL)"
   Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS lock_offers (fingerprint BLOB PRIMARY KEY, offered BLOB NOT NULL)"
+  Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS networks (digest BLOB PRIMARY KEY, network BLOB NOT NULL, first BOOLEAN NOT NULL)"
   pure
     Store
       { everyone = fmap fromRow <$> beam connection (runSelectReturningList (select (all_ islandDb.members)))
@@ -146,6 +166,13 @@ openStore path = do
       , offerLock = \marked bytes -> beam connection do
           runDelete (delete islandDb.lockOffers (\row -> row.fingerprint ==. val_ marked))
           runInsert (insert islandDb.lockOffers (insertValues [LockOfferT{fingerprint = marked, offered = bytes}]))
+      , networkBy = \wanted -> fmap (.network) <$> beam connection (runSelectReturningOne (lookup_ islandDb.networks (NetworkKey wanted)))
+      , firstNetwork = fmap (.network) <$> beam connection (runSelectReturningOne (select (filter_ (.first) (all_ islandDb.networks))))
+      , keepNetwork = \isFirst digest bytes -> beam connection do
+          known <- runSelectReturningOne (lookup_ islandDb.networks (NetworkKey digest))
+          case known of
+            Just _ -> pure ()
+            Nothing -> runInsert (insert islandDb.networks (insertValues [NetworkT{digest, network = bytes, first = isFirst}]))
       }
 
 beam :: Sqlite.Connection -> SqliteM a -> IO a

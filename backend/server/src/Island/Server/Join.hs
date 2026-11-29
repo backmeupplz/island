@@ -93,7 +93,7 @@ targetOf joining = case joining.reach of
     invite <- either (failing . describeNetworkError) pure (parseInvite text)
     let fetch edgeward = withEdge edgeward invite.host (fromIntegral invite.port) \transport -> do
           let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} transport :: EnrolmentClient
-          (^. #network) <$> remote.network (defMessage & #token .~ requestToken invite.code)
+          (^. #network) <$> remote.network (defMessage & #token .~ requestToken invite.code & #digest .~ invite.digest)
     bytes <- try @SomeException (fetch Unpinned) >>= either (const (fetch Clear)) pure
     unless (networkDigest bytes == invite.digest) (failing "the network the edge serves is not the one the invitation names")
     network <- either (failing . describeNetworkError) pure (decodeNetwork bytes)

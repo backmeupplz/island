@@ -55,6 +55,7 @@ data Edge = Edge
   , roster :: TVar (Maybe Verified)
   , offers :: TVar (Map.Map Word64 Offer)
   , proposal :: TVar (Maybe Wire.SignedRoster)
+  , offeredNetworks :: TVar [ByteString.ByteString]
   , directory :: TVar (Maybe Wire.SignedDirectory)
   , attempts :: TVar (Map.Map T.Text (Integer, Int))
   , writing :: MVar ()
@@ -121,6 +122,7 @@ newEdge config Capabilities{..} = do
   roster <- newTVarIO current
   offers <- newTVarIO Map.empty
   proposal <- newTVarIO Nothing
+  offeredNetworks <- newTVarIO []
   directory <- newTVarIO Nothing
   attempts <- newTVarIO Map.empty
   writing <- newMVar ()

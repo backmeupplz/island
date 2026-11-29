@@ -189,15 +189,23 @@ one from an app, and join with it:
 
 ```sh
 sudo island-coordinator invite            # prints the invitation and a QR code
-island join --invite 'island:enrol?code=…' --name server \
+island join 'island:enrol?code=…' --name server \
   --public-key "$(wg pubkey < key)" --network network > membership.json
 ```
 
 `join` fetches the island's network descriptor from the edge, takes it only
-when its digest is the one in the invitation, and saves it to `network`.
-Then run `island follow --network network` as a service, so the machine keeps up with the hub's
-address, its neighbours and key rotation. `island roster` reads, verifies and
-signs roster changes from the command line.
+when its digest is the one in the invitation, saves it to `network`, and
+enrols over TLS pinned to the certificate it names. Then run `island follow
+--network network` as a service, so the machine keeps up with the hub's
+address, its neighbours, key rotation and every approved change to the
+descriptor. `island roster` reads, verifies and signs roster changes from the
+command line, and `island network` proposes and approves a new descriptor.
+
+To change the descriptor later, for a new machine or a new edge certificate,
+edit the edge's `network` file and restart the coordinator: it offers the new
+version, and it takes effect on every device once two devices that can
+approve (or the recovery phrase) approve it on Your devices, or with
+`island network propose` and `approve`.
 
 ## Building the apps
 
@@ -228,9 +236,10 @@ cp mobile/assets/deployment.example.json mobile/assets/deployment.json
 
 `deployment.json` is ignored by git, so your values stay out of the
 repository. Use the same file as the edge's descriptor, so that pinned and
-public builds agree on its digest. A pinned build stores the descriptor on
-every launch, so a public build installed over it later, with the same
-signing key, keeps the island.
+public builds agree on its digest. A pinned build stores the descriptor when
+it holds none, so a public build installed over it later, with the same
+signing key, keeps the island. After that, a rebuilt file that differs is
+offered for approval rather than taken.
 
 - **Android:** `nix run .#apk` builds a release APK with everything it needs
   from Nix. Set `ISLAND_KEYSTORE`, `ISLAND_KEYSTORE_PASSWORD`,

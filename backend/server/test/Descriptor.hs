@@ -1,5 +1,6 @@
 module Descriptor
   ( networkTests
+  , genNetwork
   ) where
 
 import Data.Bits (complement)
@@ -59,6 +60,7 @@ genNetwork = do
   minRosterVersion <- Gen.word64 Range.linearBounded
   deliverPort <- Gen.word32 Range.linearBounded
   rosterDigest <- Gen.choice [pure "", Gen.bytes (Range.singleton 32)]
+  previous <- Gen.choice [pure "", Gen.bytes (Range.singleton 32)]
   pure Network{..}
 
 flipped :: ByteString.ByteString -> ByteString.ByteString
@@ -87,6 +89,7 @@ changes =
   , ("minRosterVersion", \Network{..} -> Network{minRosterVersion = minRosterVersion + 1, ..})
   , ("deliverPort", \Network{..} -> Network{deliverPort = deliverPort + 1, ..})
   , ("rosterDigest", \Network{..} -> Network{rosterDigest = flipped rosterDigest, ..})
+  , ("previous", \Network{..} -> Network{previous = flipped previous, ..})
   ]
 
 prop_networks_round_trip_canonically :: Property
@@ -104,7 +107,7 @@ prop_any_one_change_moves_the_digest = withTests 400 $ property do
 
 prop_every_field_has_a_change :: Property
 prop_every_field_has_a_change = withTests 1 $ property do
-  length changes === 21
+  length changes === 22
 
 prop_foreign_bytes_are_refused :: Property
 prop_foreign_bytes_are_refused = withTests 50 $ property do
@@ -113,6 +116,7 @@ prop_foreign_bytes_are_refused = withTests 50 $ property do
   decodeNetwork (bytes <> ByteString.pack [0xb8, 0x01, 0x01]) === Left NotCanonical
   decodeNetwork (ByteString.pack [0x08, 0x02] <> ByteString.drop 2 bytes) === Left (UnknownVersion 2)
   decodeNetwork (encodeNetwork network{edgeKem = ByteString.take 32 network.edgeKem}) === Left (WrongLength "edgeKem")
+  decodeNetwork (encodeNetwork network{previous = "short"}) === Left (WrongLength "previous")
 
 genInvite :: Gen Invite
 genInvite = do
@@ -163,3 +167,21 @@ prop_the_shared_vector_has_its_digest = withTests 1 $ property do
   renderInvite Invite{code = "00112233445566778899aabbccddeeff0011223344556677", host = network.host, port = network.port, digest = networkDigest bytes}
     === "island:enrol?code=00112233445566778899aabbccddeeff0011223344556677&edge=203.0.113.10%3A7443&network=hxutZjEsgUsnQwTZjcWltcruE3zIaDQDqFg6wBzw1qU"
   fmap (.deliverPort) (decodeNetwork bytes) === Right 740
+
+prop_a_later_version_names_the_one_it_replaces :: Property
+prop_a_later_version_names_the_one_it_replaces = withTests 50 $ property do
+  before <- forAll genNetwork
+  after <- forAll genNetwork
+  let bytes = following (encodeNetwork before) after
+  next <- evalEither (decodeNetwork bytes)
+  next.previous === networkDigest (encodeNetwork before)
+  content next === content after
+
+prop_changes_read_in_plain_words :: Property
+prop_changes_read_in_plain_words = withTests 1 $ property do
+  network <- evalEither (fromDeployment vectorJson)
+  let nas = NetworkMachine{name = "nas", address = "10.66.0.5", publicKey = "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k="}
+  changesBetween network network === []
+  changesBetween network network{machines = network.machines <> [nas]} === ["Adds machine nas · 10.66.0.5"]
+  changesBetween network network{certificate = "other"} === ["Replaces the edge's certificate"]
+  changesBetween network network{hubSigning = LockPublic{ed25519 = flipped network.hubSigning.ed25519, mlDsa = network.hubSigning.mlDsa}} === ["Replaces home's directory key"]

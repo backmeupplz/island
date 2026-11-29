@@ -176,7 +176,8 @@ enrolment address, the DER of its certificate, its ML-KEM-768 key, the hub's
 and the edge's WireGuard keys and addresses, the hub's directory key, the
 subnet, the pool, the ports, the machines with their names, the first lock
 keys, the roster floor and its pinned digest. It is the genesis the roster
-chain starts from; lock keys and members change only through signed rosters.
+chain starts from; lock keys and members change only through signed rosters,
+and so does the descriptor itself (below).
 
 - **Canonical and versioned.** Version 1. Fields in number order, defaults
   left out, nothing unknown: a reader re-encodes what it decoded and refuses
@@ -186,31 +187,46 @@ chain starts from; lock keys and members change only through signed rosters.
   bytes, 43 characters of unpadded base64url in an invitation. The
   descriptor itself is about 7.5 KB with two lock keys, which is why the
   invitation carries the digest rather than the pins.
-- **Served by the coordinator** from a file in the app's `deployment.json`
-  form, which the operator writes from the edge's and the hub's public keys
-  (`network` in the NixOS module, `--network` for `install`). It is read
-  when asked for; one that does not decode, or names other keys than the
-  edge holds, stops the coordinator at start. `island-coordinator invite`
-  prints the invitation as text and as a QR code from that file.
+- **Served by the coordinator.** The operator writes it in the app's
+  `deployment.json` form from the edge's and the hub's public keys
+  (`network` in the NixOS module, `--network` for `install`); one that does
+  not decode, or names other keys than the edge holds, stops the
+  coordinator at start. Before the first roster there is nobody to approve
+  anything, so the coordinator serves that file as written, read when asked
+  for. From the first roster on it serves the approved version: the one the
+  latest roster names, or, while no roster names one, the file as it was
+  when the coordinator first served it under a roster, which it keeps as the
+  island's first. `island-coordinator invite` prints the invitation as text
+  and as a QR code for the approved version.
 - **Fetched** with `Enrolment.Network`, on the enrolment port, over TLS the
   device cannot yet pin. The request carries SHA-256 over
   `island/v1 network request`, a zero byte and the code, never the code, and
   the edge answers only while an invitation with that code is open, under the
-  same per-address limit and the same refusal as enrolment.
+  same per-address limit and the same refusal as enrolment. It also carries
+  the digest the invitation names, so an invitation from a device that has
+  not yet taken the latest version still finds the version it names among
+  those the edge has approved.
 - **Kept** in the app's secure storage. Enrolment and every later call read
   the stored descriptor. Leaving the island keeps it, so the device can
   rejoin with four digits.
 - **Builds.** A build with `mobile/assets/deployment.json` is pinned to that
-  island: at every launch it stores the descriptor made from that file in
-  place of any other, so installs from before the descriptor carry on
-  without re-enrolling and a rebuilt deployment takes effect, and it
-  refuses another island's invitation. A build without it, the public app,
-  joins any island from an invitation and uses what it stored; installed
-  over a pinned build with the same signing key, it finds the descriptor
-  that build stored.
+  island: it refuses another island's invitation, and when it holds no
+  descriptor yet (a fresh install, or one from before the descriptor) it
+  stores the one made from that file, so those carry on without
+  re-enrolling. Once a device holds a descriptor, the file never replaces
+  it: a rebuilt deployment that differs from the held one is offered for
+  approval like any other change (below), and takes effect only when two
+  trusted devices approve it. Re-seeding on every launch would let any
+  build, including one with a stale file, roll the island's pins back past
+  an approved change without anyone signing; the build is as trusted as the
+  device, but not more than the two devices that approve. A build without
+  the file, the public app, joins any island from an invitation and uses
+  what it stored; installed over a pinned build with the same signing key,
+  it finds the descriptor that build stored.
 - **Not signed by the hub.** A hub signature would be checked with the hub's
   key, which the descriptor itself names, so it proves nothing the digest
-  does not; the anchor is the inviting device's own copy.
+  does not; the anchor is the inviting device's own copy, and after it the
+  roster chain.
 - `island join <invitation> --network <file>` (or `--invite <text>`)
   fetches it the same way, over TLS it cannot yet pin, or in plaintext from
   an edge that serves enrolment without TLS (the request carries only the
@@ -220,6 +236,77 @@ chain starts from; lock keys and members change only through signed rosters.
   --network <file>` takes every pin from it and calls the coordinator over
   TLS pinned the same way; only a descriptor with no certificate means
   plaintext. The older flags still work, in plaintext.
+
+### New versions of the descriptor
+
+A new fixed machine, a new edge certificate, ML-KEM key or address, or a new
+hub directory key reaches every device, public builds included, through the
+roster chain:
+
+- **Chained.** A later version names the digest of the one it replaces in
+  `previous`; the first has none, so its bytes and digest are what they
+  always were.
+- **Approved like a change to the lock keys.** A roster names the digest of
+  the descriptor in force from it on (`network`; empty while the island
+  keeps its first). A roster whose `network` differs from the previous
+  roster's is a descriptor change: it needs two distinct trusted lock keys,
+  or the recovery key, under that previous roster's rules, and it must carry
+  the new version's bytes beside the signatures (`SignedRoster.network`,
+  unsigned, bound by its digest). The new version must decode canonically,
+  name a `previous`, and, when the previous roster named a version, name
+  exactly that one; only the recovery key may break that link, as it may
+  the roster chain. A roster can never go back to an empty `network`. The
+  members of a changing roster are checked against the new version's
+  machines and pool. A roster that changes nothing keeps the version in
+  force, and any bytes carried beside it are dropped.
+- **Who may do what.** The hub verifies these rosters like any other and
+  keeps them, carried bytes included, in its history, but cannot sign one,
+  so it cannot make a version alone. The edge only relays: it stores
+  proposals and approved versions and serves them, and cannot sign either.
+- **Offers.** Nothing is approved without someone proposing it. When the
+  coordinator's configured file differs in content (anything but
+  `previous`) from the approved version, it offers the file, linked to the
+  approved version, and logs it at start with every change in plain words;
+  devices keep the approved version, and so do invitations, until two
+  trusted devices approve. A pinned build whose file differs from the
+  descriptor it holds offers its file the same way (`Island.OfferNetwork`,
+  members only), and shows it on its own Your devices screen. Offers are
+  unsigned and never applied by themselves.
+- **Approving in the app.** Your devices shows each offer as a pending
+  change, worded from the device's own copy, for example
+  `Adds machine nas · 10.66.0.5`, `Replaces the edge's certificate` or
+  `Replaces home's directory key`, with who offered it and "Approve it only
+  if you made this change". Trust signs a roster naming the offer, linked to
+  the version the device holds; it waits on the edge as a proposal, which a
+  second trusted device shows with the same words and confirms, or the
+  recovery phrase does. Both devices check every rule above before they
+  sign.
+- **Approving from the command line.** `island network --trust <file>
+  (--lock <dir>)... [--phrase] [--from <descriptor>] [--out <file>]
+  show | propose --network <file> | approve --proposal <file>` reads the
+  hub's whole history verified from the pinned lock keys, prints the
+  change in the same words, asks for a typed `yes`, and signs with every
+  lock key given. With enough signatures it delivers to the hub; with one it
+  saves the proposal for a second lock key to `approve`. `--from` gives the
+  version in force when no carried copy of it is in the history, as for an
+  island that still keeps its first.
+- **Following.** Every device, the command-line member and every machine
+  taking part follow the roster chain as before, from the hub's history with
+  the edge's stream as a fallback, verifying each link. When the roster they
+  hold names another version than theirs, they take its bytes, from the
+  roster that introduced it, their own kept rosters or the hub's history,
+  check its digest and switch every pin: the edge's address, certificate
+  and key, the hub's key and directory key, the machines. What a device
+  follows is always the version the roster it holds names; the digest the
+  roster signs is what makes those bytes approved.
+
+What the owner's machines need when the descriptor changes: edit the
+deployment as before (on the edge, the `network` file) and restart the
+coordinator; it offers the new version and serves the old one until two
+trusted devices approve. Keys the old version names must keep working until
+then: a new edge certificate, ML-KEM key or hub directory key takes effect on
+devices only after the approval, so an operator who rotates one keeps the old
+one serving meanwhile, or accepts that devices wait until they approve.
 
 ## Lockdown
 
@@ -253,8 +340,8 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
   one. A pin that does not decode stops the coordinator, the agent and the
   tools rather than being skipped.
 - **Two to change the keys.** A roster that adds, removes or re-marks a lock
-  key needs two distinct trusted lock keys, or the **recovery key**, which
-  never lives on a device (below). A change signed once waits on the edge as a
+  key, or names another network descriptor, needs two distinct trusted lock
+  keys, or the **recovery key**, which never lives on a device (below). A change signed once waits on the edge as a
   proposal. Another trusted device shows it only once its first signature
   verifies and the roster passes every rule, names the requester from that
   signature, lists every lock-key and member change, and countersigns it.
@@ -584,6 +671,14 @@ hold whatever it does, and a change that weakens one is a defect:
    only into the directory it serves members and declared machines itself,
    and devices take a candidate only from a directory the hub signed. A
    candidate the edge invents is never tried.
+9. It cannot change the descriptor: a new version takes effect only through a
+   roster that two trusted lock keys or the recovery key signed and that
+   names its digest. The edge can offer one and relay a proposal, and the
+   devices that approve show what changes; it cannot alter a version it
+   relays, push a proposal signed once through, or replay an approval onto
+   other bytes, since the hub and every device check the signatures, the
+   digest and the link to the version in force. A compromised hub cannot
+   either: it holds no lock key.
 
 What it can do is stop enrolment, withhold the descriptor and stop serving
 the stream, which costs convenience, not the links already made.
@@ -617,6 +712,15 @@ Settled trade-offs, so reviews do not reopen them:
   canonically, that any single change to a field moves its digest, that
   foreign bytes and other versions are refused, and that invitations
   round-trip as text.
+- **Haskell, new versions:** hedgehog properties, pure and with real
+  signatures, that versions chain from the one in force, that a change
+  needs two distinct trusted lock keys or the recovery key, that unsigned
+  versions and versions the hub's own key signs are refused, and that the
+  edge's forgeries are: missing or swapped carried bytes, altered roster
+  bytes under the old signatures, a version linked to a stale one, and a
+  return to the first. Dart holds the same checks for the app's rules, a
+  rebuilt pinned deployment that is offered and never taken, and the plain
+  words.
 - **A NixOS VM test with three nodes (edge, hub, member)** that changes the
   hub's address mid-test and asserts:
   - the member receives the new endpoint within seconds;
@@ -649,7 +753,13 @@ Settled trade-offs, so reviews do not reopen them:
   and the machine links with a member the same way through its module
   option. With the local path blocked they fall back through home and link
   directly again once it opens; a machine that stops leaves its neighbours
-  and keeps its hub peer.
+  and keeps its hub peer. The island starts without the machine in its
+  descriptor: the edge's configuration adds it, the coordinator offers it,
+  one lock key's proposal changes nothing, the edge delivering that
+  proposal to the hub, or with a forged second signature, is refused, and
+  once a second lock key approves, the members, which joined from
+  invitations alone, take the new version and link directly with the
+  machine.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the

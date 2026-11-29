@@ -15,6 +15,9 @@ module Island.Server.Network
   , parseInvite
   , trustingOf
   , describeNetworkError
+  , content
+  , following
+  , changesBetween
   ) where
 
 import Control.Exception (throwIO)
@@ -41,7 +44,7 @@ import GHC.Generics (Generic, Generically (..))
 import Island.Core.Roster (LockKey (..))
 import Island.Server.Config (LockKeyConfig (..), Range (..), Trusting (..))
 import Island.Server.Lock (LockPublic (..))
-import Island.Server.Roster (fromWireLock, lockKeyOf, wireLockKey)
+import Island.Server.Locks (fromWireLock, lockKeyOf, wireLockKey)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
 import Text.Printf (printf)
@@ -74,6 +77,7 @@ data Network = Network
   , minRosterVersion :: Word64
   , deliverPort :: Word32
   , rosterDigest :: ByteString.ByteString
+  , previous :: ByteString.ByteString
   }
   deriving stock (Eq, Show)
 
@@ -132,6 +136,7 @@ encodeNetwork network =
         & #minRosterVersion .~ network.minRosterVersion
         & #deliverPort .~ network.deliverPort
         & #rosterDigest .~ network.rosterDigest
+        & #previous .~ network.previous
         :: Wire.Network
     )
  where
@@ -163,6 +168,7 @@ decodeNetwork bytes = do
           , minRosterVersion = wire ^. #minRosterVersion
           , deliverPort = wire ^. #deliverPort
           , rosterDigest = wire ^. #rosterDigest
+          , previous = wire ^. #previous
           }
   unless (encodeNetwork network == bytes) (Left NotCanonical)
   checked network
@@ -174,6 +180,7 @@ checked network = do
   sized "hubSigning.mlDsa" 1952 network.hubSigning.mlDsa
   for_ network.lockKeys \key -> sized "lockKeys.ed25519" 32 key.ed25519 >> sized "lockKeys.mlDsa" 1952 key.mlDsa
   unless (ByteString.null network.rosterDigest) (sized "rosterDigest" 32 network.rosterDigest)
+  unless (ByteString.null network.previous) (sized "previous" 32 network.previous)
   pure network
  where
   sized field size bytes = when (ByteString.length bytes /= size) (Left (WrongLength field))
@@ -220,6 +227,7 @@ data Deployment = Deployment
   , minRosterVersion :: Maybe Word64
   , deliverPort :: Maybe Word32
   , rosterDigest :: Maybe T.Text
+  , previous :: Maybe T.Text
   }
   deriving stock (Generic)
   deriving (FromJSON) via Generically Deployment
@@ -233,6 +241,7 @@ fromDeployment json = do
   mlDsa <- decoded "hubSigning.mlDsa" (base64 deployment.hubSigning.mlDsa)
   lockKeys <- traverse (maybe (Left (Undecodable "lockKeys")) Right . lockKeyOf) (fromMaybe [] deployment.lockKeys)
   rosterDigest <- decoded "rosterDigest" (Base16.decode (TE.encodeUtf8 (fromMaybe "" deployment.rosterDigest)))
+  previous <- decoded "previous" (Base16.decode (TE.encodeUtf8 (fromMaybe "" deployment.previous)))
   checked
     Network
       { host = deployment.host
@@ -255,6 +264,7 @@ fromDeployment json = do
       , minRosterVersion = sum deployment.minRosterVersion
       , deliverPort = fromMaybe 740 deployment.deliverPort
       , rosterDigest
+      , previous
       }
  where
   base64 = Base64.decode . TE.encodeUtf8
@@ -284,6 +294,51 @@ trustingOf network =
     }
  where
   encoded = TE.decodeUtf8 . Base64.encode
+
+content :: Network -> Network
+content Network{..} = Network{previous = mempty, ..}
+
+following :: ByteString.ByteString -> Network -> ByteString.ByteString
+following before Network{..} = encodeNetwork Network{previous = networkDigest before, ..}
+
+changesBetween :: Network -> Network -> [T.Text]
+changesBetween before after =
+  [ "Adds machine " <> named machine <> " · " <> machine.address
+  | machine <- after.machines
+  , machine.publicKey `notElem` fmap (.publicKey) before.machines
+  ]
+    <> [ "Removes machine " <> named machine <> " · " <> machine.address
+       | machine <- before.machines
+       , machine.publicKey `notElem` fmap (.publicKey) after.machines
+       ]
+    <> [ "Changes machine " <> named old <> " to " <> named new <> " · " <> new.address
+       | old <- before.machines
+       , new <- after.machines
+       , old.publicKey == new.publicKey
+       , old /= new
+       ]
+    <> [line | (True, line) <- edits]
+ where
+  named machine = if T.null machine.name then "without a name" else machine.name
+  edits =
+    [ (before.host /= after.host || before.port /= after.port, "Moves the edge's enrolment to " <> after.host <> ":" <> shown after.port)
+    , (before.certificate /= after.certificate, "Replaces the edge's certificate")
+    , (before.edgeKem /= after.edgeKem, "Replaces the edge's enrolment key")
+    , (before.edgeKey /= after.edgeKey, "Replaces the edge's WireGuard key")
+    , (before.edgeAddress /= after.edgeAddress, "Moves the edge to " <> after.edgeAddress <> " on the island")
+    , (before.edgePort /= after.edgePort, "Moves the edge's WireGuard port to " <> shown after.edgePort)
+    , (before.edgeName /= after.edgeName, "Renames the edge to " <> after.edgeName)
+    , (before.coordinatorPort /= after.coordinatorPort, "Moves the coordinator to port " <> shown after.coordinatorPort)
+    , (before.hubKey /= after.hubKey, "Replaces home's WireGuard key")
+    , (before.hubAddress /= after.hubAddress, "Moves home to " <> after.hubAddress <> " on the island")
+    , (before.hubSigning /= after.hubSigning, "Replaces home's directory key")
+    , (before.deliverPort /= after.deliverPort, "Moves home's service to port " <> shown after.deliverPort)
+    , (before.prefix /= after.prefix, "Changes the island's subnet to /" <> shown after.prefix)
+    , (before.poolFirst /= after.poolFirst || before.poolLast /= after.poolLast, "Gives new devices addresses from " <> after.poolFirst <> " to " <> after.poolLast)
+    , (before.lockKeys /= after.lockKeys, "Changes the lock keys a new device trusts before its first roster")
+    , (before.minRosterVersion /= after.minRosterVersion || before.rosterDigest /= after.rosterDigest, "Changes the roster a new device starts from")
+    ]
+  shown = T.pack . show
 
 renderInvite :: Invite -> T.Text
 renderInvite invite =

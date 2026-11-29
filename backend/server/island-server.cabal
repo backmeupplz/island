@@ -75,6 +75,7 @@ library
         Island.Server.Link
         Island.Server.Lock
         Island.Server.Lockdown
+        Island.Server.Locks
         Island.Server.Machine
         Island.Server.MachinePairs
         Island.Server.MachineService
@@ -82,6 +83,7 @@ library
         Island.Server.Messages
         Island.Server.Neighbours
         Island.Server.Network
+        Island.Server.NetworkChange
         Island.Server.Netlink
         Island.Server.Offline
         Island.Server.Pairs
@@ -155,7 +157,7 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    other-modules:    Candidates, Descriptor
+    other-modules:    Approval, Candidates, Descriptor
     ghc-options:      -threaded
     default-extensions: TemplateHaskell
     build-depends:
@@ -163,6 +165,7 @@ test-suite island-server-test
         base16-bytestring,
         base64-bytestring,
         bytestring,
+        containers,
         filepath,
         hedgehog,
         island-core,

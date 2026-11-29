@@ -4,6 +4,8 @@ module Island.Server.Offline
   , Signer (..)
   , offline
   , signerOption
+  , readSigner
+  , confirmed
   ) where
 
 import Control.Concurrent.STM (newTVarIO, readTVarIO)
@@ -63,19 +65,16 @@ offline request = do
   held <- newTVarIO Nothing
   catchUp trust stderrJournal hub held
   current <- readTVarIO held
-  let base = maybe Roster{version = 0, members = [], lockKeys = trust.genesis, previous = mempty} (.roster) current
+  let base = maybe Roster{version = 0, members = [], lockKeys = trust.genesis, previous = mempty, network = mempty} (.roster) current
   TIO.putStrLn ("the hub holds roster version " <> T.pack (show base.version) <> ", verified from the pinned lock keys")
   for_ current \verified -> TIO.putStrLn ("  digest " <> TE.decodeUtf8 (Base16.encode (rosterDigest (verified.signed ^. #roster))))
   describe base
   edited <- edit base request.change
   for_ edited \next -> do
-    let candidate = Roster{version = base.version + 1, members = next.members, lockKeys = next.lockKeys, previous = foldMap (rosterDigest . (^. #roster) . (.signed)) current}
+    let candidate = Roster{version = base.version + 1, members = next.members, lockKeys = next.lockKeys, previous = foldMap (rosterDigest . (^. #roster) . (.signed)) current, network = base.network}
     TIO.putStrLn "this change:"
     changes base candidate
-    TIO.putStr "type yes to sign it: "
-    hFlush stdout
-    answer <- T.strip <$> TIO.getLine
-    unless (answer == "yes") (throwIO (userError "not signed"))
+    confirmed
     (public, private) <- readSigner request.lock
     signed <- signRoster public private candidate >>= maybe (throwIO (userError "the roster could not be signed")) pure
     checked <- verifySigned trust current signed
@@ -106,10 +105,17 @@ edit base = \case
     pure (Just (withLocks base kept))
 
 withMembers :: Roster -> [Admitted] -> Roster
-withMembers roster members = Roster{version = roster.version, members, lockKeys = roster.lockKeys, previous = roster.previous}
+withMembers roster members = Roster{version = roster.version, members, lockKeys = roster.lockKeys, previous = roster.previous, network = roster.network}
 
 withLocks :: Roster -> [LockKey] -> Roster
-withLocks roster lockKeys = Roster{version = roster.version, members = roster.members, lockKeys, previous = roster.previous}
+withLocks roster lockKeys = Roster{version = roster.version, members = roster.members, lockKeys, previous = roster.previous, network = roster.network}
+
+confirmed :: IO ()
+confirmed = do
+  TIO.putStr "type yes to sign it: "
+  hFlush stdout
+  answer <- T.strip <$> TIO.getLine
+  unless (answer == "yes") (throwIO (userError "not signed"))
 
 describe :: Roster -> IO ()
 describe roster = do

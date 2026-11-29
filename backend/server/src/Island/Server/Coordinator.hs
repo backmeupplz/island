@@ -37,7 +37,7 @@ import Island.Server.Random (Random (..))
 import Island.Server.Relay (answerWith, offersFor, pairWith)
 import Island.Server.Roster (Verified (..), approvedKeys, lockdown)
 import Island.Server.Rotation (confirmWith, rotateWith)
-import Island.Server.Served (inviteText, networkWith)
+import Island.Server.Served (inviteText, networkWith, offerNetworkWith)
 import Island.Server.Store (Store (..), Stored (..))
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -67,6 +67,7 @@ island edge =
     , pair = pairWith edge
     , answer = answerWith edge
     , publish = publishWith edge
+    , offerNetwork = offerNetworkWith edge
     }
 
 enrolment :: Edge -> EnrolmentServer

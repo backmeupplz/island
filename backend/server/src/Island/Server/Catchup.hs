@@ -2,16 +2,20 @@ module Island.Server.Catchup
   ( heard
   , catchUp
   , pairDirectly
+  , movedFrom
   ) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
 import Control.Monad (when)
+import Data.ByteString qualified as ByteString
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
 import Island.Core.Roster (Roster (..))
 import Island.Server.Env (Journal (..))
 import Island.Server.HubService (HubClient (..), withHub)
+import Island.Server.Network (networkDigest)
 import Island.Server.Roster (Trust, Verified (..), verifySigned)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
@@ -37,6 +41,14 @@ catchUp trust journal (host, port) held = withHub host port go
     batch <- (^. #rosters) <$> remote.history (defMessage & #after .~ maybe 0 (.roster.version) current)
     taken <- traverse (heard trust journal held) batch
     when (not (null batch) && and taken) (go remote)
+
+movedFrom :: TVar (Maybe Verified) -> ByteString.ByteString -> IO ByteString.ByteString
+movedFrom held current = do
+  threadDelay 5_000_000
+  next <- (>>= (.descriptor)) <$> readTVarIO held
+  case next of
+    Just bytes | networkDigest bytes /= networkDigest current -> pure bytes
+    _ -> movedFrom held current
 
 pairDirectly :: (T.Text, Int) -> Wire.PairRequest -> IO Wire.PairResponse
 pairDirectly (host, port) offer = withHub host port \remote -> (^. #answer) <$> remote.pair (defMessage & #offer .~ offer)

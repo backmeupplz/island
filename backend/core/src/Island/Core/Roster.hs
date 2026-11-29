@@ -4,6 +4,7 @@ module Island.Core.Roster
   , Roster (..)
   , Policy (..)
   , RosterError (..)
+  , Carried (..)
   , fingerprint
   , signerOf
   , signedBytes
@@ -15,6 +16,8 @@ module Island.Core.Roster
   , rosterDigest
   , printableName
   , chained
+  , networkChanges
+  , linked
   , withTrusted
   ) where
 
@@ -51,6 +54,13 @@ data Roster = Roster
   , members :: [Admitted]
   , lockKeys :: [LockKey]
   , previous :: ByteString.ByteString
+  , network :: ByteString.ByteString
+  }
+  deriving stock (Eq, Show)
+
+data Carried = Carried
+  { digest :: ByteString.ByteString
+  , previous :: ByteString.ByteString
   }
   deriving stock (Eq, Show)
 
@@ -73,6 +83,8 @@ data RosterError
   | NoSigner
   | Unchained
   | TooManySignatures
+  | NetworkMissing
+  | NetworkUnlinked
   deriving stock (Eq, Show)
 
 fingerprint :: LockKey -> ByteString.ByteString
@@ -87,10 +99,10 @@ signedBytes roster = TE.encodeUtf8 "island/v1 roster" <> ByteString.singleton 0 
 directoryBytes :: ByteString.ByteString -> ByteString.ByteString
 directoryBytes directory = TE.encodeUtf8 "island/v1 directory" <> ByteString.singleton 0 <> directory
 
-countersigned :: [LockKey] -> [LockKey] -> Roster -> Either RosterError ()
-countersigned trusted signers candidate
+countersigned :: [LockKey] -> [LockKey] -> Bool -> Roster -> Either RosterError ()
+countersigned trusted signers moved candidate
   | null distinct = Left NoSigner
-  | not changed = Right ()
+  | not (moved || changed) = Right ()
   | any (.recovery) distinct || length distinct >= 2 = Right ()
   | otherwise = Left NeedsSecondSignature
  where
@@ -107,6 +119,23 @@ chained current signers candidate = case current of
   Just digest
     | candidate.previous == digest || any (.recovery) signers -> Right ()
     | otherwise -> Left Unchained
+
+networkChanges :: Maybe Roster -> Roster -> Bool
+networkChanges current candidate = candidate.network /= foldMap (.network) current
+
+linked :: Maybe Roster -> [LockKey] -> Maybe Carried -> Roster -> Either RosterError ()
+linked current signers carried candidate
+  | not (networkChanges current candidate) = Right ()
+  | ByteString.null candidate.network = Left NetworkUnlinked
+  | otherwise = case carried of
+      Just descriptor
+        | descriptor.digest /= candidate.network -> Left NetworkMissing
+        | ByteString.null descriptor.previous -> Left NetworkUnlinked
+        | ByteString.null before || descriptor.previous == before || any (.recovery) signers -> Right ()
+        | otherwise -> Left NetworkUnlinked
+      Nothing -> Left NetworkMissing
+ where
+  before = foldMap (.network) current
 
 withTrusted :: LockKey -> [LockKey] -> [LockKey]
 withTrusted added keys = filter (\key -> not (added.recovery && key.recovery)) keys <> [added]

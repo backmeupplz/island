@@ -62,6 +62,11 @@ service Island {
   // The answer to a pair offer delivered on WatchPeers or WatchMembers.
   rpc Answer(AnswerRequest) returns (AnswerResponse);
 
+  // Offers a network descriptor for trusted devices to approve, as a build
+  // pinned to a newer deployment does. Approved members only. Nothing changes
+  // until a roster naming it is signed like a change to the lock keys.
+  rpc OfferNetwork(OfferNetworkRequest) returns (OfferNetworkResponse);
+
   // The hub's signed view of where each approved member is, which members use
   // for direct paths. For the hub's agent only.
   rpc Publish(PublishRequest) returns (PublishResponse);
@@ -170,6 +175,9 @@ message NetworkRequest {
   // invitation's code, so the code itself never travels before the device
   // holds the edge's pinned keys.
   bytes token = 1;
+  // The digest the invitation names, so an edge holding that approved
+  // version serves it even after a newer one; empty for the latest.
+  bytes digest = 2;
 }
 
 message NetworkResponse {
@@ -182,6 +190,8 @@ message NetworkResponse {
 // canonical: fields in number order, defaults left out, nothing unknown, so
 // the same network always gives the same bytes. Its digest is SHA-256 over
 // "island/v1 network", a zero byte and those bytes; an invitation carries it.
+// A later version names the one it replaces, and takes effect only through a
+// roster that names its digest.
 message Network {
   // 1.
   uint32 version = 1;
@@ -215,6 +225,8 @@ message Network {
   uint32 deliver_port = 21;
   // The SHA-256 of the roster at the floor; empty when none is pinned.
   bytes roster_digest = 22;
+  // The digest of the version this one replaces; empty for the first.
+  bytes previous = 23;
 }
 
 message NetworkMachine {
@@ -252,6 +264,10 @@ message Roster {
   // The SHA-256 of the serialised roster this one replaces, so no roster can
   // be built on a stale one. Only the recovery key may break the chain.
   bytes previous = 4;
+  // The digest of the network descriptor in force from this roster on; empty
+  // while the island keeps the descriptor it started from. A roster that
+  // changes it is signed like a change to the lock keys.
+  bytes network = 5;
 }
 
 // The signed bytes are "island/v1 roster" followed by a zero byte and the
@@ -263,8 +279,13 @@ message SignedRoster {
   bytes ed25519_signature = 3;
   bytes ml_dsa_signature = 4;
   // Further signatures over the same bytes. A roster that changes the lock
-  // keys needs two distinct trusted lock keys, or a recovery key.
+  // keys or the network descriptor needs two distinct trusted lock keys, or a
+  // recovery key.
   repeated Countersignature countersignatures = 5;
+  // The serialised Network a roster that changes the descriptor names, so the
+  // new version travels with the approval; empty otherwise. Not signed: its
+  // digest is the roster's `network`.
+  bytes network = 6;
 }
 
 message Countersignature {
@@ -388,9 +409,13 @@ message MembersResponse {
   repeated Member members = 1;
   SignedRoster roster = 2;
   repeated LockKey offered_lock_keys = 3;
-  // A roster changing the lock keys, signed once, waiting for a second
-  // trusted device to countersign it.
+  // A roster changing the lock keys or the network descriptor, signed once,
+  // waiting for a second trusted device to countersign it.
   SignedRoster proposal = 4;
+  // Serialised network descriptors offered for approval: the one the edge is
+  // configured with when it differs from the approved one, then those members
+  // offered. Unsigned: nothing takes effect until two trusted devices approve.
+  repeated bytes offered_networks = 5;
 }
 
 message WatchMembersRequest {}
@@ -491,6 +516,13 @@ message AnswerRequest {
 }
 
 message AnswerResponse {}
+
+message OfferNetworkRequest {
+  // A serialised Network.
+  bytes network = 1;
+}
+
+message OfferNetworkResponse {}
 
 message PublishRequest {
   SignedDirectory directory = 1;

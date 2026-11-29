@@ -26,7 +26,7 @@ import Island.Server.Kem (decapsulationFrom)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.Random (systemRandom)
 import Island.Server.Roster (checkTrust, decodeSigned)
-import Island.Server.Served (checkServed)
+import Island.Server.Served (announceOffer, checkServed)
 import Island.Server.Store (Store (..), openStore)
 import Island.Server.Tunnel (bringUp, describeTunnelError, routeSubnet)
 import Peculiar.Rpc qualified as Rpc
@@ -79,6 +79,7 @@ runCoordinator config = do
         Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.host = host, Rpc.port = port, Rpc.tls = tlsSettings})
       adminSocket = Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.unixSocket = Just config.adminSocket})
   reconcileEdge edge
+  announceOffer edge
   running
     stop
     [ serving config.edge.address config.listen tls [Rpc.endpoint (island edge)]

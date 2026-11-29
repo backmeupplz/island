@@ -235,7 +235,7 @@ keyB = "zqxvFa0Jy4DpAT9e2EM/dziPB6i/4XoMWB3x+6r3Rqc="
 
 prop_roster_rules :: Property
 prop_roster_rules = withTests 1 $ property do
-  let good = Roster{version = 2, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock], previous = mempty}
+  let good = Roster{version = 2, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock], previous = mempty, network = mempty}
   accept rosterPolicy 1 good === Right good
   accept rosterPolicy 2 good === Left NotNewer
   accept rosterPolicy 1 good{lockKeys = []} === Left NoLockKeys
@@ -255,16 +255,60 @@ recoveryLock = aLock{ed25519 = ByteString.replicate 32 5, name = "recovery", rec
 
 prop_lock_key_changes_need_two :: Property
 prop_lock_key_changes_need_two = withTests 1 $ property do
-  let same = Roster{version = 3, members = [], lockKeys = [aLock, otherLock], previous = mempty}
+  let same = Roster{version = 3, members = [], lockKeys = [aLock, otherLock], previous = mempty, network = mempty}
       grown = same{lockKeys = [aLock, otherLock, recoveryLock]}
       shrunk = same{lockKeys = [aLock]}
-  countersigned [aLock, otherLock] [aLock] same === Right ()
-  countersigned [aLock, otherLock] [aLock] grown === Left NeedsSecondSignature
-  countersigned [aLock, otherLock] [aLock, aLock] shrunk === Left NeedsSecondSignature
-  countersigned [aLock, otherLock] [aLock, otherLock] grown === Right ()
-  countersigned [aLock, otherLock, recoveryLock] [recoveryLock] shrunk === Right ()
-  countersigned [aLock, otherLock] [recoveryLock] same === Left NoSigner
-  accept rosterPolicy 1 Roster{version = 2, members = [], lockKeys = [recoveryLock], previous = mempty} === Left NoLockKeys
+  countersigned [aLock, otherLock] [aLock] False same === Right ()
+  countersigned [aLock, otherLock] [aLock] False grown === Left NeedsSecondSignature
+  countersigned [aLock, otherLock] [aLock, aLock] False shrunk === Left NeedsSecondSignature
+  countersigned [aLock, otherLock] [aLock, otherLock] False grown === Right ()
+  countersigned [aLock, otherLock, recoveryLock] [recoveryLock] False shrunk === Right ()
+  countersigned [aLock, otherLock] [recoveryLock] False same === Left NoSigner
+  accept rosterPolicy 1 Roster{version = 2, members = [], lockKeys = [recoveryLock], previous = mempty, network = mempty} === Left NoLockKeys
+
+genDigest :: Gen ByteString.ByteString
+genDigest = Gen.bytes (Range.singleton 32)
+
+prop_network_changes_need_two :: Property
+prop_network_changes_need_two = property do
+  digest <- forAll genDigest
+  let held = Roster{version = 3, members = [], lockKeys = [aLock, otherLock], previous = mempty, network = mempty}
+      moved = held{version = 4, network = digest}
+      changes = networkChanges (Just held) moved
+  assert changes
+  assert (not (networkChanges (Just moved) moved{version = 5}))
+  countersigned held.lockKeys [aLock] changes moved === Left NeedsSecondSignature
+  countersigned held.lockKeys [aLock, aLock] changes moved === Left NeedsSecondSignature
+  countersigned held.lockKeys [aLock, recoveryLock] changes moved === Left NeedsSecondSignature
+  countersigned held.lockKeys [aLock, otherLock] changes moved === Right ()
+  countersigned (recoveryLock : held.lockKeys) [recoveryLock] changes moved === Right ()
+  countersigned held.lockKeys [] changes moved === Left NoSigner
+  countersigned held.lockKeys [aLock] False held{version = 4} === Right ()
+
+prop_network_versions_chain :: Property
+prop_network_versions_chain = property do
+  digests <- forAll (Gen.list (Range.linear 1 6) genDigest)
+  genesis <- forAll genDigest
+  let step (current, outcome) (before, digest) =
+        let candidate = maybe Roster{version = 1, members = [], lockKeys = [aLock], previous = mempty, network = mempty} (\held -> held{version = held.version + 1}) current
+            next = candidate{network = digest}
+         in (Just next, outcome >> linked current [aLock] (Just Carried{digest, previous = before}) next)
+      walked = foldl' step (Nothing, Right ()) (zip (genesis : digests) digests)
+  snd walked === Right ()
+  roster <- evalMaybe (fst walked)
+  let held = Just roster
+      before = roster.network
+  stranger <- forAll (Gen.filter (/= before) genDigest)
+  next <- forAll (Gen.filter (/= before) genDigest)
+  let candidate = roster{version = roster.version + 1, network = next}
+  linked held [aLock] (Just Carried{digest = next, previous = before}) candidate === Right ()
+  linked held [aLock] (Just Carried{digest = next, previous = stranger}) candidate === Left NetworkUnlinked
+  linked held [recoveryLock] (Just Carried{digest = next, previous = stranger}) candidate === Right ()
+  linked held [aLock] (Just Carried{digest = next, previous = mempty}) candidate === Left NetworkUnlinked
+  linked held [aLock] (Just Carried{digest = stranger, previous = before}) candidate === Left NetworkMissing
+  linked held [aLock] Nothing candidate === Left NetworkMissing
+  linked held [recoveryLock] Nothing candidate{network = mempty} === Left NetworkUnlinked
+  linked held [aLock] Nothing candidate{network = before} === Right ()
 
 prop_sealing_matches_the_reference :: Property
 prop_sealing_matches_the_reference = withTests 1 $ property do
@@ -300,7 +344,7 @@ prop_wrong_pins_spare_code_only_invitations = withTests 1 $ property do
 prop_rosters_chain :: Property
 prop_rosters_chain = withTests 1 $ property do
   let before = rosterDigest "the previous roster"
-      next = Roster{version = 3, members = [], lockKeys = [aLock], previous = before}
+      next = Roster{version = 3, members = [], lockKeys = [aLock], previous = before, network = mempty}
   chained Nothing [aLock] next === Right ()
   chained (Just before) [aLock] next === Right ()
   chained (Just (rosterDigest "another")) [aLock] next === Left Unchained
@@ -309,8 +353,8 @@ prop_rosters_chain = withTests 1 $ property do
 prop_rosters_keep_their_floor :: Property
 prop_rosters_keep_their_floor = withTests 1 $ property do
   let floored = rosterPolicy{minVersion = 5}
-  accept floored 0 Roster{version = 4, members = [], lockKeys = [aLock], previous = mempty} === Left NotNewer
-  fmap (.version) (accept rosterPolicy 0 Roster{version = 6, members = [], lockKeys = [aLock, recoveryLock{ed25519 = ByteString.replicate 32 9}], previous = mempty}) === Right 6
+  accept floored 0 Roster{version = 4, members = [], lockKeys = [aLock], previous = mempty, network = mempty} === Left NotNewer
+  fmap (.version) (accept rosterPolicy 0 Roster{version = 6, members = [], lockKeys = [aLock, recoveryLock{ed25519 = ByteString.replicate 32 9}], previous = mempty, network = mempty}) === Right 6
 
 prop_a_new_recovery_key_replaces_the_old :: Property
 prop_a_new_recovery_key_replaces_the_old = withTests 1 $ property do
@@ -335,7 +379,7 @@ prop_offer_proof_matches_the_reference = withTests 1 $ property do
 
 prop_rosters_step_by_one :: Property
 prop_rosters_step_by_one = withTests 1 $ property do
-  let at version = Roster{version, members = [], lockKeys = [aLock], previous = mempty}
+  let at version = Roster{version, members = [], lockKeys = [aLock], previous = mempty, network = mempty}
   fmap (.version) (accept rosterPolicy 4 (at 5)) === Right 5
   accept rosterPolicy 4 (at 6) === Left NotNewer
   accept rosterPolicy 4 (at maxBound) === Left NotNewer
