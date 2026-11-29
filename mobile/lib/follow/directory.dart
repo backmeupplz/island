@@ -62,6 +62,12 @@ extension SignedDirectoryCheck on SignedDirectory {
                 ]).unlock,
             }
           : null,
+      hubCandidates: fromHome
+          ? Ladder.accepted(at.subnet, [
+              for (final candidate in listed.hubCandidates)
+                ?Plan.endpointFrom(candidate.host, candidate.port),
+            ]).unlock
+          : null,
       homeHeard: fromHome
           ? {
               for (final heard in listed.heard)
@@ -79,6 +85,7 @@ typedef Located = ({
   Map<String, String> endpoints,
   String? hub,
   Map<String, List<String>>? candidates,
+  List<String>? hubCandidates,
   Map<String, int>? homeHeard,
   Int64 rosterVersion,
   List<int> rosterDigest,

@@ -17,6 +17,11 @@ abstract class Rotation with _$Rotation {
 
   static const staleAfter = Duration(seconds: 200);
 
+  static const retries = [5, 10, 20, 40, 60];
+
+  static Duration retryAfter(int failures) =>
+      Duration(seconds: retries[failures.clamp(1, retries.length) - 1]);
+
   bool silent(int handshakeMillis, DateTime now) {
     final since = switched;
     if (fallback == null || since == null) {

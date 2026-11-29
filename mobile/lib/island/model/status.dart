@@ -3,6 +3,7 @@ import "dart:convert";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
 import "package:island/island/model/heard.dart";
+import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/lock/model/roster_check.dart";
 
@@ -20,6 +21,7 @@ abstract class FellowStatus with _$FellowStatus {
     @Default(0) int heard,
     @Default(false) bool machine,
     @Default(false) bool paired,
+    @Default(true) bool reachable,
   }) = _FellowStatus;
 
   const FellowStatus._();
@@ -41,6 +43,7 @@ abstract class FellowStatus with _$FellowStatus {
         heard: message["heard"] as int? ?? 0,
         machine: message["machine"] == true,
         paired: message["paired"] == true,
+        reachable: message["reachable"] != false,
       ),
     _ => null,
   };
@@ -55,6 +58,7 @@ abstract class FellowStatus with _$FellowStatus {
     "heard": heard,
     "machine": machine,
     "paired": paired,
+    "reachable": reachable,
   };
 }
 
@@ -141,7 +145,7 @@ extension PlanMessage on Plan {
     Restart restart = noRestart,
   }) => {
     "address": address,
-    "hub": hub.endpoint,
+    "hub": hubReach,
     "hubHeard": heard[hub.publicKey] ?? 0,
     "home": hubFresh,
     "seen": hubSeen,
@@ -165,6 +169,13 @@ extension PlanMessage on Plan {
           heard: heard[fellow.publicKey] ?? 0,
           machine: fellow.machine,
           paired: fellow.presharedKey.wireGuardKey,
+          reachable: switch (fellow.reach) {
+            final String endpoint when endpoint.lan => Ladder.reaches(
+              Ladder.addresses(locals),
+              endpoint,
+            ),
+            _ => true,
+          },
         ).message,
     ],
   };

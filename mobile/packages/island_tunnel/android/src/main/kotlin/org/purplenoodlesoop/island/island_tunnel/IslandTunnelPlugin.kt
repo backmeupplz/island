@@ -684,7 +684,15 @@ object Island : Tunnel {
         val wanted = config.peers.map { it.publicKey }.toSet()
         val request = StringBuilder("set=1\n")
         val before = previous.peers.associateBy { it.publicKey }
-        config.peers.forEach { request.append(peerLines(it, before[it.publicKey])) }
+        config.peers.forEach { peer ->
+            val old = before[peer.publicKey]
+            if (old != null && peer.endpoint.isPresent && old.endpoint != peer.endpoint) {
+                request.append("public_key=${peer.publicKey.toHex()}\nremove=true\n")
+                request.append(peerLines(peer, null))
+            } else {
+                request.append(peerLines(peer, old))
+            }
+        }
         previous.peers.filter { it.publicKey !in wanted }.forEach { request.append("public_key=${it.publicKey.toHex()}\nremove=true\n") }
         return request.append('\n').toString()
     }

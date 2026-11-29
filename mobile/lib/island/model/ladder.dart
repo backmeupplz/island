@@ -28,16 +28,38 @@ abstract class Ladder with _$Ladder {
     bool close(String candidate) => reaches(mine, candidate);
     final tries = {
       ...theirs.where(close),
-      ?public,
+      ?observed(public, candidates),
       ...theirs.where((candidate) => !close(candidate)),
     }.toIList();
     return tries.isEmpty
         ? null
-        : Ladder(tries: tries, rest: public ?? tries.first);
+        : Ladder(
+            tries: tries,
+            rest: observed(public, candidates) ?? tries.first,
+          );
   }
 
-  static IList<InternetAddress> addresses(Iterable<String> own) =>
-      own.map(InternetAddress.tryParse).nonNulls.toIList();
+  static String? observed(String? endpoint, Iterable<String> candidates) =>
+      switch (endpoint) {
+        final String seen when seen.lan && !candidates.any(seen.same) => null,
+        _ => endpoint,
+      };
+
+  static IList<InternetAddress> addresses(Iterable<String> own) => own
+      .map((site) => InternetAddress.tryParse(site.split(" ").first))
+      .nonNulls
+      .toIList();
+
+  static ISet<String> networks(Iterable<String> own, String? endpoint) {
+    final host = endpoint?.endpointHost;
+    return {
+      if (host != null)
+        for (final site in own)
+          if (InternetAddress.tryParse(site.split(" ").first)
+              case final InternetAddress address when address.near(host))
+            "${address.subnet} ${site.split(" ").skip(1).join(" ")}",
+    }.toISet();
+  }
 
   static bool reaches(Iterable<InternetAddress> mine, String endpoint) =>
       switch (endpoint.endpointHost) {
@@ -127,6 +149,13 @@ extension EndpointHost on String {
   }
 
   bool get lan => endpointHost?.private ?? false;
+
+  int? get endpointPort => int.tryParse(substring(lastIndexOf(":") + 1));
+
+  bool same(String other) =>
+      endpointHost != null &&
+      endpointHost == other.endpointHost &&
+      endpointPort == other.endpointPort;
 }
 
 extension AddressScope on InternetAddress {
@@ -161,4 +190,9 @@ extension AddressScope on InternetAddress {
 
   bool near(InternetAddress theirs) =>
       holds(type == InternetAddressType.IPv4 ? 24 : 64, theirs);
+
+  String get subnet => rawAddress
+      .take(type == InternetAddressType.IPv4 ? 3 : 8)
+      .map((byte) => byte.toRadixString(16))
+      .join(".");
 }

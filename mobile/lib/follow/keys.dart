@@ -17,6 +17,7 @@ import "package:island/island/model/plan.dart";
 const pairsOffered = Event<IList<PairOffer>>(debugLabel: "pairsOffered");
 const rotationDue = Event<void>(debugLabel: "rotationDue");
 const pairingDue = Event<void>(debugLabel: "pairingDue");
+const fellowPairingDue = Event<String>(debugLabel: "fellowPairingDue");
 
 final kept = Store<({String edge, String hub})?>.accum((ctx) {
   ctx.on(plan, (next) async* {
@@ -145,6 +146,9 @@ final pairing = Store<String?>.accum((ctx) {
       ) >
       const Duration(minutes: 3);
 
+  final failures = <String, int>{};
+  final retries = <String, Timer>{};
+
   void adopted(String peer, String previous, String key) {
     waiting[peer] = (
       previous: waiting[peer]?.previous ?? confirmed[peer] ?? previous,
@@ -159,10 +163,42 @@ final pairing = Store<String?>.accum((ctx) {
     }
   }
 
+  Future<void> pairWith(Pairer made, Fellow fellow) async {
+    final peer = fellow.publicKey;
+    try {
+      adopted(
+        peer,
+        fellow.presharedKey,
+        await made.initiate(
+          peer,
+          machine: fellow.machine ? fellow.address : null,
+        ),
+      );
+      failures.remove(peer);
+      retries.remove(peer)?.cancel();
+    } on Object catch (error) {
+      final failed = failures[peer] = (failures[peer] ?? 0) + 1;
+      final wait = Rotation.retryAfter(failed);
+      retries[peer]?.cancel();
+      retries[peer] = Timer(wait, () => fellowPairingDue(ctx, peer));
+      if (fellow.machine) {
+        note(
+          ctx,
+          "follow",
+          "pairing with ${fellow.name} failed: ${described(error)}; "
+              "trying again in ${wait.inSeconds} s",
+        );
+      }
+    }
+  }
+
   ctx
     ..on(ctx.dispose, (_) async* {
       timer.cancel();
       first.cancel();
+      for (final retry in retries.values) {
+        retry.cancel();
+      }
     })
     ..on(handshakesRead, (read) async* {
       handshakeTimes = read;
@@ -253,31 +289,27 @@ final pairing = Store<String?>.accum((ctx) {
         yield "Pairing with home failed: $reason";
       }
       for (final fellow in current.neighbours) {
-        if (fellow.machine) {
-          try {
-            adopted(
-              fellow.publicKey,
-              fellow.presharedKey,
-              await made.initiate(fellow.publicKey, machine: fellow.address),
-            );
-          } on Object catch (error) {
-            note(
-              ctx,
-              "follow",
-              "pairing with ${fellow.name} failed: ${described(error)}",
-            );
-          }
-        } else if (made.own.compareTo(fellow.publicKey) < 0) {
-          try {
-            adopted(
-              fellow.publicKey,
-              fellow.presharedKey,
-              await made.initiate(fellow.publicKey),
-            );
-          } on Object catch (_) {}
+        if (fellow.machine || made.own.compareTo(fellow.publicKey) < 0) {
+          await pairWith(made, fellow);
         }
       }
     }, concurrency: Concurrency.drop)
+    ..on(fellowPairingDue, (peer) async* {
+      retries.remove(peer);
+      final made = pairer();
+      final fellow = ctx
+          .read(plan)
+          ?.neighbours
+          .firstWhereOrNull((fellow) => fellow.publicKey == peer);
+      if (!ctx.read(active) ||
+          !ctx.read(approved) ||
+          made == null ||
+          fellow == null) {
+        failures.remove(peer);
+        return;
+      }
+      await pairWith(made, fellow);
+    }, concurrency: Concurrency.queue)
     ..on(pairsOffered, (offers) async* {
       final known = ctx
           .read(plan)

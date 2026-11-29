@@ -1,5 +1,8 @@
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:island/follow/directory.dart";
+import "package:island/follow/model/rotation.dart";
 import "package:island/island/model/plan.dart";
 
 void main() {
@@ -168,5 +171,165 @@ void main() {
     );
     expect(twice.home, isEmpty);
     expect(twice.plan.neighbours, once.plan.neighbours);
+  });
+
+  Located listed(DateTime at, Map<String, List<String>> candidates) => (
+    endpoints: {
+      laptopKey: "198.51.100.9:51843",
+      serverKey: "203.0.113.7:51842",
+    },
+    hub: null,
+    candidates: candidates,
+    hubCandidates: null,
+    homeHeard: null,
+    rosterVersion: Int64(1),
+    rosterDigest: const <int>[],
+    at: at,
+  );
+
+  test("a neighbour home lists on new networks goes through home at once", () {
+    final before = settled(planned(home, [laptop]), {laptopKey: heard});
+    expect(before.direct, contains(laptopKey));
+    final now = start.add(const Duration(seconds: 30));
+    final same = before.located(
+      listed(now, {
+        laptopKey: ["192.168.1.23:51843"],
+      }),
+    );
+    expect(same.direct, contains(laptopKey));
+    final shifted = before.located(
+      listed(now, {
+        laptopKey: ["10.120.7.9:51843"],
+      }),
+    );
+    expect(shifted.direct, isEmpty);
+    expect(shifted.config, isNot(contains("AllowedIPs = 10.66.0.23/32")));
+    expect(named(shifted, laptopKey).trial?.index, 0);
+    expect(named(shifted, laptopKey).reach, "198.51.100.9:51843");
+    expect(
+      shifted.routed({
+        laptopKey: heard,
+      }, now.add(const Duration(seconds: 5))).direct,
+      isEmpty,
+    );
+    final answered = now.add(const Duration(seconds: 8));
+    expect(
+      shifted.routed({
+        laptopKey: answered.millisecondsSinceEpoch,
+      }, now.add(const Duration(seconds: 10))).direct,
+      contains(laptopKey),
+    );
+    final relayed = before.located((
+      endpoints: {laptopKey: "198.51.100.9:51843"},
+      hub: null,
+      candidates: null,
+      hubCandidates: null,
+      homeHeard: null,
+      rosterVersion: Int64(1),
+      rosterDigest: const <int>[],
+      at: now,
+    ));
+    expect(relayed.direct, contains(laptopKey));
+  });
+
+  test("a failed pairing is tried again soon, waiting longer each time", () {
+    expect(
+      [for (var failed = 1; failed <= 7; failed++) Rotation.retryAfter(failed)],
+      [
+        for (final seconds in [5, 10, 20, 40, 60, 60, 60])
+          Duration(seconds: seconds),
+      ],
+    );
+  });
+
+  test("the same subnet on another network is a move too", () {
+    const wifi = IListConst(["192.168.1.40 wlan0#1"]);
+    const elsewhere = IListConst(["192.168.1.40 wlan0#2"]);
+    final before = settled(planned(wifi, [server]), {serverKey: heard});
+    expect(before.direct, contains(serverKey));
+    final now = start.add(const Duration(seconds: 30));
+    final renewed = before.moved(wifi, wifi, now);
+    expect(renewed.plan.direct, contains(serverKey));
+    final moved = before.moved(wifi, elsewhere, now);
+    expect(moved.plan.direct, isEmpty);
+    expect(moved.home, const IListConst(["server"]));
+    expect(named(moved.plan, serverKey).reach, "192.168.1.20:51842");
+    final returned = settled(
+      planned(elsewhere, [server]),
+      {},
+    ).moved(elsewhere, wifi, now);
+    expect(returned.back, isEmpty);
+    final far = settled(planned(away, [server]), {});
+    expect(far.moved(away, wifi, now).back, const IListConst(["server"]));
+  });
+
+  test("home is reached on its own network and left at once", () {
+    const wifi = IListConst(["192.168.1.40 wlan0#1"]);
+    const homeKey = "hub=";
+    final base = planned(
+      wifi,
+      const [],
+    ).movedHub("203.0.113.1:51820").sited(wifi, start);
+    Located fromHome(DateTime at) => (
+      endpoints: const {},
+      hub: null,
+      candidates: const {},
+      hubCandidates: const ["172.17.0.1:51820", "192.168.1.2:51820"],
+      homeHeard: null,
+      rosterVersion: Int64(1),
+      rosterDigest: const <int>[],
+      at: at,
+    );
+    final local = base.located(fromHome(start));
+    expect(local.hubReach, "192.168.1.2:51820");
+    expect(local.config, contains("Endpoint = 192.168.1.2:51820"));
+    final answered = local.routed({
+      homeKey: start.add(const Duration(seconds: 1)).millisecondsSinceEpoch,
+    }, start.add(const Duration(seconds: 30)));
+    expect(answered.hubReach, "192.168.1.2:51820");
+    final left = answered.moved(
+      wifi,
+      away,
+      start.add(const Duration(minutes: 1)),
+    );
+    expect(left.plan.hubReach, "203.0.113.1:51820");
+    expect(left.plan.config, contains("Endpoint = 203.0.113.1:51820"));
+    final renewed = answered.moved(
+      wifi,
+      const IListConst(["192.168.1.40 wlan0#1", "fd00::40 wlan0#1"]),
+      start.add(const Duration(seconds: 40)),
+    );
+    expect(renewed.plan.hubReach, "192.168.1.2:51820");
+    expect(renewed.plan.hubSince, answered.hubSince);
+    final back = left.plan.moved(
+      away,
+      wifi,
+      start.add(const Duration(minutes: 2)),
+    );
+    expect(back.plan.hubReach, "192.168.1.2:51820");
+    final silent = local.routed(
+      const {},
+      start.add(const Duration(seconds: 11)),
+    );
+    expect(silent.hubReach, "203.0.113.1:51820");
+    expect(silent.hubGaveUp, isTrue);
+    expect(
+      silent.located(fromHome(start.add(const Duration(seconds: 30)))).hubReach,
+      "203.0.113.1:51820",
+    );
+    expect(
+      silent.sited(wifi, start.add(const Duration(seconds: 40))).hubReach,
+      "203.0.113.1:51820",
+    );
+    final stale = answered.routed({
+      homeKey: start.add(const Duration(seconds: 1)).millisecondsSinceEpoch,
+    }, start.add(const Duration(minutes: 3)));
+    expect(stale.hubReach, "203.0.113.1:51820");
+    final elsewhere = local.moved(
+      wifi,
+      const IListConst(["10.0.0.5 wlan0#2"]),
+      start.add(const Duration(seconds: 5)),
+    );
+    expect(elsewhere.plan.hubReach, "203.0.113.1:51820");
   });
 }

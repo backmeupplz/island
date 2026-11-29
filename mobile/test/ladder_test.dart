@@ -36,9 +36,10 @@ void main() {
   );
 
   Located seen({Map<String, List<String>>? candidates}) => (
-    endpoints: {serverKey: "192.168.1.1:40000"},
+    endpoints: {serverKey: "203.0.113.1:40000"},
     hub: null,
     candidates: candidates,
+    hubCandidates: null,
     homeHeard: null,
     rosterVersion: Int64(1),
     rosterDigest: const <int>[],
@@ -49,19 +50,119 @@ void main() {
     expect(
       Ladder.of(
         ["192.168.1.40", "172.17.0.1"],
-        "192.168.1.1:40000",
+        "203.0.113.1:40000",
         ["172.17.0.1:51841", "10.9.9.9:51841", "192.168.1.20:51841"],
       ),
       const Ladder(
         tries: IListConst([
           "192.168.1.20:51841",
-          "192.168.1.1:40000",
+          "203.0.113.1:40000",
           "10.9.9.9:51841",
         ]),
-        rest: "192.168.1.1:40000",
+        rest: "203.0.113.1:40000",
       ),
     );
     expect(Ladder.of(const [], null, const []), isNull);
+  });
+
+  test("an endpoint home only saw on its own network is no local rung", () {
+    expect(
+      Ladder.of(
+        ["192.168.1.40"],
+        "192.168.1.1:51842",
+        ["192.168.1.47:51842", "203.0.113.9:51842"],
+      ),
+      const Ladder(
+        tries: IListConst(["192.168.1.47:51842", "203.0.113.9:51842"]),
+        rest: "192.168.1.47:51842",
+      ),
+    );
+    expect(Ladder.of(["192.168.1.40"], "192.168.1.1:51842", const []), isNull);
+    expect(
+      Ladder.observed("192.168.1.47:51842", ["192.168.1.47:51842"]),
+      "192.168.1.47:51842",
+    );
+    expect(
+      Ladder.observed("192.168.1.1:51842", ["192.168.1.47:51842"]),
+      isNull,
+    );
+    expect(
+      Ladder.observed("198.51.100.7:51842", const []),
+      "198.51.100.7:51842",
+    );
+    final met = plan
+        .sited(const IListConst(["10.0.0.5"]))
+        .located(
+          (
+            endpoints: {serverKey: "192.168.1.1:51842"},
+            hub: null,
+            candidates: {
+              serverKey: ["192.168.1.47:51842"],
+            },
+            hubCandidates: null,
+            homeHeard: null,
+            rosterVersion: Int64(1),
+            rosterDigest: const <int>[],
+            at: DateTime.now(),
+          ),
+          machines: [server],
+          kept: {serverKey: psk},
+        );
+    expect(met.neighbours.single.endpoint, isNull);
+    expect(met.listed, contains(serverKey));
+    final routed = met.routed(const {}, DateTime.now());
+    expect(routed.config, isNot(contains("192.168.1.1")));
+    expect(routed.config, contains("Endpoint = 192.168.1.47:51842"));
+  });
+
+  test("a local address off the device's networks gives no reason", () {
+    final now = DateTime.now();
+    const away = FellowStatus(
+      name: "server",
+      address: "10.66.0.2",
+      publicKey: "server=",
+      direct: false,
+      online: true,
+      paired: true,
+      endpoint: "192.168.1.20:51820",
+      reachable: false,
+    );
+    expect(
+      away.facts(
+        now.subtract(const Duration(seconds: 55)).millisecondsSinceEpoch,
+      ),
+      ["Via home", "heard 55 s ago"],
+    );
+    expect(away.facts(), ["Via home"]);
+    expect(away.copyWith(reachable: true).facts(now.millisecondsSinceEpoch), [
+      "Via home",
+      "direct to 192.168.1.20:51820 (local) not answering",
+      "heard just now",
+    ]);
+    final paired = plan
+        .sited(const IListConst(["10.0.0.5"]))
+        .located(
+          seen(
+            candidates: {
+              serverKey: ["192.168.1.20:41000"],
+            },
+          ),
+          machines: [server],
+          kept: {serverKey: psk},
+        )
+        .routed(const {}, now);
+    FellowStatus row(Plan at) => FellowStatus.fromMessage(
+      (at.message()["fellows"]! as List<Object?>).single,
+    )!;
+    expect(row(paired).endpoint, "203.0.113.1:40000");
+    expect(row(paired).reachable, isTrue);
+    final local = paired.routed(const {}, now.add(Trial.tryFor));
+    expect(row(local).endpoint, "192.168.1.20:41000");
+    expect(row(local).reachable, isFalse);
+    expect(
+      row(local.sited(const IListConst(["192.168.1.40"]))).reachable,
+      isTrue,
+    );
   });
 
   test("only local candidates outside the island are taken", () {

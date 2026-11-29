@@ -8,12 +8,14 @@ final class Sites: NSObject, FlutterStreamHandler {
     private var sink: FlutterEventSink?
     private var reported: [String]?
     private var pending: DispatchWorkItem?
+    private var present: [String: String] = [:]
+    private var generations: [String: Int] = [:]
 
     func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         stop()
         sink = events
         let watching = NWPathMonitor()
-        watching.pathUpdateHandler = { [weak self] _ in self?.changed() }
+        watching.pathUpdateHandler = { [weak self] path in self?.followed(path) }
         monitor = watching
         watching.start(queue: .main)
         return nil
@@ -31,6 +33,19 @@ final class Sites: NSObject, FlutterStreamHandler {
         monitor = nil
         sink = nil
         reported = nil
+        present = [:]
+    }
+
+    private func followed(_ path: NWPath) {
+        let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
+        let now: [String: String] = path.status == .satisfied
+            ? Dictionary(path.availableInterfaces.map { ($0.name, gateways) }, uniquingKeysWith: { first, _ in first })
+            : [:]
+        for (name, before) in present where now[name] != before {
+            generations[name, default: 0] += 1
+        }
+        present = now
+        changed()
     }
 
     private func changed() {
@@ -41,7 +56,10 @@ final class Sites: NSObject, FlutterStreamHandler {
     }
 
     private func publish() {
-        let now = Self.addresses()
+        let now = Self.addresses().map { site in
+            let name = site.split(separator: " ").last.map(String.init) ?? ""
+            return "\(site)#\(generations[name, default: 0])"
+        }
         guard now != reported else { return }
         reported = now
         sink?(now)
@@ -61,7 +79,7 @@ final class Sites: NSObject, FlutterStreamHandler {
             else {
                 continue
             }
-            found.insert(text)
+            found.insert("\(text) \(String(cString: entry.pointee.ifa_name))")
         }
         return found.sorted()
     }

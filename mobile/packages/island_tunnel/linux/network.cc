@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <map>
 #include <set>
 
 namespace island {
@@ -19,6 +20,7 @@ namespace island {
 namespace {
 
 constexpr guint kSettle = 300;
+constexpr unsigned kLowerUp = 0x10000;
 
 struct Watching {
   FlEventChannel* events = nullptr;
@@ -30,6 +32,54 @@ struct Watching {
 };
 
 Watching watching;
+
+std::map<unsigned, unsigned> generations;
+
+void moved(unsigned index) { generations[index] += 1; }
+
+unsigned route_device(const nlmsghdr* header) {
+  const auto* route = static_cast<const rtmsg*>(NLMSG_DATA(header));
+  int length = RTM_PAYLOAD(header);
+  for (const rtattr* attribute = RTM_RTA(route); RTA_OK(attribute, length);
+       attribute = RTA_NEXT(attribute, length)) {
+    if (attribute->rta_type == RTA_OIF) {
+      return *static_cast<const unsigned*>(RTA_DATA(attribute));
+    }
+  }
+  return 0;
+}
+
+void follow(const char* buffer, ssize_t size) {
+  int length = static_cast<int>(size);
+  for (const auto* header = reinterpret_cast<const nlmsghdr*>(buffer);
+       NLMSG_OK(header, length); header = NLMSG_NEXT(header, length)) {
+    switch (header->nlmsg_type) {
+      case RTM_DELADDR:
+        moved(static_cast<const ifaddrmsg*>(NLMSG_DATA(header))->ifa_index);
+        break;
+      case RTM_DELLINK:
+        moved(static_cast<const ifinfomsg*>(NLMSG_DATA(header))->ifi_index);
+        break;
+      case RTM_NEWLINK: {
+        const auto* link = static_cast<const ifinfomsg*>(NLMSG_DATA(header));
+        if ((link->ifi_flags & kLowerUp) == 0) {
+          moved(link->ifi_index);
+        }
+        break;
+      }
+      case RTM_NEWROUTE:
+      case RTM_DELROUTE: {
+        const auto* route = static_cast<const rtmsg*>(NLMSG_DATA(header));
+        if (route->rtm_dst_len == 0 && route->rtm_table == RT_TABLE_MAIN) {
+          moved(route_device(header));
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
 
 gboolean publish(gpointer) {
   watching.settle = 0;
@@ -56,7 +106,9 @@ void changed() {
 
 gboolean readable(gint socket, GIOCondition, gpointer) {
   char buffer[8192];
-  while (recv(socket, buffer, sizeof(buffer), MSG_DONTWAIT) > 0) {
+  ssize_t size = 0;
+  while ((size = recv(socket, buffer, sizeof(buffer), MSG_DONTWAIT)) > 0) {
+    follow(buffer, size);
   }
   changed();
   return G_SOURCE_CONTINUE;
@@ -139,7 +191,8 @@ std::vector<std::string> addresses() {
             : static_cast<const void*>(
                   &reinterpret_cast<const sockaddr_in6*>(address)->sin6_addr);
     if (inet_ntop(address->sa_family, raw, text, sizeof(text)) != nullptr) {
-      found.insert(text);
+      found.insert(std::string(text) + " " + entry->ifa_name + "#" +
+                   std::to_string(generations[if_nametoindex(entry->ifa_name)]));
     }
   }
   freeifaddrs(list);

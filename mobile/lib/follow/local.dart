@@ -22,7 +22,9 @@ final homeDirectory = Store<String?>.accum((ctx) {
     (_) => homeDirectoryDue(ctx),
   );
   final first = Timer(const Duration(seconds: 1), () => homeDirectoryDue(ctx));
+  var moved = false;
   final changes = tunnel(ctx).networkChanges().listen((own) {
+    moved = true;
     networkChanged(ctx, own.toIList());
     homeDirectoryDue(ctx);
   });
@@ -41,6 +43,7 @@ final homeDirectory = Store<String?>.accum((ctx) {
           current == null) {
         return;
       }
+      moved = false;
       try {
         final own = [
           for (final face in await NetworkInterface.list())
@@ -55,6 +58,9 @@ final homeDirectory = Store<String?>.accum((ctx) {
         yield null;
       } on Object catch (error) {
         yield described(error);
+      }
+      if (moved) {
+        Timer.run(() => homeDirectoryDue(ctx));
       }
     }, concurrency: Concurrency.drop);
   return null;

@@ -70,11 +70,10 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
 
     private fun publish() {
         val now =
-            links.values
-                .flatMap { it.linkAddresses }
-                .map { it.address }
-                .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-                .mapNotNull { it.hostAddress?.substringBefore('%') }
+            links.entries
+                .flatMap { (network, properties) -> properties.linkAddresses.map { it.address to network.networkHandle } }
+                .filter { (address, _) -> !address.isLoopbackAddress && !address.isLinkLocalAddress }
+                .mapNotNull { (address, network) -> address.hostAddress?.substringBefore('%')?.let { "$it net$network" } }
                 .distinct()
                 .sorted()
         if (now == reported) return

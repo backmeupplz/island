@@ -389,12 +389,28 @@ final plan = Store<Plan?>.accum((ctx) {
         now: DateTime.now(),
         fromHome: true,
       );
-      if (endpoints != null) {
-        yield ctx.current?.located(
-          endpoints,
+      if ((endpoints, ctx.current) case (
+        final Located seen,
+        final Plan current,
+      )) {
+        final next = current.located(
+          seen,
           machines: at.machines,
           kept: ctx.read(pairKeys).unlock,
         );
+        for (final fellow in current.neighbours.where(
+          (fellow) =>
+              current.direct.contains(fellow.publicKey) &&
+              !next.direct.contains(fellow.publicKey),
+        )) {
+          note(
+            ctx,
+            "follow",
+            "${fellow.name} is on another network: through home until it "
+                "answers there",
+          );
+        }
+        yield next;
       }
     }, concurrency: Concurrency.queue)
     ..on(localsRead, (own) async* {

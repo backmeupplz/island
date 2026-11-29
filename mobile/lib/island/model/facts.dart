@@ -9,15 +9,17 @@ extension LinkFacts on FellowStatus {
       ?endpoint?.shown,
       heard.answer,
     ],
-    FellowStatus(paired: true, :final String endpoint) when fromHome > 0 =>
+    FellowStatus(paired: true, reachable: true, :final String endpoint)
+        when fromHome > 0 =>
       fromHome.throughHome("direct to ${endpoint.shown} not answering"),
     _ when fromHome > 0 => fromHome.throughHome(),
     FellowStatus(online: false) => ["Offline", "not seen by home lately"],
     FellowStatus(paired: false) => ["Via home", "no pair key yet"],
-    FellowStatus(:final String endpoint) => [
+    FellowStatus(reachable: true, :final String endpoint) => [
       "Via home",
       "direct to ${endpoint.shown} not answering",
     ],
+    FellowStatus(endpoint: String()) => ["Via home"],
     _ => ["Via home", "no address outside home"],
   };
 }

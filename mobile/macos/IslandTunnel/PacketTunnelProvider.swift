@@ -351,6 +351,11 @@ enum WgQuick {
         var lines: [String] = []
         let before = Dictionary(running.peers.map { ($0.publicKey, $0) }, uniquingKeysWith: { first, _ in first })
         for peer in wanted.peers {
+            let moved = peer.endpoint != nil && before[peer.publicKey] != nil && before[peer.publicKey]?.endpoint != peer.endpoint
+            if moved {
+                lines.append("public_key=\(peer.publicKey.hexKey)")
+                lines.append("remove=true")
+            }
             lines.append("public_key=\(peer.publicKey.hexKey)")
             lines.append("preshared_key=\(peer.preSharedKey?.hexKey ?? String(repeating: "0", count: 64))")
             if let endpoint = peer.endpoint, before[peer.publicKey]?.endpoint != endpoint {

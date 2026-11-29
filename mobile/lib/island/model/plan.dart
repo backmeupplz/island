@@ -83,6 +83,10 @@ abstract class Plan with _$Plan {
     @Default(false) bool listedFresh,
     DateTime? locatedAt,
     @Default(IListConst<String>([])) IList<String> locals,
+    @Default(IListConst<String>([])) IList<String> hubLocals,
+    String? hubLocal,
+    DateTime? hubSince,
+    @Default(false) bool hubGaveUp,
   }) = _Plan;
 
   const Plan._();
@@ -100,6 +104,29 @@ abstract class Plan with _$Plan {
   Plan movedHub(String endpoint) =>
       copyWith(hub: hub.copyWith(endpoint: endpoint));
 
+  String? get hubReach => hubLocal ?? hub.endpoint;
+
+  Plan hubChosen(DateTime now) {
+    final mine = Ladder.addresses(locals);
+    final kept = switch (hubLocal) {
+      final String local
+          when !hubLocals.contains(local) || !Ladder.reaches(mine, local) =>
+        copyWith(hubLocal: null, hubSince: null),
+      _ => this,
+    };
+    if (kept.hubLocal != null || kept.hubGaveUp) {
+      return kept;
+    }
+    final near = hubLocals.where(
+      (candidate) =>
+          Ladder.reaches(mine, candidate) &&
+          !mine.any((own) => own == candidate.endpointHost),
+    );
+    return near.isEmpty
+        ? kept
+        : kept.copyWith(hubLocal: near.first, hubSince: now);
+  }
+
   int get listenPort => 51820 + (int.tryParse(address.split(".").last) ?? 0);
 
   Plan located(
@@ -110,16 +137,15 @@ abstract class Plan with _$Plan {
     final moved = seen.hub == null ? this : movedHub(seen.hub!);
     final local = seen.candidates;
     final known = {for (final fellow in neighbours) fellow.publicKey: fellow};
-    final members = neighbours
-        .where((fellow) => !fellow.machine)
-        .map(
-          (fellow) => fellow.copyWith(
-            endpoint: seen.endpoints[fellow.publicKey],
-            candidates: local == null
-                ? fellow.candidates
-                : (local[fellow.publicKey] ?? const <String>[]).toIList(),
-          ),
-        );
+    final members = neighbours.where((fellow) => !fellow.machine).map((fellow) {
+      final candidates = local == null
+          ? fellow.candidates
+          : (local[fellow.publicKey] ?? const <String>[]).toIList();
+      return fellow.copyWith(
+        endpoint: Ladder.observed(seen.endpoints[fellow.publicKey], candidates),
+        candidates: candidates,
+      );
+    });
     final taking = local == null
         ? neighbours.where((fellow) => fellow.machine)
         : machines
@@ -135,54 +161,88 @@ abstract class Plan with _$Plan {
                               machine: true,
                             ))
                         .copyWith(
-                          endpoint: seen.endpoints[pin.publicKey],
+                          endpoint: Ladder.observed(
+                            seen.endpoints[pin.publicKey],
+                            local[pin.publicKey] ?? const <String>[],
+                          ),
                           candidates: (local[pin.publicKey] ?? const <String>[])
                               .toIList(),
                         ),
               );
-    return moved.copyWith(
-      neighbours: [...members, ...taking].toIList(),
-      listed: {
-        ...seen.endpoints.keys.where(
-          (key) =>
-              local != null || !machines.any((pin) => pin.publicKey == key),
-        ),
-        if (local == null) ...taking.map((fellow) => fellow.publicKey),
-      }.toISet(),
-      listedFresh: true,
-      locatedAt: seen.at,
-      homeHeard: seen.homeHeard?.lock ?? homeHeard,
-    );
+    final after = [...members, ...taking];
+    final shifted = {
+      for (final fellow in after)
+        if (known[fellow.publicKey] case final Fellow before
+            when local != null &&
+                direct.contains(fellow.publicKey) &&
+                before.candidates.toISet() != fellow.candidates.toISet())
+          fellow.publicKey,
+    }.toISet();
+    return moved
+        .copyWith(
+          neighbours: after
+              .map(
+                (fellow) => shifted.contains(fellow.publicKey)
+                    ? fellow.restarted(locals, seen.at, left: seen.at)
+                    : fellow,
+              )
+              .toIList(),
+          direct: direct.removeAll(shifted),
+          listed: {
+            ...seen.endpoints.keys.where(
+              (key) =>
+                  local != null || !machines.any((pin) => pin.publicKey == key),
+            ),
+            if (local == null) ...taking.map((fellow) => fellow.publicKey),
+          }.toISet(),
+          listedFresh: true,
+          locatedAt: seen.at,
+          homeHeard: seen.homeHeard?.lock ?? homeHeard,
+          hubLocals: seen.hubCandidates?.toIList() ?? hubLocals,
+          hubGaveUp:
+              hubGaveUp &&
+              (seen.hubCandidates == null ||
+                  seen.hubCandidates!.toISet() == hubLocals.toISet()),
+        )
+        .hubChosen(seen.at);
   }
 
-  Plan sited(IList<String> own) => copyWith(locals: own);
+  Plan sited(IList<String> own, [DateTime? at]) =>
+      copyWith(locals: own).hubChosen(at ?? DateTime.now());
 
   Moved moved(Iterable<String> before, IList<String> own, DateTime now) {
-    final was = Ladder.addresses(before);
-    final mine = Ladder.addresses(own);
-    bool on(Iterable<InternetAddress> addresses, String? endpoint) =>
-        endpoint != null && Ladder.reaches(addresses, endpoint);
+    bool left(String? endpoint) {
+      final then = Ladder.networks(before, endpoint);
+      return then.isNotEmpty &&
+          then.intersection(Ladder.networks(own, endpoint)).isEmpty;
+    }
+
+    bool joined(String endpoint) => Ladder.networks(
+      own,
+      endpoint,
+    ).difference(Ladder.networks(before, endpoint)).isNotEmpty;
     final keyed = neighbours.where(
       (fellow) => fellow.presharedKey.wireGuardKey,
     );
     final gone = keyed
-        .where((fellow) => on(was, fellow.reach) && !on(mine, fellow.reach))
+        .where((fellow) => left(fellow.reach))
         .map((fellow) => fellow.publicKey)
         .toISet();
     final back = keyed
         .where(
           (fellow) =>
               !gone.contains(fellow.publicKey) &&
-              !on(mine, fellow.reach) &&
-              fellow.candidates.any(
-                (candidate) => on(mine, candidate) && !on(was, candidate),
-              ),
+              Ladder.networks(own, fellow.reach).isEmpty &&
+              fellow.candidates.any(joined),
         )
         .map((fellow) => fellow.publicKey)
         .toISet();
     return Moved(
       plan: copyWith(
         locals: own,
+        hubLocal: left(hubLocal) ? null : hubLocal,
+        hubSince: left(hubLocal) ? null : hubSince,
+        hubGaveUp: false,
         neighbours: neighbours
             .map(
               (fellow) => gone.contains(fellow.publicKey)
@@ -193,7 +253,7 @@ abstract class Plan with _$Plan {
             )
             .toIList(),
         direct: direct.removeAll(gone),
-      ),
+      ).hubChosen(now),
       home: neighbours
           .where((fellow) => direct.contains(fellow.publicKey))
           .where((fellow) => gone.contains(fellow.publicKey))
@@ -286,6 +346,13 @@ abstract class Plan with _$Plan {
         .map((neighbour) => neighbour.publicKey)
         .toISet(),
     hubFresh: _fresh(handshakes[hub.publicKey] ?? 0, now),
+    hubLocal: _hubAnswered(handshakes[hub.publicKey] ?? 0, now)
+        ? hubLocal
+        : null,
+    hubSince: _hubAnswered(handshakes[hub.publicKey] ?? 0, now)
+        ? hubSince
+        : null,
+    hubGaveUp: hubGaveUp || !_hubAnswered(handshakes[hub.publicKey] ?? 0, now),
     hubSeen: (handshakes[hub.publicKey] ?? 0) > 0,
     heard: handshakes.lock,
     listedFresh: locatedAt != null && now.difference(locatedAt!) < listedFor,
@@ -300,6 +367,17 @@ abstract class Plan with _$Plan {
         listed.contains(fellow.publicKey),
   );
 
+  static const hubLocalFor = Duration(seconds: 150);
+
+  bool _hubAnswered(int millis, DateTime now) => switch (hubSince) {
+    final DateTime since when hubLocal != null =>
+      millis > since.millisecondsSinceEpoch
+          ? now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) <
+                hubLocalFor
+          : now.difference(since) < Trial.tryFor,
+    _ => true,
+  };
+
   static bool _fresh(int millis, DateTime now) =>
       millis > 0 &&
       now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) < freshFor;
@@ -310,7 +388,7 @@ abstract class Plan with _$Plan {
     "Address = $address/$prefix",
     "ListenPort = $listenPort",
     if (dns.isNotEmpty) "DNS = $dns",
-    ..._peer(hub.publicKey, hub.presharedKey, hub.allowedIps, hub.endpoint, 25),
+    ..._peer(hub.publicKey, hub.presharedKey, hub.allowedIps, hubReach, 25),
     ..._peer(
       edge.publicKey,
       edge.presharedKey,
@@ -410,8 +488,8 @@ extension PlanChanges on Plan {
       if (before.hub.presharedKey != hub.presharedKey) "home's key changed",
       if (before.edge.presharedKey != edge.presharedKey)
         "the edge's key rotated",
-      if (before.hub.endpoint != hub.endpoint)
-        "home's endpoint now ${hub.endpoint ?? "unknown"}",
+      if (before.hubReach != hubReach)
+        "home's endpoint now ${hubReach ?? "unknown"}",
       if (before.edge.endpoint != edge.endpoint)
         "the edge's endpoint now ${edge.endpoint ?? "unknown"}",
       if (added.isNotEmpty)

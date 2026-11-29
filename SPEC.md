@@ -104,6 +104,34 @@ No traffic but the coordinator's messages ever reaches the edge.
     ladder starts again at once from that candidate. A neighbour reached over
     the internet keeps the silence rule. Each change reads in the log in
     plain words, such as `network changed: laptop goes through home`.
+  - Each address the device reports carries the network it sits on:
+    Android's network handle, the Mac's interface with a count that moves
+    when the path loses that interface or its gateways change, and Linux's
+    interface with a count that moves when an address goes, the link loses
+    its carrier or the default route changes. The same subnet on another
+    network counts as leaving one network and joining another. No SSID or
+    BSSID is read, since both need the location permission.
+  - An endpoint the hub only observed is never a local rung: a private
+    (RFC 1918, link-local or unique local) endpoint the hub saw that is not
+    one of the candidates the member reported itself, such as a router's own
+    address when a device on home's network reaches home through hairpin
+    NAT, is dropped; the ladder keeps the reported candidates and a public
+    endpoint.
+  - When the candidates the hub lists for a neighbour change, every other
+    member and machine drops that neighbour's /32 at once and starts its
+    ladder again; the /32 comes back only on a handshake after the change.
+    A member reports its candidates again as soon as its network changes,
+    and once more if that report was already in flight.
+  - Switching a neighbour to another rung removes and re-adds that peer in
+    the same in-place change, so WireGuard starts a handshake at once
+    instead of carrying the old session to the new address until its next
+    rekey.
+  - Home publishes its own local candidates the same way, only in the copy
+    it serves itself. An app on a network that shares a /24 or /64 with one
+    of them uses that address for home; with no handshake ten seconds after
+    the switch, or none for 150 seconds after, it goes back to home's public
+    endpoint and stays there until the device's network changes. Leaving
+    that network moves home back to its public endpoint at once.
   - The apps listen on a fixed port, 51820 plus the last octet of their
     island address, so their candidates name a port that stays the same.
 - **Last heard.** The copy the hub serves itself also carries, for every
@@ -413,7 +441,10 @@ and short-lived:
   the two peers can derive: HKDF-SHA256 over the X25519 agreement of their
   WireGuard keys (salt `island/v1 pair proof`, info both public keys, sorted).
   It does not depend on which pre-shared key either side last saw work, so a
-  stalled rotation cannot leave the two sides unable to prove an offer.
+  stalled rotation cannot leave the two sides unable to prove an offer. A
+  failed pairing with a neighbour or machine is tried again after 5, 10,
+  20, 40 and then every 60 seconds until it succeeds, in the apps and in
+  the command-line member.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
   trust file or the network file its join saved, every endpoint only from the hub's signed directory.
@@ -492,7 +523,10 @@ Pure core first, tested on its own:
     route (Direct, Direct, control only for the edge, or Via home), the
     address used (marked "(local)" for a private one), and the last answer,
     or, without a direct link, the plain reason ("no address outside home",
-    "direct to <address> not answering"). Nothing hides behind a tap;
+    "direct to <address> not answering"). The reason names a local address
+    only while the device is on that address's subnet; off it, the row reads
+    just `Via home` and when home last heard from the device. Nothing hides
+    behind a tap;
   - a member or machine reached through home says when home last heard
     from it, from the hub's own signed directory: `Via home · heard 20 s
     ago` while that handshake is at most 180 seconds old, and `Offline since
