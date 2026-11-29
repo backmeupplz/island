@@ -5,7 +5,6 @@ import "package:island/app/screen_body.dart";
 import "package:island/follow/follower.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island/members/model/listing.dart";
-import "package:island/members/store/inviting.dart";
 import "package:island/members/store/members.dart";
 import "package:island/members/widget/device_list.dart";
 import "package:island/members/widget/invite_screen.dart";
@@ -94,7 +93,6 @@ class _Listed extends StatelessWidget {
         const SizedBox(height: 28),
         FilledButton(
           onPressed: () {
-            inviteAsked(Caffeine.of(context), "");
             Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const InviteScreen()),
             );

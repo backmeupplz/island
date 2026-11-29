@@ -12,8 +12,20 @@ import "package:island/members/store/members.dart";
 import "package:material_ui/material_ui.dart";
 import "package:qr_flutter/qr_flutter.dart";
 
-class InviteScreen extends StatelessWidget {
+class InviteScreen extends StatefulWidget {
   const InviteScreen({super.key});
+
+  @override
+  State<InviteScreen> createState() => _InviteScreenState();
+}
+
+class _InviteScreenState extends State<InviteScreen> {
+  @override
+  void initState() {
+    super.initState();
+    final scope = Caffeine.of(context)..read(inviting);
+    inviteAsked(scope, "");
+  }
 
   @override
   Widget build(BuildContext context) => InviteView(
@@ -36,7 +48,15 @@ class InviteView extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text("Add a device")),
     body: switch (state) {
-      InvitingIdle() ||
+      InvitingIdle() => ScreenBody(
+        children: [
+          const Spacer(),
+          FilledButton(
+            onPressed: () => inviteAsked(Caffeine.of(context), ""),
+            child: const Text("Make a code"),
+          ),
+        ],
+      ),
       InvitingWorking() => const Center(child: CircularProgressIndicator()),
       InvitingFailed(:final detail, :final slot) => ScreenBody(
         spacing: 8,

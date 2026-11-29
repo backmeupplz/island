@@ -11,14 +11,17 @@ module Island.Server.Caller
   , invitationAddress
   , freeSlots
   , replacedFor
+  , logged
+  , loggedStream
   ) where
 
 import Control.Concurrent.STM (readTVarIO)
+import Control.Exception (SomeException, catch, displayException, throwIO)
 import Control.Monad (unless, when)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (fold)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Address (Address, FixedError (..), Pool (..), fixedAt, parseAddress, renderAddress)
@@ -27,7 +30,7 @@ import Island.Core.Invite (Invitation (..), Invitations, sweep)
 import Island.Core.Keys (callHeader, callMatches)
 import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
 import Island.Server.Edge (Edge (..))
-import Island.Server.Env (Clock (..))
+import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Messages (dottedAddress)
 import Island.Server.Roster (approvedKeys, lockdown)
 import Island.Server.Store (Store (..), Stored (..))
@@ -105,6 +108,21 @@ freeSlots edge everyone =
   , Just declared <- [parseAddress text]
   , Right address <- [fixedAt pool (takenBy edge everyone) declared]
   ]
+
+logged :: Edge -> T.Text -> (Rpc.Context -> request -> IO response) -> Rpc.Context -> request -> IO response
+logged edge name handler context request = do
+  edge.journal.write (name <> " from " <> callerName context)
+  handler context request `catch` \(failure :: SomeException) -> do
+    edge.journal.write (name <> " from " <> callerName context <> " failed: " <> T.pack (displayException failure))
+    throwIO failure
+
+type Streaming request send = Rpc.Context -> request -> send -> IO ()
+
+loggedStream :: Edge -> T.Text -> Streaming request send -> Streaming request send
+loggedStream edge name handler context request send = logged edge name (\inner held -> handler inner held send) context request
+
+callerName :: Rpc.Context -> T.Text
+callerName context = fromMaybe "the edge itself" (addressOf context)
 
 replacedFor :: T.Text -> Maybe T.Text -> Invitations -> Invitations
 replacedFor slot fixed

@@ -28,8 +28,13 @@ final _asked = Store<Inviting>.accum((ctx) {
   ctx.on(inviteAsked, (named) async* {
     yield Inviting.open(_code, slot: named.isEmpty ? null : named);
   });
-  return Inviting.open(_code);
+  return const Inviting.idle();
 }, debugLabel: "asked");
+
+final _silent = Store<Inviting>.accum(
+  (_) => const Inviting.idle(),
+  debugLabel: "silent",
+);
 
 Store<Listing> _listed(Iterable<LimitedSlot> slots) => Store<Listing>.accum(
   (_) => Listing.listed(
@@ -40,16 +45,17 @@ Store<Listing> _listed(Iterable<LimitedSlot> slots) => Store<Listing>.accum(
   debugLabel: "listed",
 );
 
-Widget _screen(Iterable<LimitedSlot> slots) => Caffeine(
-  scopeFactory: (_) => Scope(
-    overrides: {
-      MappingStoreOverride(from: deployment, to: _noDeployment),
-      MappingStoreOverride(from: inviting, to: _asked),
-      MappingStoreOverride(from: listing, to: _listed(slots)),
-    },
-  ),
-  child: MaterialApp(theme: lightTheme, home: const InviteScreen()),
-);
+Widget _screen(Iterable<LimitedSlot> slots, {Store<Inviting>? asking}) =>
+    Caffeine(
+      scopeFactory: (_) => Scope(
+        overrides: {
+          MappingStoreOverride(from: deployment, to: _noDeployment),
+          MappingStoreOverride(from: inviting, to: asking ?? _asked),
+          MappingStoreOverride(from: listing, to: _listed(slots)),
+        },
+      ),
+      child: MaterialApp(theme: lightTheme, home: const InviteScreen()),
+    );
 
 void main() {
   testWidgets("a declared limited device is offered beside any device", (
@@ -88,5 +94,22 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets("opening the screen asks for a code by itself", (tester) async {
+    await tester.pumpWidget(_screen(const []));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text("Copy invite"), findsOneWidget);
+  });
+
+  testWidgets("a screen with no request under way is no spinner", (
+    tester,
+  ) async {
+    await tester.pumpWidget(_screen(const [], asking: _silent));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text("Make a code"), findsOneWidget);
   });
 }

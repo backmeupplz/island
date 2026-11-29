@@ -26,7 +26,7 @@ import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Hub (hubEndpoint, observe)
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Server.Caller (addressOf, invitationAddress, isLimited, replacedFor, require, standingOf)
+import Island.Server.Caller (addressOf, invitationAddress, isLimited, logged, loggedStream, replacedFor, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Capabilities (..), Edge (..), newEdge, reconcileEdge)
 import Island.Server.Enrol (enrolWith)
@@ -53,21 +53,21 @@ heartbeat = 25_000_000
 island :: Edge -> IslandServer
 island edge =
   IslandServer
-    { watchHub = watchHubWith edge
-    , watchPeers = watchPeersWith edge
-    , invite = inviteWith edge
-    , members = membersWith edge
-    , revoke = revokeWith edge
-    , watchMembers = watchMembersWith edge
-    , rotate = rotateWith edge
-    , confirm = confirmWith edge
-    , sign = signWith edge
-    , dismiss = dismissWith edge
-    , offerLockKey = offerLockKeyWith edge
-    , pair = pairWith edge
-    , answer = answerWith edge
-    , publish = publishWith edge
-    , offerNetwork = offerNetworkWith edge
+    { watchHub = loggedStream edge "WatchHub" (watchHubWith edge)
+    , watchPeers = loggedStream edge "WatchPeers" (watchPeersWith edge)
+    , invite = logged edge "Invite" (inviteWith edge)
+    , members = logged edge "Members" (membersWith edge)
+    , revoke = logged edge "Revoke" (revokeWith edge)
+    , watchMembers = loggedStream edge "WatchMembers" (watchMembersWith edge)
+    , rotate = logged edge "Rotate" (rotateWith edge)
+    , confirm = logged edge "Confirm" (confirmWith edge)
+    , sign = logged edge "Sign" (signWith edge)
+    , dismiss = logged edge "Dismiss" (dismissWith edge)
+    , offerLockKey = logged edge "OfferLockKey" (offerLockKeyWith edge)
+    , pair = logged edge "Pair" (pairWith edge)
+    , answer = logged edge "Answer" (answerWith edge)
+    , publish = logged edge "Publish" (publishWith edge)
+    , offerNetwork = logged edge "OfferNetwork" (offerNetworkWith edge)
     }
 
 enrolment :: Edge -> EnrolmentServer
