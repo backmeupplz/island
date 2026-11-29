@@ -6,6 +6,7 @@ module Island.Server.Reach
 
 import Control.Concurrent.STM (atomically, modifyTVar', readTVarIO, writeTVar)
 import Control.Monad (unless, when)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight)
 import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (for_)
@@ -14,7 +15,7 @@ import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Candidate (candidatesOf, chosen, ladderOf, shifted, step)
+import Island.Core.Candidate (candidatesOf, chosen, ladderOf, roamed, shifted, step)
 import Island.Core.Dump (Endpoint (..), renderEndpoint)
 import Island.Core.Mesh (direct)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
@@ -39,8 +40,9 @@ located mesh = do
       let sightings = [sighting | sighting <- sightingsOf mesh.island directory, sighting.publicKey /= mesh.own]
           listed = Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- sightings]
       before <- readTVarIO mesh.tables.candidates
+      seen <- Map.union <$> readTVarIO mesh.tables.taking <*> readTVarIO mesh.tables.endpoints
       routed <- readTVarIO mesh.tables.routed
-      let moved = shifted before listed
+      let moved = nubOrd (shifted before listed <> roamed seen (Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- sightings]))
       atomically do
         writeTVar mesh.tables.candidates listed
         modifyTVar' mesh.tables.trials (`Map.withoutKeys` Set.fromList moved)

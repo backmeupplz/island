@@ -140,3 +140,10 @@ prop_a_peer_whose_candidates_change_is_named = withTests 1 $ property do
 prop_a_failed_pairing_waits_longer_each_time :: Property
 prop_a_failed_pairing_waits_longer_each_time = withTests 1 $ property do
   fmap Candidate.retryAfter [1 .. 7] === [5, 10, 20, 40, 60, 60, 60]
+
+prop_a_peer_the_hub_sees_at_another_address_is_named :: Property
+prop_a_peer_the_hub_sees_at_another_address_is_named = withTests 1 $ property do
+  let before = Map.fromList [("laptop", Endpoint "198.51.100.9" 51843), ("phone", Endpoint "203.0.113.4" 40000), ("server", Endpoint "192.168.1.20" 51820)]
+      after = Map.fromList [("laptop", Endpoint "198.51.100.9" 40001), ("phone", Endpoint "198.51.100.77" 40000), ("tablet", Endpoint "203.0.113.8" 51824)]
+  Candidate.roamed before after === ["phone"]
+  Candidate.roamed Map.empty after === []

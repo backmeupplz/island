@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.EventChannel
@@ -15,6 +16,8 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
     private val links = HashMap<Network, LinkProperties>()
     private var sink: EventChannel.EventSink? = null
     private var watching: ConnectivityManager.NetworkCallback? = null
+    private var carrying: ConnectivityManager.NetworkCallback? = null
+    private var best: Network? = null
     private var reported: List<String>? = null
     private val report = Runnable { publish() }
 
@@ -48,16 +51,51 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
             watching = null
             IslandLog.record("follow", "watching the network failed: ${Island.describe(it)}", true)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val leading =
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        main.post {
+                            if (carrying === this) {
+                                best = network
+                                changed()
+                            }
+                        }
+                    }
+
+                    override fun onLost(network: Network) {
+                        main.post {
+                            if (carrying === this && best == network) {
+                                best = null
+                                changed()
+                            }
+                        }
+                    }
+                }
+            val outside =
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build()
+            carrying = leading
+            runCatching { connectivity.registerBestMatchingNetworkCallback(outside, leading, main) }.onFailure {
+                carrying = null
+                IslandLog.record("follow", "watching the default network failed: ${Island.describe(it)}", true)
+            }
+        }
     }
 
     override fun onCancel(arguments: Any?) = close()
 
     fun close() {
         main.removeCallbacks(report)
-        watching?.let { callback ->
-            runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        listOfNotNull(watching, carrying).forEach { callback ->
+            runCatching { connectivity?.unregisterNetworkCallback(callback) }
         }
         watching = null
+        carrying = null
+        best = null
         sink = null
         reported = null
         links.clear()
@@ -69,8 +107,9 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
     }
 
     private fun publish() {
+        val used = best?.let { network -> links[network]?.let { mapOf(network to it) } } ?: links
         val now =
-            links.entries
+            used.entries
                 .flatMap { (network, properties) -> properties.linkAddresses.map { it.address to network.networkHandle } }
                 .filter { (address, _) -> !address.isLoopbackAddress && !address.isLinkLocalAddress }
                 .mapNotNull { (address, network) -> address.hostAddress?.substringBefore('%')?.let { "$it net$network" } }

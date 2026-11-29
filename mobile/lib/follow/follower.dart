@@ -414,7 +414,7 @@ final plan = Store<Plan?>.accum((ctx) {
       }
     }, concurrency: Concurrency.queue)
     ..on(localsRead, (own) async* {
-      yield ctx.current?.sited(own);
+      yield ctx.current?.sited(reported ?? own);
     })
     ..on(networkChanged, (own) async* {
       final before = reported;

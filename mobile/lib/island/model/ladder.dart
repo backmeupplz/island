@@ -45,6 +45,12 @@ abstract class Ladder with _$Ladder {
         _ => endpoint,
       };
 
+  static bool roamed(String? before, String? after) =>
+      switch ((before?.endpointHost, after?.endpointHost)) {
+        (final InternetAddress was, final InternetAddress now) => was != now,
+        _ => false,
+      };
+
   static IList<InternetAddress> addresses(Iterable<String> own) => own
       .map((site) => InternetAddress.tryParse(site.split(" ").first))
       .nonNulls

@@ -332,4 +332,33 @@ void main() {
     );
     expect(elsewhere.plan.hubReach, "203.0.113.1:51820");
   });
+
+  test("a neighbour home sees at a new address goes through home at once", () {
+    final before = settled(planned(home, [laptop]), {laptopKey: heard});
+    expect(before.direct, contains(laptopKey));
+    final now = start.add(const Duration(seconds: 30));
+    Located seen(String endpoint) => (
+      endpoints: {laptopKey: endpoint},
+      hub: null,
+      candidates: null,
+      hubCandidates: null,
+      homeHeard: null,
+      rosterVersion: Int64(1),
+      rosterDigest: const <int>[],
+      at: now,
+    );
+    expect(
+      before.located(seen("198.51.100.9:40000")).direct,
+      contains(laptopKey),
+    );
+    final roamed = before.located(seen("203.0.113.44:51843"));
+    expect(roamed.direct, isEmpty);
+    expect(named(roamed, laptopKey).reach, "192.168.1.23:51843");
+    expect(
+      roamed.routed({
+        laptopKey: heard,
+      }, now.add(const Duration(seconds: 5))).direct,
+      isEmpty,
+    );
+  });
 }

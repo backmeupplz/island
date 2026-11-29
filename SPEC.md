@@ -104,6 +104,10 @@ No traffic but the coordinator's messages ever reaches the edge.
     ladder starts again at once from that candidate. A neighbour reached over
     the internet keeps the silence rule. Each change reads in the log in
     plain words, such as `network changed: laptop goes through home`.
+  - On Android the addresses reported are those of the network the
+    system's traffic uses, the best network outside the VPN, so a Wi-Fi
+    network that stays connected after the system moved to mobile data no
+    longer counts as the device's network.
   - Each address the device reports carries the network it sits on:
     Android's network handle, the Mac's interface with a count that moves
     when the path loses that interface or its gateways change, and Linux's
@@ -117,9 +121,11 @@ No traffic but the coordinator's messages ever reaches the edge.
     address when a device on home's network reaches home through hairpin
     NAT, is dropped; the ladder keeps the reported candidates and a public
     endpoint.
-  - When the candidates the hub lists for a neighbour change, every other
-    member and machine drops that neighbour's /32 at once and starts its
-    ladder again; the /32 comes back only on a handshake after the change.
+  - When the candidates the hub lists for a neighbour change, or the hub
+    sees that neighbour at another address than before, every other member
+    and machine drops that neighbour's /32 at once and starts its ladder
+    again; the /32 comes back only on a handshake after the change. Members
+    and machines read the hub's directory every ten seconds.
     A member reports its candidates again as soon as its network changes,
     and once more if that report was already in flight.
   - Switching a neighbour to another rung removes and re-adds that peer in

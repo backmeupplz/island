@@ -173,9 +173,11 @@ abstract class Plan with _$Plan {
     final shifted = {
       for (final fellow in after)
         if (known[fellow.publicKey] case final Fellow before
-            when local != null &&
-                direct.contains(fellow.publicKey) &&
-                before.candidates.toISet() != fellow.candidates.toISet())
+            when direct.contains(fellow.publicKey) &&
+                (local != null &&
+                        before.candidates.toISet() !=
+                            fellow.candidates.toISet() ||
+                    Ladder.roamed(before.endpoint, fellow.endpoint)))
           fellow.publicKey,
     }.toISet();
     return moved
