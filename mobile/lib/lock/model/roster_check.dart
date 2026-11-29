@@ -7,6 +7,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/network.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 extension LockKeyFingerprint on LockKey {
@@ -128,13 +129,17 @@ extension SignedRosterCheck on SignedRoster {
     }
     final trusted = _trusted(current, deployment);
     final enough =
-        !lockKeysChange(trusted, checked.roster.lockKeys) ||
+        (!lockKeysChange(trusted, checked.roster.lockKeys) &&
+            checked.network == null) ||
         checked.valid.length >= 2 ||
         checked.valid.any((key) => key.recovery);
     return enough ? checked.roster : null;
   }
 
-  Future<({Roster roster, LockKey by, IList<LockKey> valid})?> proposed({
+  Future<
+    ({Roster roster, LockKey by, IList<LockKey> valid, Deployment? network})?
+  >
+  proposed({
     required SignedRoster? current,
     required Deployment deployment,
     required IslandTunnel tunnel,
@@ -146,6 +151,7 @@ extension SignedRosterCheck on SignedRoster {
             roster: checked.roster,
             by: checked.valid.first,
             valid: checked.valid.toIList(),
+            network: checked.network,
           );
   }
 
@@ -160,7 +166,7 @@ extension SignedRosterCheck on SignedRoster {
     }
   }
 
-  Future<({Roster roster, List<LockKey> valid})?> _checked(
+  Future<({Roster roster, List<LockKey> valid, Deployment? network})?> _checked(
     SignedRoster? current,
     Deployment deployment,
     IslandTunnel tunnel,
@@ -173,6 +179,20 @@ extension SignedRosterCheck on SignedRoster {
     } on Object {
       return null;
     }
+    final before = held?.network ?? const <int>[];
+    final moves = !const ListEquality<int>().equals(candidate.network, before);
+    final next = moves && candidate.network.isNotEmpty
+        ? DeploymentNetwork.decoded(network)
+        : null;
+    if (moves &&
+        (next == null ||
+            next.previous.isEmpty ||
+            !const ListEquality<int>().equals(
+              network.networkDigest,
+              candidate.network,
+            ))) {
+      return null;
+    }
     final trusted = _trusted(current, deployment);
     LockKey? trustedFor(List<int> fingerprint) => trusted.firstWhereOrNull(
       (key) => const ListEquality<int>().equals(key.fingerprint, fingerprint),
@@ -183,7 +203,7 @@ extension SignedRosterCheck on SignedRoster {
             : candidate.version.unsigned !=
                   held.version.unsigned + BigInt.one) ||
         candidate.version.unsigned < BigInt.from(deployment.minRosterVersion) ||
-        !candidate.wellFormed(deployment)) {
+        !candidate.wellFormed(next ?? deployment)) {
       return null;
     }
     Future<LockKey?> check(
@@ -226,14 +246,22 @@ extension SignedRosterCheck on SignedRoster {
     if (!pinned) {
       return null;
     }
+    final recovered = valid.values.any((key) => key.recovery);
     final chained =
         current == null ||
         const ListEquality<int>().equals(
           candidate.previous,
           digest(current.roster),
         ) ||
-        valid.values.any((key) => key.recovery);
-    return chained ? (roster: candidate, valid: valid.values.toList()) : null;
+        recovered;
+    final linked =
+        next == null ||
+        before.isEmpty ||
+        next.previous == before.hex ||
+        recovered;
+    return chained && linked
+        ? (roster: candidate, valid: valid.values.toList(), network: next)
+        : null;
   }
 
   static bool lockKeysChange(

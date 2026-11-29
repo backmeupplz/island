@@ -385,6 +385,291 @@ as String,
 }
 
 /// @nodoc
+mixin _$NetworkOffer {
+
+ Deployment get network; bool get fromBuild;
+/// Create a copy of NetworkOffer
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$NetworkOfferCopyWith<NetworkOffer> get copyWith => _$NetworkOfferCopyWithImpl<NetworkOffer>(this as NetworkOffer, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as NetworkOffer;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is NetworkOffer&&(identical(other.network, _this.network) || other.network == _this.network)&&(identical(other.fromBuild, _this.fromBuild) || other.fromBuild == _this.fromBuild));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as NetworkOffer;
+  return Object.hash(runtimeType,_this.network,_this.fromBuild);
+}
+
+@override
+String toString() {
+  final _this = this as NetworkOffer;
+  return 'NetworkOffer(network: ${_this.network}, fromBuild: ${_this.fromBuild})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $NetworkOfferCopyWith<$Res>  {
+  factory $NetworkOfferCopyWith(NetworkOffer value, $Res Function(NetworkOffer) _then) = _$NetworkOfferCopyWithImpl;
+@useResult
+$Res call({
+ Deployment network, bool fromBuild
+});
+
+
+$DeploymentCopyWith<$Res> get network;
+
+}
+/// @nodoc
+class _$NetworkOfferCopyWithImpl<$Res>
+    implements $NetworkOfferCopyWith<$Res> {
+  _$NetworkOfferCopyWithImpl(this._self, this._then);
+
+  final NetworkOffer _self;
+  final $Res Function(NetworkOffer) _then;
+
+/// Create a copy of NetworkOffer
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? network = null,Object? fromBuild = null,}) {
+  return _then(NetworkOffer(
+network: null == network ? _self.network : network // ignore: cast_nullable_to_non_nullable
+as Deployment,fromBuild: null == fromBuild ? _self.fromBuild : fromBuild // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+/// Create a copy of NetworkOffer
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$DeploymentCopyWith<$Res> get network {
+  
+  return $DeploymentCopyWith<$Res>(_self.network, (value) {
+    return _then(_self.copyWith(network: value));
+  });
+}
+}
+
+
+/// Adds pattern-matching-related methods to [NetworkOffer].
+extension NetworkOfferPatterns on NetworkOffer {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _NetworkOffer value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _NetworkOffer() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _NetworkOffer value)  $default,){
+final _that = this;
+switch (_that) {
+case _NetworkOffer():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _NetworkOffer value)?  $default,){
+final _that = this;
+switch (_that) {
+case _NetworkOffer() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Deployment network,  bool fromBuild)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _NetworkOffer() when $default != null:
+return $default(_that.network,_that.fromBuild);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Deployment network,  bool fromBuild)  $default,) {final _that = this;
+switch (_that) {
+case _NetworkOffer():
+return $default(_that.network,_that.fromBuild);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Deployment network,  bool fromBuild)?  $default,) {final _that = this;
+switch (_that) {
+case _NetworkOffer() when $default != null:
+return $default(_that.network,_that.fromBuild);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _NetworkOffer implements NetworkOffer {
+  const _NetworkOffer({required this.network, required this.fromBuild});
+  
+
+@override final  Deployment network;
+@override final  bool fromBuild;
+
+/// Create a copy of NetworkOffer
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$NetworkOfferCopyWith<_NetworkOffer> get copyWith => __$NetworkOfferCopyWithImpl<_NetworkOffer>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _NetworkOffer&&(identical(other.network, network) || other.network == network)&&(identical(other.fromBuild, fromBuild) || other.fromBuild == fromBuild));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,network,fromBuild);
+}
+
+@override
+String toString() {
+    return 'NetworkOffer(network: $network, fromBuild: $fromBuild)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$NetworkOfferCopyWith<$Res> implements $NetworkOfferCopyWith<$Res> {
+  factory _$NetworkOfferCopyWith(_NetworkOffer value, $Res Function(_NetworkOffer) _then) = __$NetworkOfferCopyWithImpl;
+@override @useResult
+$Res call({
+ Deployment network, bool fromBuild
+});
+
+
+@override $DeploymentCopyWith<$Res> get network;
+
+}
+/// @nodoc
+class __$NetworkOfferCopyWithImpl<$Res>
+    implements _$NetworkOfferCopyWith<$Res> {
+  __$NetworkOfferCopyWithImpl(this._self, this._then);
+
+  final _NetworkOffer _self;
+  final $Res Function(_NetworkOffer) _then;
+
+/// Create a copy of NetworkOffer
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? network = null,Object? fromBuild = null,}) {
+  return _then(_NetworkOffer(
+network: null == network ? _self.network : network // ignore: cast_nullable_to_non_nullable
+as Deployment,fromBuild: null == fromBuild ? _self.fromBuild : fromBuild // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+/// Create a copy of NetworkOffer
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$DeploymentCopyWith<$Res> get network {
+  
+  return $DeploymentCopyWith<$Res>(_self.network, (value) {
+    return _then(_self.copyWith(network: value));
+  });
+}
+}
+
+/// @nodoc
 mixin _$Listing {
 
 
@@ -495,11 +780,11 @@ return failed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  loading,TResult Function( IList<Member> members,  IList<LockKey> offered,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult Function( String detail)?  failed,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  loading,TResult Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult Function( String detail)?  failed,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ListingLoading() when loading != null:
 return loading();case ListingListed() when listed != null:
-return listed(_that.members,_that.offered,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
+return listed(_that.members,_that.offered,_that.networks,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
 return failed(_that.detail);case _:
   return orElse();
 
@@ -518,11 +803,11 @@ return failed(_that.detail);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  loading,required TResult Function( IList<Member> members,  IList<LockKey> offered,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)  listed,required TResult Function( String detail)  failed,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  loading,required TResult Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)  listed,required TResult Function( String detail)  failed,}) {final _that = this;
 switch (_that) {
 case ListingLoading():
 return loading();case ListingListed():
-return listed(_that.members,_that.offered,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed():
+return listed(_that.members,_that.offered,_that.networks,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed():
 return failed(_that.detail);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -537,11 +822,11 @@ return failed(_that.detail);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  loading,TResult? Function( IList<Member> members,  IList<LockKey> offered,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult? Function( String detail)?  failed,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  loading,TResult? Function( IList<Member> members,  IList<LockKey> offered,  IList<NetworkOffer> networks,  SignedRoster? proposal,  String? problem,  String? detail,  String? working)?  listed,TResult? Function( String detail)?  failed,}) {final _that = this;
 switch (_that) {
 case ListingLoading() when loading != null:
 return loading();case ListingListed() when listed != null:
-return listed(_that.members,_that.offered,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
+return listed(_that.members,_that.offered,_that.networks,_that.proposal,_that.problem,_that.detail,_that.working);case ListingFailed() when failed != null:
 return failed(_that.detail);case _:
   return null;
 
@@ -586,11 +871,12 @@ String toString() {
 
 
 class ListingListed implements Listing {
-  const ListingListed({required this.members, required this.offered, this.proposal, this.problem, this.detail, this.working});
+  const ListingListed({required this.members, required this.offered, this.networks = const IListConst<NetworkOffer>([]), this.proposal, this.problem, this.detail, this.working});
   
 
  final  IList<Member> members;
  final  IList<LockKey> offered;
+@JsonKey() final  IList<NetworkOffer> networks;
  final  SignedRoster? proposal;
  final  String? problem;
  final  String? detail;
@@ -606,18 +892,18 @@ $ListingListedCopyWith<ListingListed> get copyWith => _$ListingListedCopyWithImp
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is ListingListed&&const DeepCollectionEquality().equals(other.members, members)&&const DeepCollectionEquality().equals(other.offered, offered)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.problem, problem) || other.problem == problem)&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.working, working) || other.working == working));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ListingListed&&const DeepCollectionEquality().equals(other.members, members)&&const DeepCollectionEquality().equals(other.offered, offered)&&const DeepCollectionEquality().equals(other.networks, networks)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.problem, problem) || other.problem == problem)&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.working, working) || other.working == working));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(members),const DeepCollectionEquality().hash(offered),proposal,problem,detail,working);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(members),const DeepCollectionEquality().hash(offered),const DeepCollectionEquality().hash(networks),proposal,problem,detail,working);
 }
 
 @override
 String toString() {
-    return 'Listing.listed(members: $members, offered: $offered, proposal: $proposal, problem: $problem, detail: $detail, working: $working)';
+    return 'Listing.listed(members: $members, offered: $offered, networks: $networks, proposal: $proposal, problem: $problem, detail: $detail, working: $working)';
 }
 
 
@@ -628,7 +914,7 @@ abstract mixin class $ListingListedCopyWith<$Res> implements $ListingCopyWith<$R
   factory $ListingListedCopyWith(ListingListed value, $Res Function(ListingListed) _then) = _$ListingListedCopyWithImpl;
 @useResult
 $Res call({
- IList<Member> members, IList<LockKey> offered, SignedRoster? proposal, String? problem, String? detail, String? working
+ IList<Member> members, IList<LockKey> offered, IList<NetworkOffer> networks, SignedRoster? proposal, String? problem, String? detail, String? working
 });
 
 
@@ -645,11 +931,12 @@ class _$ListingListedCopyWithImpl<$Res>
 
 /// Create a copy of Listing
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? members = null,Object? offered = null,Object? proposal = freezed,Object? problem = freezed,Object? detail = freezed,Object? working = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? members = null,Object? offered = null,Object? networks = null,Object? proposal = freezed,Object? problem = freezed,Object? detail = freezed,Object? working = freezed,}) {
   return _then(ListingListed(
 members: null == members ? _self.members : members // ignore: cast_nullable_to_non_nullable
 as IList<Member>,offered: null == offered ? _self.offered : offered // ignore: cast_nullable_to_non_nullable
-as IList<LockKey>,proposal: freezed == proposal ? _self.proposal : proposal // ignore: cast_nullable_to_non_nullable
+as IList<LockKey>,networks: null == networks ? _self.networks : networks // ignore: cast_nullable_to_non_nullable
+as IList<NetworkOffer>,proposal: freezed == proposal ? _self.proposal : proposal // ignore: cast_nullable_to_non_nullable
 as SignedRoster?,problem: freezed == problem ? _self.problem : problem // ignore: cast_nullable_to_non_nullable
 as String?,detail: freezed == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String?,working: freezed == working ? _self.working : working // ignore: cast_nullable_to_non_nullable

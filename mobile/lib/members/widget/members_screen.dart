@@ -10,6 +10,7 @@ import "package:island/members/store/members.dart";
 import "package:island/members/widget/device_list.dart";
 import "package:island/members/widget/invite_screen.dart";
 import "package:island/members/widget/join_request.dart";
+import "package:island/members/widget/network_offer_card.dart";
 import "package:island/members/widget/proposal_card.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -80,12 +81,13 @@ class _Listed extends StatelessWidget {
         ))
           JoinRequest(member: member),
         const ProposalCard(),
+        for (final offer in listed.networks) NetworkOfferCard(offer: offer),
         const SizedBox(height: 12),
         DeviceList(offered: listed.offered),
         const SizedBox(height: 16),
         Text(
-          "Adding or removing a device that can approve needs two of them "
-          "to agree.",
+          "Adding or removing a device that can approve, or changing the "
+          "island's network, needs two of them to agree.",
           style: text.bodyMedium,
         ),
         const Spacer(),

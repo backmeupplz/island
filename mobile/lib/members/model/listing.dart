@@ -1,6 +1,7 @@
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
 import "package:island/gen/island/v1/island.pb.dart";
+import "package:island/island/model/deployment.dart";
 
 part "listing.freezed.dart";
 
@@ -16,12 +17,21 @@ sealed class Inviting with _$Inviting {
 }
 
 @freezed
+abstract class NetworkOffer with _$NetworkOffer {
+  const factory NetworkOffer({
+    required Deployment network,
+    required bool fromBuild,
+  }) = _NetworkOffer;
+}
+
+@freezed
 sealed class Listing with _$Listing {
   const factory Listing.loading() = ListingLoading;
 
   const factory Listing.listed({
     required IList<Member> members,
     required IList<LockKey> offered,
+    @Default(IListConst<NetworkOffer>([])) IList<NetworkOffer> networks,
     SignedRoster? proposal,
     String? problem,
     String? detail,

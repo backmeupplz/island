@@ -1,7 +1,6 @@
 import "dart:convert";
 import "dart:io";
 
-import "package:collection/collection.dart";
 import "package:crypto/crypto.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter/services.dart";
@@ -40,17 +39,25 @@ class Edge {
   }
 
   Future<Deployment?> deployment() async {
-    if (await bakedDeployment() case final Deployment pinned) {
-      final encoded = pinned.encoded;
-      final stored = await keeper.network();
-      if (stored == null ||
-          !const ListEquality<int>().equals(stored, encoded)) {
-        await keeper.keepNetwork(encoded);
-      }
-      return pinned;
-    }
     final stored = await keeper.network();
-    return stored == null ? null : DeploymentNetwork.decoded(stored);
+    if (stored != null) {
+      if (DeploymentNetwork.decoded(stored) case final Deployment held) {
+        return held;
+      }
+    }
+    final pinned = await bakedDeployment();
+    if (pinned != null) {
+      await keeper.keepNetwork(pinned.encoded);
+    }
+    return pinned;
+  }
+
+  Future<Deployment?> bakedOffer() async {
+    final pinned = await bakedDeployment();
+    final held = await deployment();
+    return pinned == null || held == null || pinned.sameContent(held)
+        ? null
+        : pinned.following(held);
   }
 
   Future<({Deployment at, Uint8List? fetched})> target(
@@ -81,6 +88,7 @@ class Edge {
   }
 
   Future<Uint8List> network(NetworkPointer pointer, String code) async {
+    final named = base64Url.decode(base64Url.normalize(pointer.digest));
     final channel = ClientChannel(
       pointer.host,
       port: pointer.port,
@@ -93,7 +101,7 @@ class Edge {
     );
     try {
       final reply = await EnrolmentClient(channel).network(
-        NetworkRequest(token: requestToken(code)),
+        NetworkRequest(token: requestToken(code), digest: named),
         options: CallOptions(timeout: const Duration(seconds: 20)),
       );
       return Uint8List.fromList(reply.network);

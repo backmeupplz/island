@@ -1,6 +1,9 @@
 import "dart:convert";
+import "dart:typed_data";
 
+import "package:collection/collection.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:fixnum/fixnum.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/gen/island/v1/island.pb.dart";
@@ -11,6 +14,39 @@ import "package:island/island/model/held.dart";
 import "package:island/island/model/network.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/join/model/joining.dart";
+import "package:island/lock/model/roster_check.dart";
+import "package:island_tunnel/island_tunnel.dart";
+
+final class _Signatures implements TunnelPlatform {
+  @override
+  Future<bool> lockVerify({
+    required Uint8List ed25519Public,
+    required Uint8List mlDsaPublic,
+    required Uint8List message,
+    required Uint8List ed25519Signature,
+    required Uint8List mlDsaSignature,
+  }) async => const ListEquality<int>().equals(ed25519Public, ed25519Signature);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+SignedRoster _signed(Roster roster, List<LockKey> by, [List<int>? carried]) =>
+    SignedRoster(
+      roster: roster.writeToBuffer(),
+      signer: by.first.fingerprint,
+      ed25519Signature: by.first.ed25519,
+      mlDsaSignature: by.first.mlDsa,
+      countersignatures: [
+        for (final key in by.skip(1))
+          Countersignature(
+            signer: key.fingerprint,
+            ed25519Signature: key.ed25519,
+            mlDsaSignature: key.mlDsa,
+          ),
+      ],
+      network: carried,
+    );
 
 List<int> _sequence(int size, int Function(int) step) => [
   for (var at = 0; at < size; at++) step(at) % 256,
@@ -281,13 +317,160 @@ void main() {
       );
     });
 
-    test("a rebuilt deployment replaces the stored one", () async {
+    test("a rebuilt deployment is offered for approval, never taken", () async {
       FlutterSecureStorage.setMockInitialValues({});
       await Edge(baked: baked).deployment();
       final moved = {..._vector(), "host": "203.0.113.20"};
       Future<String?> rebuilt() async => jsonEncode(moved);
-      await Edge(baked: rebuilt).deployment();
-      expect((await Edge(baked: none).deployment())?.host, "203.0.113.20");
+      final again = Edge(baked: rebuilt);
+      expect((await again.deployment())?.host, "203.0.113.10");
+      final offered = await again.bakedOffer();
+      expect(offered?.host, "203.0.113.20");
+      expect(
+        offered?.previous,
+        at.encoded.networkDigest
+            .map((byte) => byte.toRadixString(16).padLeft(2, "0"))
+            .join(),
+      );
+      expect(at.changesTo(offered!), [
+        "Moves the edge's enrolment to 203.0.113.20:7443",
+      ]);
+      expect(await Edge(baked: baked).bakedOffer(), null);
+    });
+  });
+
+  group("a new version of the network", () {
+    final keys = [
+      LockPin(
+        name: "phone",
+        ed25519: _base64(32, (at) => at * 5),
+        mlDsa: _base64(1952, (at) => at * 11),
+      ),
+      LockPin(
+        name: "laptop",
+        ed25519: _base64(32, (at) => at * 7),
+        mlDsa: _base64(1952, (at) => at * 19),
+      ),
+    ];
+    final start = _deployment().copyWith(
+      lockKeys: keys.lock,
+      minRosterVersion: 0,
+      rosterDigest: "",
+    );
+    final phone = start.genesis.first;
+    final laptop = start.genesis.last;
+    const nas = MachinePin(
+      name: "nas",
+      address: "10.66.0.5",
+      publicKey: "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k=",
+    );
+    final next = start
+        .copyWith(machines: [...start.machines, nas].lock)
+        .following(start);
+    final first = Roster(version: Int64(1), lockKeys: start.genesis);
+    final held = _signed(first, [phone]);
+    Roster changed(Deployment to) => Roster(
+      version: Int64(2),
+      lockKeys: start.genesis,
+      previous: SignedRosterCheck.digest(held.roster),
+      network: to.encoded.networkDigest,
+    );
+    const tunnel = IslandTunnel();
+    setUp(() => IslandTunnel.platform = _Signatures());
+
+    test("reads in plain words and names the one it replaces", () {
+      expect(start.changesTo(next), ["Adds machine nas · 10.66.0.5"]);
+      expect(DeploymentNetwork.decoded(next.encoded), next);
+      expect(next.sameContent(next.content), isTrue);
+      expect(next.content.encoded, isNot(next.encoded));
+    });
+
+    test("takes two trusted devices, signed over a linked version", () async {
+      Future<Roster?> verified(SignedRoster signed) =>
+          signed.verified(current: held, deployment: start, tunnel: tunnel);
+      expect(
+        await held.verified(current: null, deployment: start, tunnel: tunnel),
+        isNotNull,
+      );
+      expect(
+        await verified(_signed(changed(next), [phone], next.encoded)),
+        null,
+      );
+      expect(
+        await verified(_signed(changed(next), [phone, phone], next.encoded)),
+        null,
+      );
+      expect(
+        (await verified(_signed(changed(next), [phone, laptop], next.encoded)))
+            ?.network,
+        next.encoded.networkDigest,
+      );
+      final proposed = await _signed(
+        changed(next),
+        [phone],
+        next.encoded,
+      ).proposed(current: held, deployment: start, tunnel: tunnel);
+      expect(proposed?.network, next);
+    });
+
+    test("refuses versions the edge forged or carried wrong", () async {
+      Future<Roster?> verified(SignedRoster signed) =>
+          signed.verified(current: held, deployment: start, tunnel: tunnel);
+      final forged = start
+          .copyWith(hubKey: "NLEJ+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw=")
+          .following(start);
+      expect(await verified(_signed(changed(next), [phone, laptop])), null);
+      expect(
+        await verified(_signed(changed(next), [phone, laptop], forged.encoded)),
+        null,
+      );
+      final unlinked = next.copyWith(previous: "");
+      expect(
+        await verified(
+          _signed(changed(unlinked), [phone, laptop], unlinked.encoded),
+        ),
+        null,
+      );
+      final stranger = LockKey(
+        ed25519: _sequence(32, (at) => at * 23),
+        mlDsa: _sequence(1952, (at) => at * 29),
+      );
+      expect(
+        await verified(
+          _signed(changed(next), [stranger, laptop], next.encoded),
+        ),
+        null,
+      );
+      final approved = _signed(changed(next), [phone, laptop], next.encoded);
+      final later = start.copyWith(edgeName: "relay").following(start);
+      final skipped = Roster(
+        version: Int64(3),
+        lockKeys: start.genesis,
+        previous: SignedRosterCheck.digest(approved.roster),
+        network: later.encoded.networkDigest,
+      );
+      expect(
+        await _signed(
+          skipped,
+          [phone, laptop],
+          later.encoded,
+        ).verified(current: approved, deployment: next, tunnel: tunnel),
+        null,
+      );
+      final onward = later.copyWith(previous: "").following(next);
+      expect(
+        await _signed(
+          Roster(
+            version: Int64(3),
+            lockKeys: start.genesis,
+            previous: SignedRosterCheck.digest(approved.roster),
+            network: onward.encoded.networkDigest,
+          ),
+          [phone, laptop],
+          onward.encoded,
+        ).verified(current: approved, deployment: next, tunnel: tunnel),
+        isNotNull,
+      );
     });
   });
 }

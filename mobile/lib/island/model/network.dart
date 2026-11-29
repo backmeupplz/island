@@ -49,6 +49,7 @@ extension DeploymentNetwork on Deployment {
     minRosterVersion: minRosterVersion == 0 ? null : Int64(minRosterVersion),
     deliverPort: deliverPort._set,
     rosterDigest: _hexBytes(rosterDigest)._set,
+    previous: _hexBytes(previous)._set,
   );
 
   Uint8List get encoded => network.writeToBuffer();
@@ -104,6 +105,7 @@ extension DeploymentNetwork on Deployment {
       minRosterVersion: network.minRosterVersion.toInt(),
       deliverPort: network.deliverPort,
       rosterDigest: _hex(network.rosterDigest),
+      previous: _hex(network.previous),
     );
     final sized =
         network.edgeKem.length == 1184 &&
@@ -112,10 +114,75 @@ extension DeploymentNetwork on Deployment {
         network.lockKeys.every(
           (key) => key.ed25519.length == 32 && key.mlDsa.length == 1952,
         ) &&
-        (network.rosterDigest.isEmpty || network.rosterDigest.length == 32);
+        (network.rosterDigest.isEmpty || network.rosterDigest.length == 32) &&
+        (network.previous.isEmpty || network.previous.length == 32);
     return sized && const ListEquality<int>().equals(deployment.encoded, bytes)
         ? deployment
         : null;
+  }
+}
+
+extension NetworkVersions on Deployment {
+  Deployment get content => copyWith(previous: "");
+
+  bool sameContent(Deployment other) =>
+      const ListEquality<int>().equals(content.encoded, other.content.encoded);
+
+  Deployment following(Deployment before) =>
+      copyWith(previous: _hex(before.encoded.networkDigest));
+
+  List<String> changesTo(Deployment next) {
+    String named(MachinePin machine) =>
+        machine.name.isEmpty ? "without a name" : machine.name;
+    final keys = {for (final machine in machines) machine.publicKey: machine};
+    final nextKeys = {
+      for (final machine in next.machines) machine.publicKey: machine,
+    };
+    String renamed(MachinePin old, MachinePin machine) =>
+        "Changes machine ${named(old)} to ${named(machine)} · "
+        "${machine.address}";
+    final pool =
+        "Gives new devices addresses from ${next.poolFirst} to "
+        "${next.poolLast}";
+    return [
+      for (final machine in next.machines)
+        if (!keys.containsKey(machine.publicKey))
+          "Adds machine ${named(machine)} · ${machine.address}",
+      for (final machine in machines)
+        if (!nextKeys.containsKey(machine.publicKey))
+          "Removes machine ${named(machine)} · ${machine.address}",
+      for (final machine in next.machines)
+        if (keys[machine.publicKey] case final MachinePin old
+            when old != machine)
+          renamed(old, machine),
+      if (host != next.host || port != next.port)
+        "Moves the edge's enrolment to ${next.host}:${next.port}",
+      if (_der(certificate).hex != _der(next.certificate).hex)
+        "Replaces the edge's certificate",
+      if (edgeKem != next.edgeKem) "Replaces the edge's enrolment key",
+      if (edgeKey != next.edgeKey) "Replaces the edge's WireGuard key",
+      if (edgeAddress != next.edgeAddress)
+        "Moves the edge to ${next.edgeAddress} on the island",
+      if (edgePort != next.edgePort)
+        "Moves the edge's WireGuard port to ${next.edgePort}",
+      if (edgeName != next.edgeName) "Renames the edge to ${next.edgeName}",
+      if (coordinatorPort != next.coordinatorPort)
+        "Moves the coordinator to port ${next.coordinatorPort}",
+      if (hubKey != next.hubKey) "Replaces home's WireGuard key",
+      if (hubAddress != next.hubAddress)
+        "Moves home to ${next.hubAddress} on the island",
+      if (hubSigning != next.hubSigning) "Replaces home's directory key",
+      if (deliverPort != next.deliverPort)
+        "Moves home's service to port ${next.deliverPort}",
+      if (prefix != next.prefix)
+        "Changes the island's subnet to /${next.prefix}",
+      if (poolFirst != next.poolFirst || poolLast != next.poolLast) pool,
+      if (lockKeys != next.lockKeys)
+        "Changes the lock keys a new device trusts before its first roster",
+      if (minRosterVersion != next.minRosterVersion ||
+          rosterDigest.toLowerCase() != next.rosterDigest.toLowerCase())
+        "Changes the roster a new device starts from",
+    ];
   }
 }
 
@@ -159,6 +226,10 @@ Uint8List _hexBytes(String hex) => Uint8List.fromList([
   for (var at = 0; at + 1 < hex.length; at += 2)
     int.parse(hex.substring(at, at + 2), radix: 16),
 ]);
+
+extension on List<int> {
+  String get hex => _hex(this);
+}
 
 String _hex(List<int> bytes) =>
     bytes.map((byte) => byte.toRadixString(16).padLeft(2, "0")).join();

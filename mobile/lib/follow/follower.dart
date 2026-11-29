@@ -17,6 +17,7 @@ import "package:island/island/keeper.dart";
 import "package:island/island/model/applied.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/held.dart";
+import "package:island/island/model/network.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/status.dart";
 import "package:island/lock/model/roster_check.dart";
@@ -114,7 +115,9 @@ final trusted = Store<({SignedRoster signed, Roster roster})?>.accum((ctx) {
   ctx
     ..on(trustedAsked, (_) async* {
       if (await keeper(ctx).roster() case final SignedRoster signed) {
-        yield (signed: signed, roster: Roster.fromBuffer(signed.roster));
+        final roster = Roster.fromBuffer(signed.roster);
+        yield (signed: signed, roster: roster);
+        await followNetwork(ctx, roster);
       }
     }, concurrency: Concurrency.drop)
     ..on(rosterHeard, (signed) async* {
@@ -132,13 +135,69 @@ final trusted = Store<({SignedRoster signed, Roster roster})?>.accum((ctx) {
         tunnel: tunnel(ctx),
       );
       if (accepted != null) {
-        await keeper(ctx).keepRoster(signed);
+        final moved = !const ListEquality<int>().equals(
+          accepted.network,
+          current?.roster.network ?? const <int>[],
+        );
+        await keeper(ctx)
+            .keepRoster(moved ? signed : (signed.deepCopy()..clearNetwork()));
         yield (signed: signed, roster: accepted);
+        await followNetwork(ctx, accepted, moved ? signed.network : null);
       }
     }, concurrency: Concurrency.queue);
   trustedAsked(ctx);
   return null;
 }, debugLabel: "trusted");
+
+Future<void> followNetwork(
+  StoreAcc<Object?> ctx,
+  Roster roster, [
+  List<int>? carried,
+]) async {
+  final named = roster.network;
+  final at = ctx.read(deployment) ?? await const Edge().deployment();
+  if (named.isEmpty ||
+      at == null ||
+      const ListEquality<int>().equals(at.encoded.networkDigest, named)) {
+    return;
+  }
+  bool naming(List<int> bytes) =>
+      const ListEquality<int>().equals(bytes.networkDigest, named);
+  var found = carried != null && naming(carried) ? carried : null;
+  for (final kept in await keeper(ctx).history()) {
+    if (found == null && kept.network.isNotEmpty && naming(kept.network)) {
+      found = kept.network;
+    }
+  }
+  if (found == null) {
+    try {
+      var after = Int64.ZERO;
+      while (found == null) {
+        final batch = await Edge.history(at, after);
+        if (batch.isEmpty) {
+          break;
+        }
+        for (final signed in batch) {
+          if (found == null && naming(signed.network)) {
+            found = signed.network;
+          }
+        }
+        after = Roster.fromBuffer(batch.last.roster).version;
+      }
+    } on Object catch (_) {}
+  }
+  if (found == null || DeploymentNetwork.decoded(found) == null) {
+    note(
+      ctx,
+      "follow",
+      "the roster names a network descriptor this device does not hold yet",
+    );
+    return;
+  }
+  await keeper(ctx).keepNetwork(found);
+  note(ctx, "follow", "took the network descriptor the roster names");
+  deploymentAsked(ctx);
+}
 
 final pairKeys = Store<IMap<String, String>>.accum((ctx) {
   ctx
@@ -258,8 +317,13 @@ final plan = Store<Plan?>.accum((ctx) {
     ..on(held, (_) async* {
       yield fresh();
     })
-    ..on(deployment, (_) async* {
-      yield ctx.current ?? fresh();
+    ..on(deployment, (at) async* {
+      yield switch ((ctx.current, at)) {
+        (final Plan current, final Deployment pinned) => current.repinned(
+          pinned,
+        ),
+        _ => fresh(),
+      };
     })
     ..on(savedHub, (endpoint) async* {
       if (ctx.current case final Plan current

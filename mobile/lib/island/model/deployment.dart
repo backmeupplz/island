@@ -61,6 +61,7 @@ abstract class Deployment with _$Deployment {
     @Default(0) int minRosterVersion,
     @Default(740) int deliverPort,
     @Default("") String rosterDigest,
+    @Default("") String previous,
   }) = _Deployment;
 
   const Deployment._();

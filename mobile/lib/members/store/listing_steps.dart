@@ -6,6 +6,8 @@ import "package:grpc/grpc.dart";
 import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pbgrpc.dart";
 import "package:island/island/edge.dart";
+import "package:island/island/model/deployment.dart";
+import "package:island/island/model/network.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island/members/model/listing.dart";
 import "package:island/members/store/calls.dart";
@@ -23,9 +25,30 @@ extension ListingSteps on StoreAcc<Listing> {
       if (response.hasRoster()) {
         rosterHeard(this, response.roster);
       }
+      final held = read(deployment);
+      final built = await const Edge().bakedOffer();
+      final offered = [
+        for (final bytes in response.offeredNetworks)
+          ?DeploymentNetwork.decoded(bytes),
+      ].where((each) => held == null || !each.sameContent(held));
+      if (built != null && !offered.any((each) => each.sameContent(built))) {
+        try {
+          await island(
+            (client) => client.offerNetwork(
+              OfferNetworkRequest(network: built.encoded),
+            ),
+          );
+        } on Object catch (_) {}
+      }
       yield Listing.listed(
         members: response.members.toIList(),
         offered: response.offeredLockKeys.toIList(),
+        networks: [
+          if (built != null) NetworkOffer(network: built, fromBuild: true),
+          for (final each in offered)
+            if (built == null || !each.sameContent(built))
+              NetworkOffer(network: each, fromBuild: false),
+        ].toIList(),
         proposal: response.hasProposal() ? response.proposal : null,
         problem: problem,
         detail: detail,
@@ -87,8 +110,9 @@ extension ListingSteps on StoreAcc<Listing> {
 
   Stream<Listing> signing(
     String reason,
-    void Function(Roster next, LockKey mine) change,
-  ) async* {
+    void Function(Roster next, LockKey mine) change, {
+    Deployment? network,
+  }) async* {
     yield busy("Asking home for the current list…");
     final mine = read(ownLock);
     final at = read(deployment);
@@ -108,12 +132,16 @@ extension ListingSteps on StoreAcc<Listing> {
         ? Roster(lockKeys: at.genesis)
         : Roster.fromBuffer(base.writeToBuffer());
     change(next, mine);
+    final carried = network?.following(at).encoded;
     next
       ..version = (base?.version ?? Int64.ZERO) + 1
       ..previous = held == null
           ? const <int>[]
           : SignedRosterCheck.digest(held.roster);
-    if (!next.wellFormed(at)) {
+    if (carried != null) {
+      next.network = carried.networkDigest;
+    }
+    if (!next.wellFormed(network ?? at)) {
       yield* listed("Home would refuse this change, so it was not made.");
       return;
     }
@@ -128,6 +156,7 @@ extension ListingSteps on StoreAcc<Listing> {
           signer: mine.fingerprint,
           ed25519Signature: signature.ed25519,
           mlDsaSignature: signature.mlDsa,
+          network: carried,
         ),
       );
     } on PlatformException catch (error) {

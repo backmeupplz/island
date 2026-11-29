@@ -72,6 +72,7 @@ _Deployment _$DeploymentFromJson(Map<String, dynamic> json) => _Deployment(
   minRosterVersion: (json['minRosterVersion'] as num?)?.toInt() ?? 0,
   deliverPort: (json['deliverPort'] as num?)?.toInt() ?? 740,
   rosterDigest: json['rosterDigest'] as String? ?? "",
+  previous: json['previous'] as String? ?? "",
 );
 
 Map<String, dynamic> _$DeploymentToJson(_Deployment instance) =>
@@ -96,4 +97,5 @@ Map<String, dynamic> _$DeploymentToJson(_Deployment instance) =>
       'minRosterVersion': instance.minRosterVersion,
       'deliverPort': instance.deliverPort,
       'rosterDigest': instance.rosterDigest,
+      'previous': instance.previous,
     };

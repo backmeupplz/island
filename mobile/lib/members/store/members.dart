@@ -3,6 +3,7 @@ import "package:flutter/services.dart";
 import "package:grpc/grpc.dart";
 import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pbgrpc.dart";
+import "package:island/island/model/deployment.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island/members/model/listing.dart";
 import "package:island/members/store/calls.dart";
@@ -14,6 +15,7 @@ const approveAsked = Event<Member>(debugLabel: "approveAsked");
 const removeAsked = Event<Admitted>(debugLabel: "removeAsked");
 const dismissAsked = Event<Member>(debugLabel: "dismissAsked");
 const trustAsked = Event<LockKey>(debugLabel: "trustAsked");
+const networkTrustAsked = Event<Deployment>(debugLabel: "networkTrustAsked");
 const lockOfferAsked = Event<String>(debugLabel: "lockOfferAsked");
 const countersignAsked = Event<SignedRoster>(debugLabel: "countersignAsked");
 const rosterSigned = Event<SignedRoster>(debugLabel: "rosterSigned");
@@ -57,6 +59,15 @@ final listing = Store<Listing>.accum((ctx) {
       }),
       concurrency: Concurrency.queue,
     )
+    ..on(
+      networkTrustAsked,
+      (network) => ctx.signing(
+        "Change your island's network",
+        (_, _) {},
+        network: network,
+      ),
+      concurrency: Concurrency.queue,
+    )
     ..on(rosterSigned, ctx.submitted, concurrency: Concurrency.queue)
     ..on(countersignAsked, (proposal) async* {
       yield ctx.busy("Checking the change…");
@@ -81,7 +92,9 @@ final listing = Store<Listing>.accum((ctx) {
       try {
         final signature = await tunnel(ctx).lockSign(
           SignedRosterCheck.signedBytes(proposal.roster),
-          "Confirm the change to who can approve",
+          checked.network == null
+              ? "Confirm the change to who can approve"
+              : "Confirm the change to your island's network",
         );
         yield* ctx.submitted(
           proposal.deepCopy()

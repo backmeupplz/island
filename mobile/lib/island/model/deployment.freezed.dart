@@ -844,7 +844,7 @@ as String,
 /// @nodoc
 mixin _$Deployment {
 
- String get host; int get port; String get certificate; String get hubKey; String get hubAddress; String get edgeKey; String get edgeAddress; String get edgeName; int get edgePort; int get prefix; int get coordinatorPort; String get edgeKem; HubSigning get hubSigning; String get poolFirst; String get poolLast; IList<MachinePin> get machines; IList<LockPin> get lockKeys; int get minRosterVersion; int get deliverPort; String get rosterDigest;
+ String get host; int get port; String get certificate; String get hubKey; String get hubAddress; String get edgeKey; String get edgeAddress; String get edgeName; int get edgePort; int get prefix; int get coordinatorPort; String get edgeKem; HubSigning get hubSigning; String get poolFirst; String get poolLast; IList<MachinePin> get machines; IList<LockPin> get lockKeys; int get minRosterVersion; int get deliverPort; String get rosterDigest; String get previous;
 /// Create a copy of Deployment
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -858,20 +858,20 @@ $DeploymentCopyWith<Deployment> get copyWith => _$DeploymentCopyWithImpl<Deploym
 @override
 bool operator ==(Object other) {
   final _this = this as Deployment;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Deployment&&(identical(other.host, _this.host) || other.host == _this.host)&&(identical(other.port, _this.port) || other.port == _this.port)&&(identical(other.certificate, _this.certificate) || other.certificate == _this.certificate)&&(identical(other.hubKey, _this.hubKey) || other.hubKey == _this.hubKey)&&(identical(other.hubAddress, _this.hubAddress) || other.hubAddress == _this.hubAddress)&&(identical(other.edgeKey, _this.edgeKey) || other.edgeKey == _this.edgeKey)&&(identical(other.edgeAddress, _this.edgeAddress) || other.edgeAddress == _this.edgeAddress)&&(identical(other.edgeName, _this.edgeName) || other.edgeName == _this.edgeName)&&(identical(other.edgePort, _this.edgePort) || other.edgePort == _this.edgePort)&&(identical(other.prefix, _this.prefix) || other.prefix == _this.prefix)&&(identical(other.coordinatorPort, _this.coordinatorPort) || other.coordinatorPort == _this.coordinatorPort)&&(identical(other.edgeKem, _this.edgeKem) || other.edgeKem == _this.edgeKem)&&(identical(other.hubSigning, _this.hubSigning) || other.hubSigning == _this.hubSigning)&&(identical(other.poolFirst, _this.poolFirst) || other.poolFirst == _this.poolFirst)&&(identical(other.poolLast, _this.poolLast) || other.poolLast == _this.poolLast)&&const DeepCollectionEquality().equals(other.machines, _this.machines)&&const DeepCollectionEquality().equals(other.lockKeys, _this.lockKeys)&&(identical(other.minRosterVersion, _this.minRosterVersion) || other.minRosterVersion == _this.minRosterVersion)&&(identical(other.deliverPort, _this.deliverPort) || other.deliverPort == _this.deliverPort)&&(identical(other.rosterDigest, _this.rosterDigest) || other.rosterDigest == _this.rosterDigest));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Deployment&&(identical(other.host, _this.host) || other.host == _this.host)&&(identical(other.port, _this.port) || other.port == _this.port)&&(identical(other.certificate, _this.certificate) || other.certificate == _this.certificate)&&(identical(other.hubKey, _this.hubKey) || other.hubKey == _this.hubKey)&&(identical(other.hubAddress, _this.hubAddress) || other.hubAddress == _this.hubAddress)&&(identical(other.edgeKey, _this.edgeKey) || other.edgeKey == _this.edgeKey)&&(identical(other.edgeAddress, _this.edgeAddress) || other.edgeAddress == _this.edgeAddress)&&(identical(other.edgeName, _this.edgeName) || other.edgeName == _this.edgeName)&&(identical(other.edgePort, _this.edgePort) || other.edgePort == _this.edgePort)&&(identical(other.prefix, _this.prefix) || other.prefix == _this.prefix)&&(identical(other.coordinatorPort, _this.coordinatorPort) || other.coordinatorPort == _this.coordinatorPort)&&(identical(other.edgeKem, _this.edgeKem) || other.edgeKem == _this.edgeKem)&&(identical(other.hubSigning, _this.hubSigning) || other.hubSigning == _this.hubSigning)&&(identical(other.poolFirst, _this.poolFirst) || other.poolFirst == _this.poolFirst)&&(identical(other.poolLast, _this.poolLast) || other.poolLast == _this.poolLast)&&const DeepCollectionEquality().equals(other.machines, _this.machines)&&const DeepCollectionEquality().equals(other.lockKeys, _this.lockKeys)&&(identical(other.minRosterVersion, _this.minRosterVersion) || other.minRosterVersion == _this.minRosterVersion)&&(identical(other.deliverPort, _this.deliverPort) || other.deliverPort == _this.deliverPort)&&(identical(other.rosterDigest, _this.rosterDigest) || other.rosterDigest == _this.rosterDigest)&&(identical(other.previous, _this.previous) || other.previous == _this.previous));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Deployment;
-  return Object.hashAll([runtimeType,_this.host,_this.port,_this.certificate,_this.hubKey,_this.hubAddress,_this.edgeKey,_this.edgeAddress,_this.edgeName,_this.edgePort,_this.prefix,_this.coordinatorPort,_this.edgeKem,_this.hubSigning,_this.poolFirst,_this.poolLast,const DeepCollectionEquality().hash(_this.machines),const DeepCollectionEquality().hash(_this.lockKeys),_this.minRosterVersion,_this.deliverPort,_this.rosterDigest]);
+  return Object.hashAll([runtimeType,_this.host,_this.port,_this.certificate,_this.hubKey,_this.hubAddress,_this.edgeKey,_this.edgeAddress,_this.edgeName,_this.edgePort,_this.prefix,_this.coordinatorPort,_this.edgeKem,_this.hubSigning,_this.poolFirst,_this.poolLast,const DeepCollectionEquality().hash(_this.machines),const DeepCollectionEquality().hash(_this.lockKeys),_this.minRosterVersion,_this.deliverPort,_this.rosterDigest,_this.previous]);
 }
 
 @override
 String toString() {
   final _this = this as Deployment;
-  return 'Deployment(host: ${_this.host}, port: ${_this.port}, certificate: ${_this.certificate}, hubKey: ${_this.hubKey}, hubAddress: ${_this.hubAddress}, edgeKey: ${_this.edgeKey}, edgeAddress: ${_this.edgeAddress}, edgeName: ${_this.edgeName}, edgePort: ${_this.edgePort}, prefix: ${_this.prefix}, coordinatorPort: ${_this.coordinatorPort}, edgeKem: ${_this.edgeKem}, hubSigning: ${_this.hubSigning}, poolFirst: ${_this.poolFirst}, poolLast: ${_this.poolLast}, machines: ${_this.machines}, lockKeys: ${_this.lockKeys}, minRosterVersion: ${_this.minRosterVersion}, deliverPort: ${_this.deliverPort}, rosterDigest: ${_this.rosterDigest})';
+  return 'Deployment(host: ${_this.host}, port: ${_this.port}, certificate: ${_this.certificate}, hubKey: ${_this.hubKey}, hubAddress: ${_this.hubAddress}, edgeKey: ${_this.edgeKey}, edgeAddress: ${_this.edgeAddress}, edgeName: ${_this.edgeName}, edgePort: ${_this.edgePort}, prefix: ${_this.prefix}, coordinatorPort: ${_this.coordinatorPort}, edgeKem: ${_this.edgeKem}, hubSigning: ${_this.hubSigning}, poolFirst: ${_this.poolFirst}, poolLast: ${_this.poolLast}, machines: ${_this.machines}, lockKeys: ${_this.lockKeys}, minRosterVersion: ${_this.minRosterVersion}, deliverPort: ${_this.deliverPort}, rosterDigest: ${_this.rosterDigest}, previous: ${_this.previous})';
 }
 
 
@@ -882,7 +882,7 @@ abstract mixin class $DeploymentCopyWith<$Res>  {
   factory $DeploymentCopyWith(Deployment value, $Res Function(Deployment) _then) = _$DeploymentCopyWithImpl;
 @useResult
 $Res call({
- String host, int port, String certificate, String hubKey, String hubAddress, String edgeKey, String edgeAddress, String edgeName, int edgePort, int prefix, int coordinatorPort, String edgeKem, HubSigning hubSigning, String poolFirst, String poolLast, IList<MachinePin> machines, IList<LockPin> lockKeys, int minRosterVersion, int deliverPort, String rosterDigest
+ String host, int port, String certificate, String hubKey, String hubAddress, String edgeKey, String edgeAddress, String edgeName, int edgePort, int prefix, int coordinatorPort, String edgeKem, HubSigning hubSigning, String poolFirst, String poolLast, IList<MachinePin> machines, IList<LockPin> lockKeys, int minRosterVersion, int deliverPort, String rosterDigest, String previous
 });
 
 
@@ -899,7 +899,7 @@ class _$DeploymentCopyWithImpl<$Res>
 
 /// Create a copy of Deployment
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? host = null,Object? port = null,Object? certificate = null,Object? hubKey = null,Object? hubAddress = null,Object? edgeKey = null,Object? edgeAddress = null,Object? edgeName = null,Object? edgePort = null,Object? prefix = null,Object? coordinatorPort = null,Object? edgeKem = null,Object? hubSigning = null,Object? poolFirst = null,Object? poolLast = null,Object? machines = null,Object? lockKeys = null,Object? minRosterVersion = null,Object? deliverPort = null,Object? rosterDigest = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? host = null,Object? port = null,Object? certificate = null,Object? hubKey = null,Object? hubAddress = null,Object? edgeKey = null,Object? edgeAddress = null,Object? edgeName = null,Object? edgePort = null,Object? prefix = null,Object? coordinatorPort = null,Object? edgeKem = null,Object? hubSigning = null,Object? poolFirst = null,Object? poolLast = null,Object? machines = null,Object? lockKeys = null,Object? minRosterVersion = null,Object? deliverPort = null,Object? rosterDigest = null,Object? previous = null,}) {
   return _then(Deployment(
 host: null == host ? _self.host : host // ignore: cast_nullable_to_non_nullable
 as String,port: null == port ? _self.port : port // ignore: cast_nullable_to_non_nullable
@@ -921,6 +921,7 @@ as IList<MachinePin>,lockKeys: null == lockKeys ? _self.lockKeys : lockKeys // i
 as IList<LockPin>,minRosterVersion: null == minRosterVersion ? _self.minRosterVersion : minRosterVersion // ignore: cast_nullable_to_non_nullable
 as int,deliverPort: null == deliverPort ? _self.deliverPort : deliverPort // ignore: cast_nullable_to_non_nullable
 as int,rosterDigest: null == rosterDigest ? _self.rosterDigest : rosterDigest // ignore: cast_nullable_to_non_nullable
+as String,previous: null == previous ? _self.previous : previous // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -1015,10 +1016,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String host,  int port,  String certificate,  String hubKey,  String hubAddress,  String edgeKey,  String edgeAddress,  String edgeName,  int edgePort,  int prefix,  int coordinatorPort,  String edgeKem,  HubSigning hubSigning,  String poolFirst,  String poolLast,  IList<MachinePin> machines,  IList<LockPin> lockKeys,  int minRosterVersion,  int deliverPort,  String rosterDigest)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String host,  int port,  String certificate,  String hubKey,  String hubAddress,  String edgeKey,  String edgeAddress,  String edgeName,  int edgePort,  int prefix,  int coordinatorPort,  String edgeKem,  HubSigning hubSigning,  String poolFirst,  String poolLast,  IList<MachinePin> machines,  IList<LockPin> lockKeys,  int minRosterVersion,  int deliverPort,  String rosterDigest,  String previous)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Deployment() when $default != null:
-return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAddress,_that.edgeKey,_that.edgeAddress,_that.edgeName,_that.edgePort,_that.prefix,_that.coordinatorPort,_that.edgeKem,_that.hubSigning,_that.poolFirst,_that.poolLast,_that.machines,_that.lockKeys,_that.minRosterVersion,_that.deliverPort,_that.rosterDigest);case _:
+return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAddress,_that.edgeKey,_that.edgeAddress,_that.edgeName,_that.edgePort,_that.prefix,_that.coordinatorPort,_that.edgeKem,_that.hubSigning,_that.poolFirst,_that.poolLast,_that.machines,_that.lockKeys,_that.minRosterVersion,_that.deliverPort,_that.rosterDigest,_that.previous);case _:
   return orElse();
 
 }
@@ -1036,10 +1037,10 @@ return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAd
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String host,  int port,  String certificate,  String hubKey,  String hubAddress,  String edgeKey,  String edgeAddress,  String edgeName,  int edgePort,  int prefix,  int coordinatorPort,  String edgeKem,  HubSigning hubSigning,  String poolFirst,  String poolLast,  IList<MachinePin> machines,  IList<LockPin> lockKeys,  int minRosterVersion,  int deliverPort,  String rosterDigest)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String host,  int port,  String certificate,  String hubKey,  String hubAddress,  String edgeKey,  String edgeAddress,  String edgeName,  int edgePort,  int prefix,  int coordinatorPort,  String edgeKem,  HubSigning hubSigning,  String poolFirst,  String poolLast,  IList<MachinePin> machines,  IList<LockPin> lockKeys,  int minRosterVersion,  int deliverPort,  String rosterDigest,  String previous)  $default,) {final _that = this;
 switch (_that) {
 case _Deployment():
-return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAddress,_that.edgeKey,_that.edgeAddress,_that.edgeName,_that.edgePort,_that.prefix,_that.coordinatorPort,_that.edgeKem,_that.hubSigning,_that.poolFirst,_that.poolLast,_that.machines,_that.lockKeys,_that.minRosterVersion,_that.deliverPort,_that.rosterDigest);case _:
+return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAddress,_that.edgeKey,_that.edgeAddress,_that.edgeName,_that.edgePort,_that.prefix,_that.coordinatorPort,_that.edgeKem,_that.hubSigning,_that.poolFirst,_that.poolLast,_that.machines,_that.lockKeys,_that.minRosterVersion,_that.deliverPort,_that.rosterDigest,_that.previous);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1056,10 +1057,10 @@ return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAd
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String host,  int port,  String certificate,  String hubKey,  String hubAddress,  String edgeKey,  String edgeAddress,  String edgeName,  int edgePort,  int prefix,  int coordinatorPort,  String edgeKem,  HubSigning hubSigning,  String poolFirst,  String poolLast,  IList<MachinePin> machines,  IList<LockPin> lockKeys,  int minRosterVersion,  int deliverPort,  String rosterDigest)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String host,  int port,  String certificate,  String hubKey,  String hubAddress,  String edgeKey,  String edgeAddress,  String edgeName,  int edgePort,  int prefix,  int coordinatorPort,  String edgeKem,  HubSigning hubSigning,  String poolFirst,  String poolLast,  IList<MachinePin> machines,  IList<LockPin> lockKeys,  int minRosterVersion,  int deliverPort,  String rosterDigest,  String previous)?  $default,) {final _that = this;
 switch (_that) {
 case _Deployment() when $default != null:
-return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAddress,_that.edgeKey,_that.edgeAddress,_that.edgeName,_that.edgePort,_that.prefix,_that.coordinatorPort,_that.edgeKem,_that.hubSigning,_that.poolFirst,_that.poolLast,_that.machines,_that.lockKeys,_that.minRosterVersion,_that.deliverPort,_that.rosterDigest);case _:
+return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAddress,_that.edgeKey,_that.edgeAddress,_that.edgeName,_that.edgePort,_that.prefix,_that.coordinatorPort,_that.edgeKem,_that.hubSigning,_that.poolFirst,_that.poolLast,_that.machines,_that.lockKeys,_that.minRosterVersion,_that.deliverPort,_that.rosterDigest,_that.previous);case _:
   return null;
 
 }
@@ -1071,7 +1072,7 @@ return $default(_that.host,_that.port,_that.certificate,_that.hubKey,_that.hubAd
 @JsonSerializable()
 
 class _Deployment extends Deployment {
-  const _Deployment({required this.host, required this.port, required this.certificate, required this.hubKey, required this.hubAddress, required this.edgeKey, required this.edgeAddress, this.edgeName = "", required this.edgePort, required this.prefix, required this.coordinatorPort, required this.edgeKem, required this.hubSigning, required this.poolFirst, required this.poolLast, this.machines = const IListConst<MachinePin>([]), this.lockKeys = const IListConst<LockPin>([]), this.minRosterVersion = 0, this.deliverPort = 740, this.rosterDigest = ""}): super._();
+  const _Deployment({required this.host, required this.port, required this.certificate, required this.hubKey, required this.hubAddress, required this.edgeKey, required this.edgeAddress, this.edgeName = "", required this.edgePort, required this.prefix, required this.coordinatorPort, required this.edgeKem, required this.hubSigning, required this.poolFirst, required this.poolLast, this.machines = const IListConst<MachinePin>([]), this.lockKeys = const IListConst<LockPin>([]), this.minRosterVersion = 0, this.deliverPort = 740, this.rosterDigest = "", this.previous = ""}): super._();
   factory _Deployment.fromJson(Map<String, dynamic> json) => _$DeploymentFromJson(json);
 
 @override final  String host;
@@ -1094,6 +1095,7 @@ class _Deployment extends Deployment {
 @override@JsonKey() final  int minRosterVersion;
 @override@JsonKey() final  int deliverPort;
 @override@JsonKey() final  String rosterDigest;
+@override@JsonKey() final  String previous;
 
 /// Create a copy of Deployment
 /// with the given fields replaced by the non-null parameter values.
@@ -1108,18 +1110,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Deployment&&(identical(other.host, host) || other.host == host)&&(identical(other.port, port) || other.port == port)&&(identical(other.certificate, certificate) || other.certificate == certificate)&&(identical(other.hubKey, hubKey) || other.hubKey == hubKey)&&(identical(other.hubAddress, hubAddress) || other.hubAddress == hubAddress)&&(identical(other.edgeKey, edgeKey) || other.edgeKey == edgeKey)&&(identical(other.edgeAddress, edgeAddress) || other.edgeAddress == edgeAddress)&&(identical(other.edgeName, edgeName) || other.edgeName == edgeName)&&(identical(other.edgePort, edgePort) || other.edgePort == edgePort)&&(identical(other.prefix, prefix) || other.prefix == prefix)&&(identical(other.coordinatorPort, coordinatorPort) || other.coordinatorPort == coordinatorPort)&&(identical(other.edgeKem, edgeKem) || other.edgeKem == edgeKem)&&(identical(other.hubSigning, hubSigning) || other.hubSigning == hubSigning)&&(identical(other.poolFirst, poolFirst) || other.poolFirst == poolFirst)&&(identical(other.poolLast, poolLast) || other.poolLast == poolLast)&&const DeepCollectionEquality().equals(other.machines, machines)&&const DeepCollectionEquality().equals(other.lockKeys, lockKeys)&&(identical(other.minRosterVersion, minRosterVersion) || other.minRosterVersion == minRosterVersion)&&(identical(other.deliverPort, deliverPort) || other.deliverPort == deliverPort)&&(identical(other.rosterDigest, rosterDigest) || other.rosterDigest == rosterDigest));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Deployment&&(identical(other.host, host) || other.host == host)&&(identical(other.port, port) || other.port == port)&&(identical(other.certificate, certificate) || other.certificate == certificate)&&(identical(other.hubKey, hubKey) || other.hubKey == hubKey)&&(identical(other.hubAddress, hubAddress) || other.hubAddress == hubAddress)&&(identical(other.edgeKey, edgeKey) || other.edgeKey == edgeKey)&&(identical(other.edgeAddress, edgeAddress) || other.edgeAddress == edgeAddress)&&(identical(other.edgeName, edgeName) || other.edgeName == edgeName)&&(identical(other.edgePort, edgePort) || other.edgePort == edgePort)&&(identical(other.prefix, prefix) || other.prefix == prefix)&&(identical(other.coordinatorPort, coordinatorPort) || other.coordinatorPort == coordinatorPort)&&(identical(other.edgeKem, edgeKem) || other.edgeKem == edgeKem)&&(identical(other.hubSigning, hubSigning) || other.hubSigning == hubSigning)&&(identical(other.poolFirst, poolFirst) || other.poolFirst == poolFirst)&&(identical(other.poolLast, poolLast) || other.poolLast == poolLast)&&const DeepCollectionEquality().equals(other.machines, machines)&&const DeepCollectionEquality().equals(other.lockKeys, lockKeys)&&(identical(other.minRosterVersion, minRosterVersion) || other.minRosterVersion == minRosterVersion)&&(identical(other.deliverPort, deliverPort) || other.deliverPort == deliverPort)&&(identical(other.rosterDigest, rosterDigest) || other.rosterDigest == rosterDigest)&&(identical(other.previous, previous) || other.previous == previous));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,host,port,certificate,hubKey,hubAddress,edgeKey,edgeAddress,edgeName,edgePort,prefix,coordinatorPort,edgeKem,hubSigning,poolFirst,poolLast,const DeepCollectionEquality().hash(machines),const DeepCollectionEquality().hash(lockKeys),minRosterVersion,deliverPort,rosterDigest]);
+    return Object.hashAll([runtimeType,host,port,certificate,hubKey,hubAddress,edgeKey,edgeAddress,edgeName,edgePort,prefix,coordinatorPort,edgeKem,hubSigning,poolFirst,poolLast,const DeepCollectionEquality().hash(machines),const DeepCollectionEquality().hash(lockKeys),minRosterVersion,deliverPort,rosterDigest,previous]);
 }
 
 @override
 String toString() {
-    return 'Deployment(host: $host, port: $port, certificate: $certificate, hubKey: $hubKey, hubAddress: $hubAddress, edgeKey: $edgeKey, edgeAddress: $edgeAddress, edgeName: $edgeName, edgePort: $edgePort, prefix: $prefix, coordinatorPort: $coordinatorPort, edgeKem: $edgeKem, hubSigning: $hubSigning, poolFirst: $poolFirst, poolLast: $poolLast, machines: $machines, lockKeys: $lockKeys, minRosterVersion: $minRosterVersion, deliverPort: $deliverPort, rosterDigest: $rosterDigest)';
+    return 'Deployment(host: $host, port: $port, certificate: $certificate, hubKey: $hubKey, hubAddress: $hubAddress, edgeKey: $edgeKey, edgeAddress: $edgeAddress, edgeName: $edgeName, edgePort: $edgePort, prefix: $prefix, coordinatorPort: $coordinatorPort, edgeKem: $edgeKem, hubSigning: $hubSigning, poolFirst: $poolFirst, poolLast: $poolLast, machines: $machines, lockKeys: $lockKeys, minRosterVersion: $minRosterVersion, deliverPort: $deliverPort, rosterDigest: $rosterDigest, previous: $previous)';
 }
 
 
@@ -1130,7 +1132,7 @@ abstract mixin class _$DeploymentCopyWith<$Res> implements $DeploymentCopyWith<$
   factory _$DeploymentCopyWith(_Deployment value, $Res Function(_Deployment) _then) = __$DeploymentCopyWithImpl;
 @override @useResult
 $Res call({
- String host, int port, String certificate, String hubKey, String hubAddress, String edgeKey, String edgeAddress, String edgeName, int edgePort, int prefix, int coordinatorPort, String edgeKem, HubSigning hubSigning, String poolFirst, String poolLast, IList<MachinePin> machines, IList<LockPin> lockKeys, int minRosterVersion, int deliverPort, String rosterDigest
+ String host, int port, String certificate, String hubKey, String hubAddress, String edgeKey, String edgeAddress, String edgeName, int edgePort, int prefix, int coordinatorPort, String edgeKem, HubSigning hubSigning, String poolFirst, String poolLast, IList<MachinePin> machines, IList<LockPin> lockKeys, int minRosterVersion, int deliverPort, String rosterDigest, String previous
 });
 
 
@@ -1147,7 +1149,7 @@ class __$DeploymentCopyWithImpl<$Res>
 
 /// Create a copy of Deployment
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? host = null,Object? port = null,Object? certificate = null,Object? hubKey = null,Object? hubAddress = null,Object? edgeKey = null,Object? edgeAddress = null,Object? edgeName = null,Object? edgePort = null,Object? prefix = null,Object? coordinatorPort = null,Object? edgeKem = null,Object? hubSigning = null,Object? poolFirst = null,Object? poolLast = null,Object? machines = null,Object? lockKeys = null,Object? minRosterVersion = null,Object? deliverPort = null,Object? rosterDigest = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? host = null,Object? port = null,Object? certificate = null,Object? hubKey = null,Object? hubAddress = null,Object? edgeKey = null,Object? edgeAddress = null,Object? edgeName = null,Object? edgePort = null,Object? prefix = null,Object? coordinatorPort = null,Object? edgeKem = null,Object? hubSigning = null,Object? poolFirst = null,Object? poolLast = null,Object? machines = null,Object? lockKeys = null,Object? minRosterVersion = null,Object? deliverPort = null,Object? rosterDigest = null,Object? previous = null,}) {
   return _then(_Deployment(
 host: null == host ? _self.host : host // ignore: cast_nullable_to_non_nullable
 as String,port: null == port ? _self.port : port // ignore: cast_nullable_to_non_nullable
@@ -1169,6 +1171,7 @@ as IList<MachinePin>,lockKeys: null == lockKeys ? _self.lockKeys : lockKeys // i
 as IList<LockPin>,minRosterVersion: null == minRosterVersion ? _self.minRosterVersion : minRosterVersion // ignore: cast_nullable_to_non_nullable
 as int,deliverPort: null == deliverPort ? _self.deliverPort : deliverPort // ignore: cast_nullable_to_non_nullable
 as int,rosterDigest: null == rosterDigest ? _self.rosterDigest : rosterDigest // ignore: cast_nullable_to_non_nullable
+as String,previous: null == previous ? _self.previous : previous // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

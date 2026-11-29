@@ -140,6 +140,24 @@ abstract class Plan with _$Plan {
 
   Plan sited(IList<String> own) => copyWith(locals: own);
 
+  Plan repinned(Deployment at) => copyWith(
+    prefix: at.prefix,
+    dns: at.hubAddress,
+    hub: hub.copyWith(publicKey: at.hubKey, allowedIps: IList([at.subnet])),
+    edge: edge.copyWith(
+      publicKey: at.edgeKey,
+      allowedIps: IList(["${at.edgeAddress}/32"]),
+      endpoint: Plan.endpointOf(at.host, at.edgePort),
+    ),
+    neighbours: neighbours
+        .where(
+          (fellow) =>
+              !fellow.machine ||
+              at.machines.any((pin) => pin.publicKey == fellow.publicKey),
+        )
+        .toIList(),
+  );
+
   Plan rekeyedEdge(String key) =>
       copyWith(edge: edge.copyWith(presharedKey: key));
 
