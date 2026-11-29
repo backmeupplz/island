@@ -14,12 +14,20 @@ import io.flutter.plugin.common.EventChannel
 class Sites(private val context: Context) : EventChannel.StreamHandler {
     private val main = Handler(Looper.getMainLooper())
     private val links = HashMap<Network, LinkProperties>()
+    private val kinds = HashMap<Network, String>()
     private var sink: EventChannel.EventSink? = null
     private var watching: ConnectivityManager.NetworkCallback? = null
     private var carrying: ConnectivityManager.NetworkCallback? = null
     private var best: Network? = null
     private var reported: List<String>? = null
     private val report = Runnable { publish() }
+    private val sweep =
+        object : Runnable {
+            override fun run() {
+                swept()
+                main.postDelayed(this, SWEEP)
+            }
+        }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         close()
@@ -27,50 +35,47 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
         val callback =
             object : ConnectivityManager.NetworkCallback() {
-                override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-                    main.post {
-                        if (watching === this) {
-                            links[network] = properties
-                            changed()
-                        }
+                override fun onAvailable(network: Network) = heard(this, "available", network) {}
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    if (this === watching && kinds[network] != kind(capabilities)) {
+                        kinds[network] = kind(capabilities)
+                        IslandLog.record("follow", "network ${network.networkHandle} (${kind(capabilities)}): capabilities")
                     }
                 }
 
-                override fun onLost(network: Network) {
-                    main.post {
-                        if (watching === this) {
-                            links.remove(network)
-                            changed()
-                        }
+                override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                    heard(this, "link properties with ${properties.linkAddresses.size} addresses", network) {
+                        links[network] = properties
                     }
-                }
+
+                override fun onLost(network: Network) =
+                    heard(this, "lost", network) {
+                        links.remove(network)
+                        kinds.remove(network)
+                    }
             }
         val request = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         watching = callback
-        runCatching { connectivity.registerNetworkCallback(request, callback) }.onFailure {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                connectivity.registerNetworkCallback(request, callback, main)
+            } else {
+                connectivity.registerNetworkCallback(request, callback)
+            }
+        }.onFailure {
             watching = null
             IslandLog.record("follow", "watching the network failed: ${Island.describe(it)}", true)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val leading =
                 object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
-                        main.post {
-                            if (carrying === this) {
-                                best = network
-                                changed()
-                            }
-                        }
-                    }
+                    override fun onAvailable(network: Network) = heard(this, "best available", network) { best = network }
 
-                    override fun onLost(network: Network) {
-                        main.post {
-                            if (carrying === this && best == network) {
-                                best = null
-                                changed()
-                            }
+                    override fun onLost(network: Network) =
+                        heard(this, "best lost", network) {
+                            if (best == network) best = null
                         }
-                    }
                 }
             val outside =
                 NetworkRequest.Builder()
@@ -80,15 +85,17 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
             carrying = leading
             runCatching { connectivity.registerBestMatchingNetworkCallback(outside, leading, main) }.onFailure {
                 carrying = null
-                IslandLog.record("follow", "watching the default network failed: ${Island.describe(it)}", true)
+                IslandLog.record("follow", "watching the best network failed: ${Island.describe(it)}", true)
             }
         }
+        main.postDelayed(sweep, SWEEP)
     }
 
     override fun onCancel(arguments: Any?) = close()
 
     fun close() {
         main.removeCallbacks(report)
+        main.removeCallbacks(sweep)
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         listOfNotNull(watching, carrying).forEach { callback ->
             runCatching { connectivity?.unregisterNetworkCallback(callback) }
@@ -99,6 +106,34 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
         sink = null
         reported = null
         links.clear()
+        kinds.clear()
+    }
+
+    private fun heard(
+        callback: ConnectivityManager.NetworkCallback,
+        what: String,
+        network: Network,
+        change: () -> Unit,
+    ) {
+        if (callback !== watching && callback !== carrying) return
+        change()
+        IslandLog.record("follow", "network ${network.networkHandle} (${kinds[network] ?: "unknown"}): $what")
+        changed()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun swept() {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val present = runCatching { connectivity.allNetworks.toSet() }.getOrNull() ?: return
+        val gone = links.keys.filter { it !in present }
+        if (gone.isEmpty() && (best == null || best in present)) return
+        gone.forEach { network ->
+            IslandLog.record("follow", "network ${network.networkHandle} (${kinds[network] ?: "unknown"}): gone without a callback")
+            links.remove(network)
+            kinds.remove(network)
+        }
+        if (best != null && best !in present) best = null
+        changed()
     }
 
     private fun changed() {
@@ -117,10 +152,23 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
                 .sorted()
         if (now == reported) return
         reported = now
+        IslandLog.record("follow", "network reported: ${if (now.isEmpty()) "no addresses" else now.joinToString(", ")}")
         sink?.success(now)
     }
 
+    private fun kind(capabilities: NetworkCapabilities): String =
+        listOf(
+            NetworkCapabilities.TRANSPORT_WIFI to "Wi-Fi",
+            NetworkCapabilities.TRANSPORT_CELLULAR to "mobile",
+            NetworkCapabilities.TRANSPORT_ETHERNET to "Ethernet",
+            NetworkCapabilities.TRANSPORT_VPN to "VPN",
+            NetworkCapabilities.TRANSPORT_BLUETOOTH to "Bluetooth",
+        ).filter { (transport, _) -> capabilities.hasTransport(transport) }
+            .joinToString("+") { it.second }
+            .ifEmpty { "other" }
+
     private companion object {
         const val SETTLE = 300L
+        const val SWEEP = 5000L
     }
 }

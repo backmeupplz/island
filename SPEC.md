@@ -107,7 +107,13 @@ No traffic but the coordinator's messages ever reaches the edge.
   - On Android the addresses reported are those of the network the
     system's traffic uses, the best network outside the VPN, so a Wi-Fi
     network that stays connected after the system moved to mobile data no
-    longer counts as the device's network.
+    longer counts as the device's network. The watcher logs every network
+    callback it receives, with the network's handle and transport, and every
+    list it reports, and checks the system's list of networks every five
+    seconds so a network that went without a callback still counts as gone.
+  - A candidate of an address family the device holds no address in, such
+    as an IPv6 address on a network with IPv4 only, is no rung, and a row
+    gives no "not answering" reason for it.
   - Each address the device reports carries the network it sits on:
     Android's network handle, the Mac's interface with a count that moves
     when the path loses that interface or its gateways change, and Linux's

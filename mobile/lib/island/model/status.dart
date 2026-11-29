@@ -174,7 +174,11 @@ extension PlanMessage on Plan {
               Ladder.addresses(locals),
               endpoint,
             ),
-            _ => true,
+            final String endpoint => Ladder.carries(
+              Ladder.addresses(locals),
+              endpoint,
+            ),
+            null => true,
           },
         ).message,
     ],

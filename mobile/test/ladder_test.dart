@@ -165,6 +165,33 @@ void main() {
     );
   });
 
+  test("an address of a family the device has none of is no rung", () {
+    expect(
+      Ladder.of(
+        ["10.0.0.5"],
+        "203.0.113.1:51820",
+        ["192.168.1.20:51820", "[2001:db8::20]:51820"],
+      ),
+      const Ladder(
+        tries: IListConst(["203.0.113.1:51820", "192.168.1.20:51820"]),
+        rest: "203.0.113.1:51820",
+      ),
+    );
+    expect(
+      Ladder.of(
+        ["10.0.0.5", "2001:db8:7::5"],
+        "203.0.113.1:51820",
+        ["[2001:db8::20]:51820"],
+      )!.tries,
+      const IListConst(["203.0.113.1:51820", "[2001:db8::20]:51820"]),
+    );
+    expect(
+      Ladder.carries(Ladder.addresses(["10.0.0.5"]), "[2001:db8::20]:1"),
+      isFalse,
+    );
+    expect(Ladder.carries(const [], "[2001:db8::20]:1"), isTrue);
+  });
+
   test("only local candidates outside the island are taken", () {
     expect(
       Ladder.accepted("10.66.0.0/24", [

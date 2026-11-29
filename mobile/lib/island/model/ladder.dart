@@ -29,7 +29,9 @@ abstract class Ladder with _$Ladder {
     final tries = {
       ...theirs.where(close),
       ?observed(public, candidates),
-      ...theirs.where((candidate) => !close(candidate)),
+      ...theirs.where(
+        (candidate) => !close(candidate) && carries(mine, candidate),
+      ),
     }.toIList();
     return tries.isEmpty
         ? null
@@ -43,6 +45,14 @@ abstract class Ladder with _$Ladder {
       switch (endpoint) {
         final String seen when seen.lan && !candidates.any(seen.same) => null,
         _ => endpoint,
+      };
+
+  static bool carries(Iterable<InternetAddress> mine, String endpoint) =>
+      switch (endpoint.endpointHost) {
+        final InternetAddress host when mine.isNotEmpty => mine.any(
+          (address) => address.type == host.type && !address.isLoopback,
+        ),
+        _ => true,
       };
 
   static bool roamed(String? before, String? after) =>
