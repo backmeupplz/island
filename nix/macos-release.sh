@@ -22,9 +22,9 @@ retarget() {
 
 notarize() {
   local archive="$1" work="$2" tries=0
-  local app=("$archive"/Products/Applications/*.app)
-  retarget "${app[0]}/Contents/Library/SystemExtensions/$tunnel_id.systemextension" "$work/tunnel.entitlements"
-  retarget "${app[0]}" "$work/app.entitlements"
+  local archived=("$archive"/Products/Applications/*.app)
+  retarget "${archived[0]}/Contents/Library/SystemExtensions/$tunnel_id.systemextension" "$work/tunnel.entitlements"
+  retarget "${archived[0]}" "$work/app.entitlements"
   options "$work/upload.plist"
   printf '%s\n' "macos-release: signing for Developer ID and sending the app to Apple's notary service with Xcode's account" >&2
   /usr/bin/xcodebuild -exportArchive \
