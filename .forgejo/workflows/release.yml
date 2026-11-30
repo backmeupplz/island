@@ -1,0 +1,80 @@
+# Pushing a tag pi-vX.Y.Z builds Private Island for Android and Linux with our
+# identity (.forgejo/app.env) and attaches both, with SHA256SUMS, to the Forgejo
+# release of that tag, which it makes when missing. The tag goes on a release
+# branch, never on main (FORK.md, Releases). The Mac's DMG is notarized on a Mac
+# and attached to the same release by hand.
+# Secrets: ISLAND_KEYSTORE_BASE64 and ISLAND_KEYSTORE_PASSWORD, from Vaultwarden
+# "Private Island: Android release keystore" (notes and password).
+name: Release
+
+on:
+  push:
+    tags:
+      - pi-v*
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    container:
+      image: nixos/nix:2.36.0
+    env:
+      TAG: ${{ github.ref_name }}
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        sandbox = false
+        filter-syscalls = false
+        extra-substituters = https://island-vpn.cachix.org
+        extra-trusted-public-keys = island-vpn.cachix.org-1:95AtTS0sfmAGoQaQLqrbPvq4NuV6roCu0z1d8jbZ24Q=
+    steps:
+      - name: Check out the tag
+        run: |
+          git clone --depth 1 --branch "$TAG" "${{ github.server_url }}/${{ github.repository }}.git" src
+          git config --global --add safe.directory "$PWD/src"
+
+      - name: Build the Linux app
+        working-directory: src
+        run: |
+          set -a; . .forgejo/app.env; set +a
+          nix run --impure .#linux-app
+          mkdir -p ../dist
+          cp mobile/build/linux/island-linux-x86_64-linux ../dist/private-island-linux-x86_64
+
+      - name: Build the signed APK
+        working-directory: src
+        env:
+          ISLAND_KEYSTORE_BASE64: ${{ secrets.ISLAND_KEYSTORE_BASE64 }}
+          ISLAND_KEYSTORE_PASSWORD: ${{ secrets.ISLAND_KEYSTORE_PASSWORD }}
+        run: |
+          set -a; . .forgejo/app.env; set +a
+          keystore=$(mktemp -d)/release.p12
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ISLAND_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          ISLAND_KEYSTORE="$keystore" ISLAND_KEY_ALIAS=privateisland ISLAND_KEY_PASSWORD="$ISLAND_KEYSTORE_PASSWORD" \
+            nix run --impure .#release-apk -- apk | tee signers.txt
+          # Never ship an APK signed with anything but our release key.
+          grep -q 'SHA-256 digest: 211f8ba55f19396e6caa98257455b6ad70888324fbe99411c91985dac2cd17ba' signers.txt
+          cp apk/island-android-arm64.apk ../dist/private-island-android-arm64.apk
+
+      - name: Attach to the release
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          api="${{ github.server_url }}/api/v1/repos/${{ github.repository }}"
+          auth="Authorization: token $TOKEN"
+          id=$(curl -fsS -H "$auth" "$api/releases/tags/$TAG" | nix run nixpkgs#jq -- -r .id) || id=
+          if [ -z "$id" ]; then
+            id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' \
+              -d "{\"tag_name\":\"$TAG\",\"name\":\"Private Island ${TAG#pi-}\"}" "$api/releases" | nix run nixpkgs#jq -- -r .id)
+          fi
+          for file in dist/*; do
+            curl -fsS -X POST -H "$auth" -F "attachment=@$file" "$api/releases/$id/assets?name=${file##*/}" > /dev/null
+          done
