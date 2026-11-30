@@ -829,7 +829,7 @@
 				INFOPLIST_FILE = IslandTunnel/Info.plist;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = org.purplenoodlesoop.island.tunnel.system;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ISLAND_APP_ID).tunnel.system";
 				PRODUCT_MODULE_NAME = IslandTunnel;
 				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
 				SDKROOT = macosx;
@@ -851,7 +851,7 @@
 				INFOPLIST_FILE = IslandTunnel/Info.plist;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = org.purplenoodlesoop.island.tunnel.system;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ISLAND_APP_ID).tunnel.system";
 				PRODUCT_MODULE_NAME = IslandTunnel;
 				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
 				SDKROOT = macosx;
@@ -920,7 +920,7 @@
 				INFOPLIST_FILE = IslandTunnel/Info.plist;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = org.purplenoodlesoop.island.tunnel.system;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ISLAND_APP_ID).tunnel.system";
 				PRODUCT_MODULE_NAME = IslandTunnel;
 				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
 				SDKROOT = macosx;

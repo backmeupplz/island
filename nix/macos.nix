@@ -24,6 +24,13 @@ let
       exit 1
     fi
     export ISLAND_DEVELOPMENT_TEAM
+    identity=()
+    if [ -n "''${ISLAND_APP_ID:-}" ]; then
+      identity+=("ISLAND_APP_ID=$ISLAND_APP_ID")
+    fi
+    if [ -n "''${ISLAND_APP_NAME:-}" ]; then
+      identity+=("ISLAND_APP_NAME=$ISLAND_APP_NAME")
+    fi
     FLUTTER_ROOT="''${XDG_CACHE_HOME:-$HOME/.cache}/island/flutter/${baseNameOf pkgs.flutter.outPath}"
     export FLUTTER_ROOT
     if [ ! -d "$FLUTTER_ROOT" ]; then
@@ -45,7 +52,8 @@ let
 
     cd mobile
     export PATH=${pkgs.go}/bin:${pkgs.gnupatch}/bin:${pkgs.rsync}/bin:${pkgs.gnumake}/bin:$PATH
-    ${pkgs.flutter}/bin/flutter build macos --config-only --release --build-number="$(date +%s)"
+    ${pkgs.flutter}/bin/flutter build macos --config-only --release --build-number="$(date +%s)" \
+      --dart-define=ISLAND_APP_NAME="''${ISLAND_APP_NAME:-island}"
     products="$PWD/build/macos/Build/Products/Release"
     rm -rf "$products"/*.app
   '';
@@ -59,6 +67,7 @@ let
       -destination generic/platform=macOS \
       -quiet \
       ${signing} \
+      "''${identity[@]}" \
       OBJROOT="$PWD/build/macos/Build/Intermediates.noindex" \
       SYMROOT="$PWD/build/macos/Build/Products" \
       COMPILER_INDEX_STORE_ENABLE=NO
@@ -99,6 +108,7 @@ let
       -archivePath "$archive" \
       -allowProvisioningUpdates \
       -quiet \
+      "''${identity[@]}" \
       COMPILER_INDEX_STORE_ENABLE=NO
     ${release} "$archive" "$PWD/build/macos/release" "$PWD/build/macos/island-macos.dmg"
   '';
