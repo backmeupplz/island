@@ -9,11 +9,14 @@ class ScreenBody extends StatelessWidget {
   final double spacing;
 
   /// The widest the content grows; wider windows centre it.
-  static const maxWidth = 600.0;
+  static const double maxWidth = 600;
 
   @override
   Widget build(BuildContext context) {
-    final side = max(24.0, (MediaQuery.sizeOf(context).width - maxWidth) / 2);
+    final side = max<double>(
+      24,
+      (MediaQuery.sizeOf(context).width - maxWidth) / 2,
+    );
     return SafeArea(
       child: CustomScrollView(
         slivers: [
