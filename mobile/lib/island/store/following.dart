@@ -72,6 +72,27 @@ final following = Store<Status>.accum((ctx) {
   var on = false;
   var attempts = 0;
   var retryAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<bool> started() async {
+    try {
+      return await tunnel(ctx).follow();
+    } on Object catch (error) {
+      note(ctx, "follow", "starting the tunnel: ${described(error)}");
+      return false;
+    }
+  }
+
+  // The extension keeps entries until it stops: wait for it before the app
+  // forgets them.
+  Future<void> stoppedFully() async {
+    for (var waited = 0; inExtension && waited < 20; waited++) {
+      final state = await tunnel(ctx).state();
+      if (state == null || state == TunnelState.disconnected) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
   Future<void> look() async {
     final read = await tunnel(ctx).status();
     if (read != null) {
@@ -95,7 +116,7 @@ final following = Store<Status>.accum((ctx) {
       "the tunnel stopped while island is on (the system shows it "
           "${state?.name ?? "unknown"}): starting it again, attempt $attempts",
     );
-    await tunnel(ctx).follow();
+    await started();
   }
 
   Future<void> tick() async {
@@ -172,7 +193,7 @@ final following = Store<Status>.accum((ctx) {
       on = true;
       if (inExtension) {
         attempts = 0;
-        if (!await tunnel(ctx).follow()) {
+        if (!await started()) {
           note(ctx, "follow", "the tunnel did not start");
         }
         ticking?.cancel();
@@ -239,6 +260,7 @@ final following = Store<Status>.accum((ctx) {
       await FlutterForegroundTask.stopService();
     }
     await tunnel(ctx).down();
+    await stoppedFully();
     await keeper(ctx).forget();
     heldChanged(ctx, const Held.none());
     yield const Status.stopped();

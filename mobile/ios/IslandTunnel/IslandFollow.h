@@ -9,13 +9,16 @@ enum {
     IslandHostRestart = 2,  // first: reason
     IslandHostLog = 3,      // first: category, second: message
     IslandHostLogError = 4, // first: category, second: message
+    IslandHostKept = 5,     // answers the kept entries as a JSON object, malloc'd; the follower frees it
 };
 
-typedef void (*island_host_fn)(void *context, int kind, const char *first, const char *second);
+// Returns NULL for every kind but IslandHostKept.
+typedef char *(*island_host_fn)(void *context, int kind, const char *first, const char *second);
 
 extern void islandFollowStart(const char *kept, island_host_fn host, void *context);
 extern void islandFollowStop(void);
-extern void islandFollowReload(const char *kept);
+extern void islandFollowReload(void);
+extern void islandFollowApplyFailed(const char *why);
 extern void islandFollowHeard(const char *runtime);
 extern void islandFollowWake(void);
 extern void islandFollowNetwork(const char *sites);

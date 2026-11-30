@@ -1,10 +1,10 @@
 package main
 
 // #include <stdlib.h>
-// typedef void (*island_host_fn)(void *context, int kind, const char *first, const char *second);
-// static void callHost(void *fn, void *context, int kind, const char *first, const char *second)
+// typedef char *(*island_host_fn)(void *context, int kind, const char *first, const char *second);
+// static char *callHost(void *fn, void *context, int kind, const char *first, const char *second)
 // {
-// 	((island_host_fn)fn)(context, kind, first, second);
+// 	return ((island_host_fn)fn)(context, kind, first, second);
 // }
 import "C"
 
@@ -28,6 +28,7 @@ const (
 	hostRestart
 	hostLog
 	hostLogError
+	hostKept
 )
 
 type cHost struct {
@@ -35,7 +36,9 @@ type cHost struct {
 	context unsafe.Pointer
 }
 
-func (h cHost) call(kind int, first string, second *string) {
+// call hands the extension one request; only hostKept answers, with a
+// malloc'd string this frees.
+func (h cHost) call(kind int, first string, second *string) string {
 	one := C.CString(first)
 	defer C.free(unsafe.Pointer(one))
 	var two *C.char
@@ -43,7 +46,18 @@ func (h cHost) call(kind int, first string, second *string) {
 		two = C.CString(*second)
 		defer C.free(unsafe.Pointer(two))
 	}
-	C.callHost(h.fn, h.context, C.int(kind), one, two)
+	answer := C.callHost(h.fn, h.context, C.int(kind), one, two)
+	if answer == nil {
+		return ""
+	}
+	defer C.free(unsafe.Pointer(answer))
+	return C.GoString(answer)
+}
+
+func (h cHost) Kept() map[string]string {
+	found := map[string]string{}
+	_ = json.Unmarshal([]byte(h.call(hostKept, "", nil)), &found)
+	return found
 }
 
 func (h cHost) Keep(key string, value *string) { h.call(hostKeep, key, value) }
@@ -127,9 +141,16 @@ func withFollower(run func(*follow.Follower)) {
 }
 
 //export islandFollowReload
-func islandFollowReload(entries *C.char) {
-	found := kept(entries)
-	withFollower(func(f *follow.Follower) { f.Reload(found) })
+func islandFollowReload() {
+	withFollower(func(f *follow.Follower) { f.Reload() })
+}
+
+// islandFollowApplyFailed says the last configuration did not reach the tunnel.
+//
+//export islandFollowApplyFailed
+func islandFollowApplyFailed(why *C.char) {
+	reason := C.GoString(why)
+	withFollower(func(f *follow.Follower) { f.ApplyFailed(reason) })
 }
 
 // islandFollowHeard takes the tunnel's UAPI text, or NULL when it has none.

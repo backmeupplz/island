@@ -33,6 +33,8 @@ type Host interface {
 	// Restart sets the whole tunnel again, starting every handshake afresh.
 	Restart(reason string)
 	Log(category, message string, failed bool)
+	// Kept reads the app's kept entries afresh.
+	Kept() map[string]string
 }
 
 // The app's kept entries (lib/island/keeper.dart).
@@ -53,11 +55,12 @@ const (
 var Kept = []string{keptPrivateKey, keptMembership, keptEdgeBase, keptRoster, keptPendingEdge, keptPairs, keptHistory, keptHubEndpoint, keptConfirmed, keptNetwork}
 
 const (
-	silentFor      = 5 * time.Minute
-	oneSilentFor   = 15 * time.Minute
-	restartEvery   = 10 * time.Minute
-	confirmFor     = 60 * time.Second
-	directoryEvery = 30 * time.Second
+	silentFor       = 5 * time.Minute
+	oneSilentFor    = 15 * time.Minute
+	restartEvery    = 10 * time.Minute
+	confirmFor      = 60 * time.Second
+	directoryEvery  = 30 * time.Second
+	applyAgainAfter = 5 * time.Second
 )
 
 type waitingKey struct {
@@ -73,6 +76,7 @@ type Follower struct {
 	mu     sync.Mutex
 	done   chan struct{}
 	busy   map[string]bool
+	rerun  map[string]bool
 	queues map[string]chan func()
 
 	kept       map[string]string
@@ -120,6 +124,7 @@ func Start(host Host, kept map[string]string) *Follower {
 		host:      host,
 		done:      make(chan struct{}),
 		busy:      map[string]bool{},
+		rerun:     map[string]bool{},
 		queues:    map[string]chan func(){},
 		answered:  map[string]bool{},
 		waiting:   map[string]waitingKey{},
@@ -156,11 +161,34 @@ func (f *Follower) Stop() {
 	}
 }
 
-// Reload takes the app's kept entries again after the app changed them.
-func (f *Follower) Reload(kept map[string]string) {
+// Reload reads the app's kept entries again after the app changed them,
+// under the lock, so no write of the follower's own falls between the read
+// and the load.
+func (f *Follower) Reload() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.load(kept, false)
+	if !f.stopped() {
+		f.load(f.host.Kept(), false)
+	}
+}
+
+// ApplyFailed takes the extension's word that the last configuration did not
+// reach the tunnel: the follower shows why and hands it over again in five
+// seconds, as the app's applied store does.
+func (f *Follower) ApplyFailed(why string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stopped() {
+		return
+	}
+	f.applied = ""
+	f.failure = why
+	f.note("follow", "the tunnel did not take the configuration: "+why+"; again in 5 s", true)
+	time.AfterFunc(applyAgainAfter, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.apply()
+	})
 }
 
 // Wake reopens the stream and runs whatever fell due while the device slept.
@@ -184,7 +212,7 @@ func (f *Follower) NetworkChanged(sites []string) {
 		f.setPlan(&moved.Plan)
 	}
 	f.mu.Unlock()
-	go f.drop("directory", f.homeDirectory)
+	go f.again("directory", f.homeDirectory)
 }
 
 // Status is the status message the app's home screen reads, as JSON.
@@ -238,20 +266,37 @@ func (f *Follower) every(period, first time.Duration, run func()) {
 }
 
 // drop runs one at a time and drops a call that comes while one runs.
-func (f *Follower) drop(name string, run func()) {
+func (f *Follower) drop(name string, run func()) { f.once(name, run, false) }
+
+// again runs one at a time, and a call that comes while one runs runs again
+// right after it (the directory's moved).
+func (f *Follower) again(name string, run func()) { f.once(name, run, true) }
+
+func (f *Follower) once(name string, run func(), rerun bool) {
 	f.mu.Lock()
-	if f.busy[name] || f.stopped() {
+	if f.stopped() {
+		f.mu.Unlock()
+		return
+	}
+	if f.busy[name] {
+		f.rerun[name] = f.rerun[name] || rerun
 		f.mu.Unlock()
 		return
 	}
 	f.busy[name] = true
 	f.mu.Unlock()
-	defer func() {
+	for {
+		run()
 		f.mu.Lock()
-		f.busy[name] = false
+		if !f.rerun[name] || f.stopped() {
+			f.busy[name] = false
+			delete(f.rerun, name)
+			f.mu.Unlock()
+			return
+		}
+		delete(f.rerun, name)
 		f.mu.Unlock()
-	}()
-	run()
+	}
 }
 
 // queue runs calls one after another in the order they came. Call it under
@@ -284,6 +329,10 @@ func (f *Follower) note(category, message string, failed ...bool) {
 }
 
 func (f *Follower) keep(key string, value *string) {
+	// A stopped follower writes nothing: the app may be forgetting the island.
+	if f.stopped() {
+		return
+	}
 	if value == nil {
 		delete(f.kept, key)
 	} else {
@@ -334,6 +383,7 @@ func (f *Follower) load(kept map[string]string, first bool) {
 		f.own, _ = PublicKey(f.privateKey)
 		f.address = f.membership.GetAddress()
 	}
+	wasTrusted, wasRoster := f.trusted, f.roster
 	f.trusted, f.roster = nil, nil
 	if raw, err := base64.StdEncoding.DecodeString(f.kept[keptRoster]); err == nil && len(raw) > 0 {
 		signed := &pb.SignedRoster{}
@@ -341,6 +391,13 @@ func (f *Follower) load(kept map[string]string, first bool) {
 		if proto.Unmarshal(raw, signed) == nil && proto.Unmarshal(signed.GetRoster(), roster) == nil {
 			f.trusted, f.roster = signed, roster
 		}
+	}
+	// The app may write a roster older than the one this follower moved on
+	// to: on the same island, keep the newer one.
+	if !first && wasRoster != nil && f.roster != nil && f.member == wasMember &&
+		proto.Equal(f.membership, wasMembership) && f.roster.GetVersion() < wasRoster.GetVersion() {
+		f.trusted, f.roster = wasTrusted, wasRoster
+		f.keepRoster(wasTrusted)
 	}
 	f.pairKeys = f.keptMap(keptPairs)
 	f.confirmed = f.keptMap(keptConfirmed)

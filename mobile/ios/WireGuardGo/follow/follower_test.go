@@ -75,6 +75,18 @@ func (h *followerHost) Log(category, message string, failed bool) {
 	h.logs = append(h.logs, fmt.Sprintf("%s: %s (failed %v)", category, message, failed))
 }
 
+func (h *followerHost) Kept() map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	found := map[string]string{}
+	for key, value := range h.kept {
+		if value != nil {
+			found[key] = *value
+		}
+	}
+	return found
+}
+
 // keptValue is the last value kept under key; present is false when it was
 // never kept, and value is nil when it was deleted.
 func (h *followerHost) keptValue(key string) (value *string, present bool) {
@@ -323,7 +335,7 @@ func followerPeerPsk(t *testing.T, config, publicKey string) string {
 
 func followerEventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("waited 5 s for %s", what)
 		}
@@ -592,6 +604,21 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 		wantEqual(t, followerStatus(t, f)["hub"], "198.51.100.1:51820")
 	})
 
+	t.Run("a configuration the tunnel did not take is handed over again", func(t *testing.T) {
+		config, _, before := host.lastApply()
+		f.ApplyFailed("the adapter is busy")
+		if failure, _ := followerStatus(t, f)["failure"].(string); !strings.Contains(failure, "the adapter is busy") {
+			t.Fatalf("status failure %q", failure)
+		}
+		followerEventually(t, "the configuration again", func() bool {
+			again, _, after := host.lastApply()
+			return after == before+1 && again == config
+		})
+		if failure := followerStatus(t, f)["failure"]; failure != nil {
+			t.Fatalf("status failure %v after applying again", failure)
+		}
+	})
+
 	t.Run("stop ends cleanly", func(t *testing.T) {
 		f.Stop()
 		followerEventually(t, "the stream to close", func() bool {
@@ -602,7 +629,7 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 		_, _, before := host.lastApply()
 		now := time.Now().UnixMilli()
 		f.Heard(map[string]int64{hubKey: now, edgeKey: now})
-		f.Reload(kept)
+		f.Reload()
 		f.Stop()
 		if _, _, after := host.lastApply(); after != before {
 			t.Fatalf("applied %d times after Stop", after-before)

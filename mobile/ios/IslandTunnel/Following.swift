@@ -15,23 +15,25 @@ final class Following {
 
     private weak var provider: PacketTunnelProvider?
     private var whenStarted: ((Error?) -> Void)?
+    private var starts = 0
     private var monitor: NWPathMonitor?
     private let sites = NetworkSites()
 
     func start(_ provider: PacketTunnelProvider, _ completion: @escaping (Error?) -> Void) {
         self.provider = provider
         whenStarted = completion
+        starts += 1
+        let start = starts
         IslandLog.record(.tunnel, "start asked: following home from the extension")
         islandFollowStart(Self.kept(), { context, kind, first, second in
-            guard let context else { return }
+            guard let context else { return nil }
             let following = Unmanaged<Following>.fromOpaque(context).takeUnretainedValue()
-            following.host(Int(kind), first.map { String(cString: $0) } ?? "", second.map { String(cString: $0) })
+            return following.host(Int(kind), first.map { String(cString: $0) } ?? "", second.map { String(cString: $0) })
         }, Unmanaged.passUnretained(self).toOpaque())
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.startWithin) { [weak self] in
-            guard let self, let waiting = self.whenStarted else { return }
-            self.whenStarted = nil
+            guard let self, self.starts == start, let waiting = self.whenStarted else { return }
             IslandLog.record(.tunnel, "start failed: this device holds no membership the follower can use", error: true)
-            islandFollowStop()
+            self.stop()
             waiting(IslandError.noConfiguration)
         }
         let watching = NWPathMonitor()
@@ -46,8 +48,10 @@ final class Following {
     }
 
     func stop() {
+        whenStarted = nil
         monitor?.cancel()
         monitor = nil
+        sites.reset()
         islandFollowStop()
     }
 
@@ -62,7 +66,7 @@ final class Following {
             defer { free(text) }
             reply?(Data(String(cString: text).utf8))
         case "reload":
-            Self.kept().withCString { islandFollowReload($0) }
+            islandFollowReload()
             reply?(nil)
         default:
             return false
@@ -83,8 +87,15 @@ final class Following {
         islandFollowWake()
     }
 
-    private func host(_ kind: Int, _ first: String, _ second: String?) {
+    /// Tells the follower the tunnel did not take its last configuration.
+    func applyFailed(_ why: String) {
+        why.withCString { islandFollowApplyFailed($0) }
+    }
+
+    private func host(_ kind: Int, _ first: String, _ second: String?) -> UnsafeMutablePointer<CChar>? {
         switch kind {
+        case IslandHostKept:
+            return strdup(Self.kept())
         case IslandHostKeep:
             Self.keep(first, second)
         case IslandHostApply:
@@ -96,6 +107,7 @@ final class Following {
         default:
             IslandLog.record(IslandLog.Category(rawValue: first) ?? .follow, second ?? "")
         }
+        return nil
     }
 
     private func applied(_ text: String, edge: String) {

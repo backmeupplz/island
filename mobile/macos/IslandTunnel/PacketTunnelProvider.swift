@@ -145,7 +145,11 @@ extension PacketTunnelProvider {
 
     /// Takes a configuration the follower made, in place when it can.
     func follow(_ configuration: TunnelConfiguration, text: String) {
-        apply(configuration, text: text) {}
+        apply(configuration, text: text) {
+            if self.running != nil, self.runningText != text {
+                Following.shared.applyFailed("the system did not take the tunnel's new configuration")
+            }
+        }
     }
 
     /// Sets the whole tunnel again for the follower's watchdog.
