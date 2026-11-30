@@ -182,6 +182,9 @@ extension PacketTunnelProvider {
                 return
             }
             self.adapter.getRuntimeConfiguration { runtime in
+                #if os(iOS)
+                Following.shared.heard(runtime)
+                #endif
                 let heard = WgQuick.lastHandshakes(runtime ?? "")
                 DispatchQueue.main.async {
                     self.judge(heard)

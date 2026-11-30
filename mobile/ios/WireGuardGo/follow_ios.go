@@ -60,17 +60,6 @@ func (h cHost) Log(category, message string, failed bool) {
 	h.call(kind, category, &message)
 }
 
-func (h cHost) Handshakes() map[string]int64 {
-	for _, handle := range tunnelHandles {
-		runtime, err := handle.IpcGet()
-		if err != nil {
-			return nil
-		}
-		return handshakes(runtime)
-	}
-	return nil
-}
-
 // handshakes reads each peer's last handshake from WireGuard's UAPI text.
 func handshakes(runtime string) map[string]int64 {
 	found := map[string]int64{}
@@ -141,6 +130,17 @@ func withFollower(run func(*follow.Follower)) {
 func islandFollowReload(entries *C.char) {
 	found := kept(entries)
 	withFollower(func(f *follow.Follower) { f.Reload(found) })
+}
+
+// islandFollowHeard takes the tunnel's UAPI text, or NULL when it has none.
+//
+//export islandFollowHeard
+func islandFollowHeard(runtime *C.char) {
+	var read map[string]int64
+	if runtime != nil {
+		read = handshakes(C.GoString(runtime))
+	}
+	withFollower(func(f *follow.Follower) { f.Heard(read) })
 }
 
 //export islandFollowWake

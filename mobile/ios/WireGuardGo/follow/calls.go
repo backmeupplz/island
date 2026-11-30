@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -23,20 +24,23 @@ import (
 )
 
 // The extension's own sockets bypass its tunnel, so every call to an island
-// address is bound to the interface that carries the device's island address.
-func boundDialer(own string) func(context.Context, string) (net.Conn, error) {
+// address is bound to the interface that carries the device's island address;
+// a call before the tunnel has that address fails rather than leave unbound.
+var dialer = boundDialer
+
+func boundDialer(island string) func(context.Context, string) (net.Conn, error) {
 	return func(ctx context.Context, address string) (net.Conn, error) {
-		index := tunnelIndex(own)
-		dialer := net.Dialer{Timeout: 10 * time.Second}
-		if index > 0 {
-			dialer.Control = func(_, _ string, raw syscall.RawConn) error {
-				var failed error
-				err := raw.Control(func(fd uintptr) {
-					failed = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_BOUND_IF, index)
-				})
-				return errors.Join(err, failed)
-			}
+		index := tunnelIndex(island)
+		if index == 0 {
+			return nil, fmt.Errorf("no interface carries the island address %s yet", island)
 		}
+		dialer := net.Dialer{Timeout: 10 * time.Second, Control: func(_, _ string, raw syscall.RawConn) error {
+			var failed error
+			err := raw.Control(func(fd uintptr) {
+				failed = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_BOUND_IF, index)
+			})
+			return errors.Join(err, failed)
+		}}
 		return dialer.DialContext(ctx, "tcp", address)
 	}
 }
@@ -85,14 +89,14 @@ func pinnedTLS(pem string) credentials.TransportCredentials {
 
 // islandConn reaches the edge's coordinator over TLS through the tunnel and
 // tags every call with the device's edge base key.
-func islandConn(at *Deployment, own, base string) (*grpc.ClientConn, error) {
+func islandConn(at *Deployment, island, base string) (*grpc.ClientConn, error) {
 	tag := func(ctx context.Context, method string) context.Context {
 		return metadata.AppendToOutgoingContext(ctx, "island-call", CallValue(base, method, time.Now().Unix()))
 	}
 	return grpc.NewClient(
 		target(at.EdgeAddress, at.CoordinatorPort),
 		grpc.WithTransportCredentials(pinnedTLS(at.Certificate)),
-		grpc.WithContextDialer(boundDialer(own)),
+		grpc.WithContextDialer(dialer(island)),
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			return invoker(tag(ctx, method), method, req, reply, cc, opts...)
 		}),
@@ -104,11 +108,11 @@ func islandConn(at *Deployment, own, base string) (*grpc.ClientConn, error) {
 }
 
 // plainConn reaches the hub's agent or a machine in plaintext through the tunnel.
-func plainConn(host string, port int, own string) (*grpc.ClientConn, error) {
+func plainConn(host string, port int, island string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(
 		target(host, port),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(boundDialer(own)),
+		grpc.WithContextDialer(dialer(island)),
 	)
 }
 

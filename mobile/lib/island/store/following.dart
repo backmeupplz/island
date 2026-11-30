@@ -77,6 +77,9 @@ final following = Store<Status>.accum((ctx) {
     if (read != null) {
       attempts = 0;
       statusReceived(ctx, read);
+      // The extension takes rosters and descriptors itself: read what it kept.
+      trustedAsked(ctx);
+      deploymentAsked(ctx);
       return;
     }
     final state = await tunnel(ctx).state();

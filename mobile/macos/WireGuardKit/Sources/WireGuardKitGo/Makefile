@@ -30,6 +30,7 @@ export GOROOT := $(BUILDDIR)/goroot
 export TMPDIR := $(BUILDDIR)/tmp
 export GOCACHE := $(BUILDDIR)/gocache
 export GOPATH := $(BUILDDIR)/gopath
+export GOFLAGS := -modcacherw
 $(GOROOT)/.prepared:
 	[ -n "$(REAL_GOROOT)" ]
 	mkdir -p "$(GOROOT)" "$(TMPDIR)" "$(GOCACHE)" "$(GOPATH)"

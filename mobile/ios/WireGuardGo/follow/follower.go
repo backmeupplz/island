@@ -33,9 +33,6 @@ type Host interface {
 	// Restart sets the whole tunnel again, starting every handshake afresh.
 	Restart(reason string)
 	Log(category, message string, failed bool)
-	// Handshakes reads each peer's last handshake, base64 key to Unix
-	// milliseconds (0 for never); nil when the tunnel cannot say.
-	Handshakes() map[string]int64
 }
 
 // The app's kept entries (lib/island/keeper.dart).
@@ -61,7 +58,6 @@ const (
 	restartEvery   = 10 * time.Minute
 	confirmFor     = 60 * time.Second
 	directoryEvery = 30 * time.Second
-	tickEvery      = 5 * time.Second
 )
 
 type waitingKey struct {
@@ -86,6 +82,7 @@ type Follower struct {
 	membership *pb.Membership
 	edgeBase   string
 	own        string
+	address    string
 	trusted    *pb.SignedRoster
 	roster     *pb.Roster
 	pairKeys   map[string]string
@@ -138,7 +135,6 @@ func Start(host Host, kept map[string]string) *Follower {
 	f.every(rotationEvery, 2*time.Second, func() { f.drop("pairing", f.pairHome) })
 	f.every(rotationEvery, 0, func() { f.drop("roster", f.syncWithHome) })
 	f.every(directoryEvery, time.Second, func() { f.drop("directory", f.homeDirectory) })
-	f.every(tickEvery, 0, f.tick)
 	return f
 }
 
@@ -333,9 +329,10 @@ func (f *Follower) load(kept map[string]string, first bool) {
 			}
 		}
 	}
-	f.own = ""
+	f.own, f.address = "", ""
 	if f.member {
 		f.own, _ = PublicKey(f.privateKey)
+		f.address = f.membership.GetAddress()
 	}
 	f.trusted, f.roster = nil, nil
 	if raw, err := base64.StdEncoding.DecodeString(f.kept[keptRoster]); err == nil && len(raw) > 0 {
@@ -509,9 +506,10 @@ func (f *Follower) rekeyFellow(publicKey, key string) {
 	}
 }
 
-// tick reads the handshakes every five seconds, as the follow task's report.
-func (f *Follower) tick() {
-	read := f.host.Handshakes()
+// Heard takes each peer's last handshake, base64 key to Unix milliseconds (0
+// for never), or nil when the tunnel cannot say; the extension reads them
+// every five seconds, as the follow task's report.
+func (f *Follower) Heard(read map[string]int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stopped() || f.plan == nil {
@@ -609,9 +607,9 @@ func (f *Follower) rotate() {
 		f.mu.Unlock()
 		return
 	}
-	at, own, base, current := f.at, f.own, f.edgeBase, f.plan.Edge.PresharedKey
+	at, island, base, current := f.at, f.address, f.edgeBase, f.plan.Edge.PresharedKey
 	f.mu.Unlock()
-	next, outcome, err := rotateEdge(at, own, base, func(key string) {
+	next, outcome, err := rotateEdge(at, island, base, func(key string) {
 		f.mu.Lock()
 		f.keepText(keptPendingEdge, key)
 		f.mu.Unlock()
@@ -638,8 +636,8 @@ func (f *Follower) rotate() {
 	}
 }
 
-func rotateEdge(at *Deployment, own, base string, aside func(string)) (string, string, error) {
-	conn, err := islandConn(at, own, base)
+func rotateEdge(at *Deployment, island, base string, aside func(string)) (string, string, error) {
+	conn, err := islandConn(at, island, base)
 	if err != nil {
 		return "", "", err
 	}
@@ -686,6 +684,7 @@ func rotateEdge(at *Deployment, own, base string, aside func(string)) (string, s
 type pairer struct {
 	at      *Deployment
 	own     string
+	address string
 	private string
 	base    string
 }
@@ -694,7 +693,7 @@ func (f *Follower) pairer() *pairer {
 	if f.at == nil || f.own == "" || !f.member {
 		return nil
 	}
-	return &pairer{at: f.at, own: f.own, private: f.privateKey, base: f.edgeBase}
+	return &pairer{at: f.at, own: f.own, address: f.address, private: f.privateKey, base: f.edgeBase}
 }
 
 func (p *pairer) proofKey(peer string) (string, error) {
@@ -707,7 +706,7 @@ func (p *pairer) proofKey(peer string) (string, error) {
 }
 
 func (p *pairer) edge() (pb.IslandClient, func(), error) {
-	conn, err := islandConn(p.at, p.own, p.base)
+	conn, err := islandConn(p.at, p.address, p.base)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -726,7 +725,7 @@ func (p *pairer) viaEdge(offer *pb.PairRequest) (*pb.PairResponse, error) {
 }
 
 func (p *pairer) viaHub(offer *pb.PairRequest) (*pb.PairResponse, error) {
-	conn, err := plainConn(p.at.HubAddress, p.at.DeliverPort, p.own)
+	conn, err := plainConn(p.at.HubAddress, p.at.DeliverPort, p.address)
 	if err != nil {
 		return nil, err
 	}
@@ -739,7 +738,7 @@ func (p *pairer) viaHub(offer *pb.PairRequest) (*pb.PairResponse, error) {
 
 func (p *pairer) viaMachine(address string) func(*pb.PairRequest) (*pb.PairResponse, error) {
 	return func(offer *pb.PairRequest) (*pb.PairResponse, error) {
-		conn, err := plainConn(address, p.at.DeliverPort, p.own)
+		conn, err := plainConn(address, p.at.DeliverPort, p.address)
 		if err != nil {
 			return nil, err
 		}
@@ -1097,10 +1096,10 @@ func (f *Follower) openStream() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	f.streamStop = cancel
-	at, own, base := f.at, f.own, f.edgeBase
+	at, island, base := f.at, f.address, f.edgeBase
 	go func() {
 		for ctx.Err() == nil {
-			f.watchMembers(ctx, at, own, base)
+			f.watchMembers(ctx, at, island, base)
 			select {
 			case <-time.After(3 * time.Second):
 			case <-ctx.Done():
@@ -1109,8 +1108,8 @@ func (f *Follower) openStream() {
 	}()
 }
 
-func (f *Follower) watchMembers(ctx context.Context, at *Deployment, own, base string) {
-	conn, err := islandConn(at, own, base)
+func (f *Follower) watchMembers(ctx context.Context, at *Deployment, island, base string) {
+	conn, err := islandConn(at, island, base)
 	if err != nil {
 		return
 	}
@@ -1275,12 +1274,12 @@ func (f *Follower) followNetwork(roster *pb.Roster, carried []byte) {
 			found = kept.GetNetwork()
 		}
 	}
-	own := f.own
+	island := f.address
 	f.mu.Unlock()
 	if found == nil {
 		var after uint64
 		for found == nil {
-			batch, err := hubHistory(at, own, after)
+			batch, err := hubHistory(at, island, after)
 			if err != nil || len(batch) == 0 {
 				break
 			}
@@ -1317,9 +1316,9 @@ func rosterVersion(signed *pb.SignedRoster) uint64 {
 	return roster.GetVersion()
 }
 
-func hubCall[T any](at *Deployment, own string, call func(context.Context, pb.HubClient) (T, error)) (T, error) {
+func hubCall[T any](at *Deployment, island string, call func(context.Context, pb.HubClient) (T, error)) (T, error) {
 	var none T
-	conn, err := plainConn(at.HubAddress, at.DeliverPort, own)
+	conn, err := plainConn(at.HubAddress, at.DeliverPort, island)
 	if err != nil {
 		return none, err
 	}
@@ -1329,8 +1328,8 @@ func hubCall[T any](at *Deployment, own string, call func(context.Context, pb.Hu
 	return call(ctx, pb.NewHubClient(conn))
 }
 
-func hubHistory(at *Deployment, own string, after uint64) ([]*pb.SignedRoster, error) {
-	return hubCall(at, own, func(ctx context.Context, hub pb.HubClient) ([]*pb.SignedRoster, error) {
+func hubHistory(at *Deployment, island string, after uint64) ([]*pb.SignedRoster, error) {
+	return hubCall(at, island, func(ctx context.Context, hub pb.HubClient) ([]*pb.SignedRoster, error) {
 		response, err := hub.History(ctx, &pb.HistoryRequest{After: after})
 		return response.GetRosters(), err
 	})
@@ -1340,18 +1339,18 @@ func hubHistory(at *Deployment, own string, after uint64) ([]*pb.SignedRoster, e
 // does not answer, and hands home the ones it lacks.
 func (f *Follower) syncWithHome() {
 	f.mu.Lock()
-	at, own, base, member, approved := f.at, f.own, f.edgeBase, f.member, f.approved()
+	at, island, base, member, approved := f.at, f.address, f.edgeBase, f.member, f.approved()
 	f.mu.Unlock()
 	if at == nil {
 		return
 	}
-	if approved && f.syncWithHub(at, own) == nil {
+	if approved && f.syncWithHub(at, island) == nil {
 		return
 	}
 	if !member {
 		return
 	}
-	conn, err := islandConn(at, own, base)
+	conn, err := islandConn(at, island, base)
 	if err != nil {
 		return
 	}
@@ -1378,8 +1377,8 @@ func (f *Follower) rosterHeld() uint64 {
 	return f.roster.GetVersion()
 }
 
-func (f *Follower) syncWithHub(at *Deployment, own string) error {
-	holds, err := hubCall(at, own, func(ctx context.Context, hub pb.HubClient) (*pb.CurrentResponse, error) {
+func (f *Follower) syncWithHub(at *Deployment, island string) error {
+	holds, err := hubCall(at, island, func(ctx context.Context, hub pb.HubClient) (*pb.CurrentResponse, error) {
 		return hub.Current(ctx, &pb.CurrentRequest{})
 	})
 	if err != nil {
@@ -1394,7 +1393,7 @@ func (f *Follower) syncWithHub(at *Deployment, own string) error {
 	case theirs > mine:
 		after := mine
 		for {
-			batch, err := hubHistory(at, own, after)
+			batch, err := hubHistory(at, island, after)
 			if err != nil {
 				return err
 			}
@@ -1415,7 +1414,7 @@ func (f *Follower) syncWithHub(at *Deployment, own string) error {
 		f.mu.Unlock()
 		for _, signed := range history {
 			if rosterVersion(signed) > theirs {
-				if _, err := hubCall(at, own, func(ctx context.Context, hub pb.HubClient) (*pb.DeliverResponse, error) {
+				if _, err := hubCall(at, island, func(ctx context.Context, hub pb.HubClient) (*pb.DeliverResponse, error) {
 					return hub.Deliver(ctx, &pb.DeliverRequest{Roster: signed})
 				}); err != nil {
 					return err
@@ -1434,7 +1433,7 @@ func (f *Follower) homeDirectory() {
 		f.mu.Unlock()
 		return
 	}
-	at, own, port, start := f.at, f.own, f.plan.ListenPort(), f.plan.Start
+	at, island, port, start := f.at, f.address, f.plan.ListenPort(), f.plan.Start
 	locals := localAddresses()
 	sited := f.reported
 	if sited == nil {
@@ -1457,7 +1456,7 @@ func (f *Follower) homeDirectory() {
 		candidates = append(candidates, &pb.Candidate{Host: host, Port: uint32(number)})
 	}
 	started, _ := base64.StdEncoding.DecodeString(start)
-	signed, err := hubCall(at, own, func(ctx context.Context, hub pb.HubClient) (*pb.SignedDirectory, error) {
+	signed, err := hubCall(at, island, func(ctx context.Context, hub pb.HubClient) (*pb.SignedDirectory, error) {
 		response, err := hub.Directory(ctx, &pb.HubDirectoryRequest{Start: started, Candidates: candidates})
 		return response.GetDirectory(), err
 	})

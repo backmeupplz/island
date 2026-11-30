@@ -70,6 +70,15 @@ final class Following {
         return true
     }
 
+    /// Hands the follower the tunnel's handshakes, every five seconds.
+    func heard(_ runtime: String?) {
+        if let runtime {
+            runtime.withCString { islandFollowHeard($0) }
+        } else {
+            islandFollowHeard(nil)
+        }
+    }
+
     func wake() {
         islandFollowWake()
     }

@@ -16,6 +16,7 @@ typedef void (*island_host_fn)(void *context, int kind, const char *first, const
 extern void islandFollowStart(const char *kept, island_host_fn host, void *context);
 extern void islandFollowStop(void);
 extern void islandFollowReload(const char *kept);
+extern void islandFollowHeard(const char *runtime);
 extern void islandFollowWake(void);
 extern void islandFollowNetwork(const char *sites);
 extern char *islandFollowStatus(void);

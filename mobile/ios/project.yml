@@ -67,11 +67,12 @@ targets:
     type: app-extension
     platform: iOS
     configFiles:
-      Debug: Flutter/Debug.xcconfig
-      Profile: Flutter/Release.xcconfig
-      Release: Flutter/Release.xcconfig
+      Debug: IslandTunnel/IslandTunnel.xcconfig
+      Profile: IslandTunnel/IslandTunnel.xcconfig
+      Release: IslandTunnel/IslandTunnel.xcconfig
     sources:
       - path: IslandTunnel
+        excludes: ["*.xcconfig"]
       - path: ../macos/IslandTunnel/PacketTunnelProvider.swift
         group: IslandTunnel
       - path: ../packages/island_tunnel/darwin/island_tunnel/Sources/island_tunnel/NetworkSites.swift
