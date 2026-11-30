@@ -54,7 +54,7 @@ runs ahead of it.
 - **Release branch:** `release/<pin>` is the pinned upstream tag plus, cherry-picked,
   the upstreamable commits our build needs that the pin lacks and our fork-only
   commits from `main`. Tag it `pi-<pin>` (`pi-v0.1.0`; a rebuild of the same pin
-  adds `.N`: `pi-v0.1.0.1`). The tag runs `.forgejo/workflows/release.yml`, which
+  adds `.N`: `pi-v0.1.0.1`). The tag runs `.forgejo/workflows/pi-release.yml`, which
   attaches the signed APK and the Linux app to the Forgejo release of that tag.
 - **Mac:** on the Mac with Xcode signed in to team ACWP4F58HZ, from the tag:
   `set -a; . .forgejo/app.env; set +a; ISLAND_DEVELOPMENT_TEAM=ACWP4F58HZ nix run .#macos-release`,
