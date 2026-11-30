@@ -245,8 +245,11 @@ To publish your own build under another name, set `ISLAND_APP_ID` (the
 Android application id and the Mac bundle identifier, by default
 `org.purplenoodlesoop.island`; the Mac's network extension is that with
 `.tunnel.system`) and `ISLAND_APP_NAME` (the name it shows, by default
-`island`) for any of the tasks below. The APK and the Linux app read them
-during evaluation, so run those with `nix run --impure`.
+`island`; letters, digits and spaces) for any of the tasks below. The APK
+reads the id during evaluation, so run `apk` and `release-apk` with
+`nix run --impure`. The Mac tasks write both into
+`mobile/macos/Flutter/ephemeral/Identity.xcconfig`, which a later plain Xcode
+build keeps using until `flutter clean`.
 
 - **Android:** `nix run .#apk` builds a release APK with everything it needs
   from Nix. Set `ISLAND_KEYSTORE`, `ISLAND_KEYSTORE_PASSWORD`,
@@ -303,7 +306,8 @@ Xcode is signed in to (Xcode, Settings, Accounts), so there are no profiles
 or passwords to keep by hand. Once, in Certificates, Identifiers & Profiles,
 Identifiers, give `org.purplenoodlesoop.island` (or your `ISLAND_APP_ID`) the
 **Network Extensions** and **System Extension** capabilities and
-`org.purplenoodlesoop.island.tunnel.system` the **Network Extensions** one.
+`org.purplenoodlesoop.island.tunnel.system` (your id with `.tunnel.system`) the
+**Network Extensions** one.
 Xcode makes the Developer ID profiles itself and sends the app to Apple's
 notary service with the same account:
 

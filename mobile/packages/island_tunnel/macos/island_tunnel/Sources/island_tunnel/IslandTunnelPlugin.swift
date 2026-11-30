@@ -634,7 +634,7 @@ struct Lock {
             kSecAttrAccount: account,
             kSecAttrSynchronizable: false,
         ]
-        if let group = Entitled.group(".org.purplenoodlesoop.island") {
+        if let group = Entitled.group(".\(IslandTunnelPlugin.appIdentifier)") {
             item[kSecAttrAccessGroup] = group
         }
         return item
