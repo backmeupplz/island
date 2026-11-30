@@ -109,9 +109,9 @@ extension on StatusRunning {
     if (starting) {
       return "$appName is starting it again, attempt $attempt.";
     }
-    final wait = DateTime.fromMillisecondsSinceEpoch(retryAt)
-        .difference(DateTime.now())
-        .inSeconds;
+    final wait = DateTime.fromMillisecondsSinceEpoch(
+      retryAt,
+    ).difference(DateTime.now()).inSeconds;
     if (attempt > 0 && failure != null) {
       return wait > 0
           ? "$appName could not start it. It tries again in $wait s."
@@ -181,7 +181,7 @@ class _Trouble extends StatelessWidget {
     final problems = [
       if (running.failure case final String failure)
         (
-          "The tunnel couldn't be set up. island tries again in a few "
+          "The tunnel couldn't be set up. $appName tries again in a few "
               "seconds.",
           failure,
         ),

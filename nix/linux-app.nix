@@ -141,6 +141,7 @@ in
         impure=(--impure)
       else
         echo "No mobile/assets/deployment.json: building the public app, which joins from an invitation." >&2
+        unset ISLAND_DEPLOYMENT
       fi
       if [ -n "''${ISLAND_APP_ID:-}''${ISLAND_APP_NAME:-}" ]; then
         impure=(--impure)
