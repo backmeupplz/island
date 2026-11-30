@@ -8,8 +8,18 @@ that upstream PRs come from. Board project: `island` on agentboard.
 Branches:
 
 - `upstream`: exactly purplenoodlesoop/island `main`. Never commit to it by hand.
-- `main`: `upstream` plus our fork-only changes. Catch up by merging
-  `upstream` into `main` in a PR (no rebase, no force-push).
+- `main`: `upstream` plus our fork-only changes. Catch up through
+  `upstream-sync` (no rebase, no force-push).
+- `upstream-sync`: `.forgejo/workflows/upstream-sync.yml` fast-forwards
+  `upstream` every hour, merges `main` and then `upstream` into this branch
+  (started from `main`) and opens the `upstream-sync` → `main` PR. Merge that
+  PR with a merge commit, never squash, so the next sync starts from it. On a
+  conflict the job fails: `git switch -c upstream-sync origin/upstream-sync`
+  (or `origin/main` if the branch is gone), `git merge origin/main`,
+  `git merge origin/upstream`, resolve, push.
+
+Never open a Forgejo PR whose head lacks `.forgejo/` (`upstream` or a branch
+cut from it): Forgejo then runs upstream's `.github/workflows` on our runners.
 
 Two kinds of change:
 
@@ -19,8 +29,10 @@ Two kinds of change:
    then open the upstream PR with
    `gh pr create --repo purplenoodlesoop/island --base main --head backmeupplz:<branch>`.
    Commits and PR text on these branches carry **no** Claude attribution
-   (third-party repo). Also open a Forgejo PR of the same branch into `main`
-   so we get it before upstream merges.
+   (third-party repo). To get it before upstream merges, open the Forgejo PR
+   into `main` from `fork/<branch>`
+   (`git switch -c fork/<branch> origin/main && git merge --no-edit <branch>`),
+   never from `<branch>` itself.
 2. **Fork-only** (`.forgejo/`, our app names, bundle ids, signing, this
    file): branch from `main`, Forgejo PR only. Keep this set as small as
    possible; prefer making things configurable upstream over patching here.
