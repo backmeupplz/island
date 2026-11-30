@@ -4,8 +4,6 @@ import "package:island/app/copy_log.dart";
 import "package:island/app/island_mark.dart";
 import "package:island/app/screen_body.dart";
 import "package:island/follow/follower.dart";
-import "package:island/island/model/status.dart";
-import "package:island/island/store/following.dart";
 import "package:island/island/widget/home_status.dart";
 import "package:island/island/widget/island_list.dart";
 import "package:island/members/store/lock.dart";
@@ -27,9 +25,6 @@ class HomeScreen extends StatelessWidget {
         IslandList(),
         SizedBox(height: 8),
         CopyLog(),
-        Spacer(),
-        SizedBox(height: 24),
-        _Power(),
       ],
     ),
   );
@@ -65,28 +60,5 @@ class _Header extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _Power extends StatelessWidget {
-  const _Power();
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = Caffeine.of(context);
-    return switch (context.state(following)) {
-      StatusStopped() => FilledButton(
-        onPressed: () => followAsked(scope),
-        child: const Text("Turn on"),
-      ),
-      StatusWorking() => const FilledButton(
-        onPressed: null,
-        child: Text("Turn off"),
-      ),
-      StatusRunning() => FilledButton(
-        onPressed: () => followStopped(scope),
-        child: const Text("Turn off"),
-      ),
-    };
   }
 }

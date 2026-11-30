@@ -6,6 +6,7 @@ import "package:island/island/model/status.dart";
 import "package:island/island/store/following.dart";
 import "package:island/island/widget/extension_notice.dart";
 import "package:island/island/widget/leave.dart";
+import "package:island/island/widget/power_switch.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island_tunnel/island_tunnel.dart";
 import "package:material_ui/material_ui.dart";
@@ -25,11 +26,7 @@ class HomeStatus extends StatelessWidget {
             ? colors.onSurfaceVariant
             : colors.tertiary,
         label: words.label,
-        headline: words.headline,
-        body: switch (words.body) {
-          final String body => Text(body),
-          null => null,
-        },
+        body: Text([words.headline, ?words.body].join("\n")),
         more: ExtensionMore(extension),
       );
     }
@@ -37,7 +34,6 @@ class HomeStatus extends StatelessWidget {
       (StatusStopped(), _) when shown != null && shown.up => _Shown(
         dot: colors.onSurfaceVariant,
         label: "Off",
-        headline: "island is off",
         body: Text(
           "The system still shows island's tunnel ${shown.name}. "
           "island is taking it down.",
@@ -46,13 +42,11 @@ class HomeStatus extends StatelessWidget {
       (StatusStopped(), _) => _Shown(
         dot: colors.onSurfaceVariant,
         label: "Off",
-        headline: "island is off",
         body: const Text("Turn it on to reach your devices."),
       ),
-      (StatusWorking(:final what), _) => _Shown(
+      (StatusWorking(), _) => _Shown(
         dot: colors.onSurfaceVariant,
         label: "One moment",
-        headline: what,
       ),
       (final StatusRunning running, _)
           when shown == TunnelState.disconnected ||
@@ -60,14 +54,12 @@ class HomeStatus extends StatelessWidget {
         _Shown(
           dot: colors.tertiary,
           label: running.starting ? "Starting" : "Down",
-          headline: "The tunnel is down",
           body: Text(running.down),
           more: _Trouble(running),
         ),
       (StatusRunning(), final String own) => _Shown(
         dot: colors.tertiary,
         label: "Waiting",
-        headline: "Waiting for approval",
         body: Text.rich(
           TextSpan(
             children: [
@@ -92,7 +84,6 @@ class HomeStatus extends StatelessWidget {
       (final StatusRunning running, _) when running.home => _Shown(
         dot: colors.primary,
         label: "On",
-        headline: "Connected to home",
         more: _Trouble(running),
       ),
       (final StatusRunning running, _)
@@ -100,13 +91,11 @@ class HomeStatus extends StatelessWidget {
         _Shown(
           dot: colors.onSurfaceVariant,
           label: "Connecting",
-          headline: "Connecting to home",
           more: _Trouble(running),
         ),
       (final StatusRunning running, _) => _Shown(
         dot: colors.tertiary,
         label: "Reconnecting",
-        headline: "Can't reach home right now",
         body: const Text("island keeps trying on its own. Nothing to do."),
         more: _Trouble(running),
       ),
@@ -119,9 +108,9 @@ extension on StatusRunning {
     if (starting) {
       return "island is starting it again, attempt $attempt.";
     }
-    final wait = DateTime.fromMillisecondsSinceEpoch(retryAt)
-        .difference(DateTime.now())
-        .inSeconds;
+    final wait = DateTime.fromMillisecondsSinceEpoch(
+      retryAt,
+    ).difference(DateTime.now()).inSeconds;
     if (attempt > 0 && failure != null) {
       return wait > 0
           ? "island could not start it. It tries again in $wait s."
@@ -132,17 +121,10 @@ extension on StatusRunning {
 }
 
 class _Shown extends StatelessWidget {
-  const _Shown({
-    required this.dot,
-    required this.label,
-    required this.headline,
-    this.body,
-    this.more,
-  });
+  const _Shown({required this.dot, required this.label, this.body, this.more});
 
   final Color dot;
   final String label;
-  final String headline;
   final Widget? body;
   final Widget? more;
 
@@ -169,8 +151,8 @@ class _Shown extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        Text(headline, style: text.headlineLarge),
+        const SizedBox(height: 16),
+        const PowerSwitch(),
         if (body case final Widget shown) ...[
           const SizedBox(height: 10),
           DefaultTextStyle.merge(

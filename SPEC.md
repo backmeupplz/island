@@ -623,7 +623,7 @@ Pure core first, tested on its own:
   and the watchdog only update a running tunnel, and a tunnel the system shows
   up while island is off is taken down. The home screen shows the tunnel as
   the system reports it, and says so plainly when that disagrees with the
-  choice. While island is on, a tunnel stopped by anything but Turn off is
+  choice. While island is on, a tunnel stopped by anything but switching off is
   started again within five seconds, and while that keeps failing after 5,
   10, 20, 40 and then every 60 seconds, each attempt logged with the
   system's reason; the screen says "starting" only while an attempt is under
