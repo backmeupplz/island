@@ -22,6 +22,7 @@ final class Following {
     // the one before: the newest waits here while another is applied.
     private var applying = false
     private var queued: (text: String, edge: String)?
+    private var restartWanted: String?
 
     // Network Extension calls start and stop on its own queue; every other
     // touch of this state is on main.
@@ -69,6 +70,8 @@ final class Following {
         whenStarted = nil
         applying = false
         queued = nil
+        restartWanted = nil
+        starts += 1
         monitor?.cancel()
         monitor = nil
         sites.reset()
@@ -155,23 +158,33 @@ final class Following {
     }
 
     private func restart(_ why: String) {
-        guard !applying, let provider else { return }
+        guard !applying else {
+            restartWanted = why
+            return
+        }
+        guard let provider else { return }
         applying = true
         let start = starts
         provider.restart(why: why) { self.next(took: true, start) }
     }
 
     /// Applies the configuration that waited, or, when none did, tells the
-    /// follower the tunnel did not take the last one. A tunnel stopped and
-    /// started since has nothing to wait for.
+    /// follower whether the tunnel took the last one and runs a restart the
+    /// watchdog asked for meanwhile. A stopped tunnel has nothing to wait for.
     private func next(took: Bool, _ start: Int) {
         guard start == starts else { return }
         applying = false
         if let (text, edge) = queued {
             queued = nil
             applied(text, edge: edge)
-        } else if !took {
+            return
+        }
+        if !took {
             applyFailed("the system did not take the tunnel's new configuration")
+        }
+        if let why = restartWanted {
+            restartWanted = nil
+            restart(why)
         }
     }
 
