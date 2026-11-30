@@ -20,6 +20,9 @@ defaults:
   run:
     shell: bash
 
+permissions:
+  contents: write
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -29,6 +32,7 @@ jobs:
       TAG: ${{ github.ref_name }}
       NIX_CONFIG: |
         experimental-features = nix-command flakes
+        max-jobs = auto
         sandbox = false
         filter-syscalls = false
         extra-substituters = https://island-vpn.cachix.org
@@ -70,11 +74,18 @@ jobs:
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           api="${{ github.server_url }}/api/v1/repos/${{ github.repository }}"
           auth="Authorization: token $TOKEN"
-          id=$(curl -fsS -H "$auth" "$api/releases/tags/$TAG" | nix run nixpkgs#jq -- -r .id) || id=
+          jq() { nix run --inputs-from ./src nixpkgs#jq -- "$@"; }
+          id=$(curl -fsS -H "$auth" "$api/releases/tags/$TAG" | jq -r .id) || id=
           if [ -z "$id" ]; then
             id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' \
-              -d "{\"tag_name\":\"$TAG\",\"name\":\"Private Island ${TAG#pi-}\"}" "$api/releases" | nix run nixpkgs#jq -- -r .id)
+              -d "{\"tag_name\":\"$TAG\",\"name\":\"Private Island ${TAG#pi-}\"}" "$api/releases" | jq -r .id)
           fi
+          # A re-run replaces what an earlier run attached under the same names.
+          assets=$(curl -fsS -H "$auth" "$api/releases/$id/assets")
           for file in dist/*; do
-            curl -fsS -X POST -H "$auth" -F "attachment=@$file" "$api/releases/$id/assets?name=${file##*/}" > /dev/null
+            name=${file##*/}
+            for old in $(printf '%s' "$assets" | jq -r --arg name "$name" '.[] | select(.name == $name) | .id'); do
+              curl -fsS -X DELETE -H "$auth" "$api/releases/$id/assets/$old"
+            done
+            curl -fsS -X POST -H "$auth" -F "attachment=@$file" "$api/releases/$id/assets?name=$name" > /dev/null
           done
