@@ -47,7 +47,10 @@ runs ahead of it.
 - **Mac:** on the Mac with Xcode signed in to team ACWP4F58HZ, from the tag:
   `set -a; . .forgejo/app.env; set +a; ISLAND_DEVELOPMENT_TEAM=ACWP4F58HZ nix run .#macos-release`,
   then attach `mobile/build/macos/island-macos.dmg` to the same release as
-  `private-island-macos.dmg` and add its line to `SHA256SUMS`.
+  `private-island-macos.dmg` and replace the release's `SHA256SUMS` with one
+  that has its line too. Developer ID signing needs an Account Holder's Apple
+  ID in Xcode (the team's App Store Connect key is refused cloud Developer ID
+  signing).
 - **Android key:** Vaultwarden "Private Island: Android release keystore"
   (notes = base64 PKCS12, password = store and key password, alias
   `privateisland`, certificate SHA-256 `21:1F:8B:A5:…:CD:17:BA`). The repo
