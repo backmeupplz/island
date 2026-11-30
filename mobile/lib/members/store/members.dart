@@ -1,5 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:flutter/services.dart";
+import "package:flutter/widgets.dart";
 import "package:grpc/grpc.dart";
 import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pbgrpc.dart";
@@ -13,12 +14,23 @@ import "package:island/members/store/lock.dart";
 const rosterAsked = Event<void>(debugLabel: "rosterAsked");
 const approveAsked = Event<Member>(debugLabel: "approveAsked");
 const removeAsked = Event<Admitted>(debugLabel: "removeAsked");
+const renameAsked = Event<({Admitted member, String name})>(
+  debugLabel: "renameAsked",
+);
 const dismissAsked = Event<Member>(debugLabel: "dismissAsked");
 const trustAsked = Event<LockKey>(debugLabel: "trustAsked");
 const networkTrustAsked = Event<Deployment>(debugLabel: "networkTrustAsked");
 const lockOfferAsked = Event<String>(debugLabel: "lockOfferAsked");
 const countersignAsked = Event<SignedRoster>(debugLabel: "countersignAsked");
 const rosterSigned = Event<SignedRoster>(debugLabel: "rosterSigned");
+
+final renameField = Store<TextEditingController>.accum((ctx) {
+  final controller = TextEditingController();
+  ctx.on(ctx.dispose, (_) async* {
+    controller.dispose();
+  });
+  return controller;
+}, debugLabel: "renameField");
 
 final listing = Store<Listing>.accum((ctx) {
   ctx
@@ -47,6 +59,14 @@ final listing = Store<Listing>.accum((ctx) {
       ) {
         next.members.removeWhere((each) => each.publicKey == member.publicKey);
       }),
+      concurrency: Concurrency.queue,
+    )
+    ..on(
+      renameAsked,
+      (asked) => ctx.signing(
+        "Rename ${asked.member.name} to ${asked.name}",
+        (next, _) => next.rename(asked.member.publicKey, asked.name),
+      ),
       concurrency: Concurrency.queue,
     )
     ..on(

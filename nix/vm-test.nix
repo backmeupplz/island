@@ -262,6 +262,13 @@ in
           member.wait_until_succeeds(f"ping -c1 -W2 {laptop_address}", timeout=30)
           laptop.succeed(f"ping -c1 -W2 {member_address}")
 
+      with subtest("a member renamed by a signed roster goes by its new name on the hub"):
+          hub.succeed(roster("/root/lock", f"rename --public-key '{laptop_key}' --name 'Laptop Two'"))
+          hub.wait_until_succeeds("grep -q ' laptop-two.island$' /var/lib/island-names/members", timeout=30)
+          hub.fail("grep -q ' laptop.island$' /var/lib/island-names/members")
+          hub.fail(roster("/root/lock", f"rename --public-key '{laptop_key}' --name member"))
+          member.succeed(f"ping -c1 -W2 {laptop_address}")
+
       def psk(peer):
           return f"$(wg show island preshared-keys | grep -F '{peer}' | cut -f2)"
 

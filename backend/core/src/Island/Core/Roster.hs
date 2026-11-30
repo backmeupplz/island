@@ -19,6 +19,7 @@ module Island.Core.Roster
   , networkChanges
   , linked
   , withTrusted
+  , renamed
   ) where
 
 import Crypto.Hash (Digest, SHA256, hash)
@@ -85,6 +86,7 @@ data RosterError
   | TooManySignatures
   | NetworkMissing
   | NetworkUnlinked
+  | NotAMember T.Text
   deriving stock (Eq, Show)
 
 fingerprint :: LockKey -> ByteString.ByteString
@@ -139,6 +141,20 @@ linked current signers carried candidate
 
 withTrusted :: LockKey -> [LockKey] -> [LockKey]
 withTrusted added keys = filter (\key -> not (added.recovery && key.recovery)) keys <> [added]
+
+renamed :: T.Text -> T.Text -> Roster -> Either RosterError Roster
+renamed key wanted roster = case find (\member -> member.publicKey == key) roster.members of
+  Nothing -> Left (NotAMember key)
+  Just member -> case label name of
+    Just labelled
+      | not (printableName name) -> Left (MalformedMember name)
+      | any (\other -> other.publicKey /= key && label other.name == Just labelled) roster.members -> Left (DuplicateMember labelled)
+      | otherwise -> Right Roster{version = roster.version, members = fmap named roster.members, lockKeys = fmap (relabelled (label member.name)) roster.lockKeys, previous = roster.previous, network = roster.network}
+    Nothing -> Left (MalformedMember name)
+ where
+  name = T.strip wanted
+  named each = if each.publicKey == key then Admitted{name, publicKey = each.publicKey, address = each.address, approvedBy = each.approvedBy} else each
+  relabelled was lock = if not lock.recovery && label lock.name == was then LockKey{ed25519 = lock.ed25519, mlDsa = lock.mlDsa, name, recovery = lock.recovery} else lock
 
 wireGuardKey :: T.Text -> Bool
 wireGuardKey key = case Base64.decode (TE.encodeUtf8 key) of

@@ -66,6 +66,7 @@ commands =
             <> command "remove" (info (Remove <$> strOption (long "public-key")) (progDesc "Remove a member"))
             <> command "trust-lock" (info (TrustLock <$> strOption (long "key") <*> switch (long "recovery")) (progDesc "Trust a lock key from its directory of public halves"))
             <> command "untrust-lock" (info (UntrustLock <$> strOption (long "fingerprint")) (progDesc "Stop trusting a lock key"))
+            <> command "rename" (info (Rename <$> strOption (long "public-key") <*> strOption (long "name")) (progDesc "Rename a member, and the lock key that carries its name"))
         )
   changing =
     NetworkChange

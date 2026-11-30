@@ -313,6 +313,32 @@ prop_lock_key_changes_need_two = withTests 1 $ property do
   countersigned [aLock, otherLock] [recoveryLock] False same === Left NoSigner
   accept rosterPolicy 1 Roster{version = 2, members = [], lockKeys = [recoveryLock], previous = mempty, network = mempty} === Left NoLockKeys
 
+prop_renaming_changes_one_name :: Property
+prop_renaming_changes_one_name = property do
+  wanted <- forAll (Gen.filter (\name -> label name `notElem` [Just "phone", Nothing]) (Gen.text (Range.linear 1 64) Gen.alphaNum))
+  let held = Roster{version = 4, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock, otherLock, recoveryLock{recovery = True, name = "laptop"}], previous = rosterDigest "the previous roster", network = mempty}
+  next <- evalEither (renamed keyA (" " <> wanted <> " ") held)
+  fmap (.name) next.members === [wanted, "phone"]
+  fmap (.publicKey) next.members === fmap (.publicKey) held.members
+  fmap (.address) next.members === fmap (.address) held.members
+  fmap (.approvedBy) next.members === fmap (.approvedBy) held.members
+  fmap (.name) next.lockKeys === [wanted, "phone", "laptop"]
+  fmap fingerprint next.lockKeys === fmap fingerprint held.lockKeys
+  (next.version, next.previous, next.network) === (held.version, held.previous, held.network)
+  let candidate = Roster{version = 5, members = next.members, lockKeys = next.lockKeys, previous = next.previous, network = next.network}
+  accept rosterPolicy 4 candidate === Right candidate
+  countersigned held.lockKeys [aLock] False candidate === Right ()
+
+prop_renaming_keeps_names_valid_and_unique :: Property
+prop_renaming_keeps_names_valid_and_unique = withTests 1 $ property do
+  let held = Roster{version = 4, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock], previous = mempty, network = mempty}
+  renamed keyA "Phone" held === Left (DuplicateMember "phone")
+  renamed keyA "\x1f3dd" held === Left (MalformedMember "\x1f3dd")
+  renamed keyA "   " held === Left (MalformedMember "")
+  renamed keyA (T.replicate 65 "a") held === Left (MalformedMember (T.replicate 65 "a"))
+  renamed "zqxvFa0Jy4DpAT9e2EM/dziPB6i/4XoMWB3x+6r3Rqd=" "spare" held === Left (NotAMember "zqxvFa0Jy4DpAT9e2EM/dziPB6i/4XoMWB3x+6r3Rqd=")
+  fmap (fmap (.name) . (.members)) (renamed keyA "Laptop" held) === Right ["Laptop", "phone"]
+
 genDigest :: Gen ByteString.ByteString
 genDigest = Gen.bytes (Range.singleton 32)
 

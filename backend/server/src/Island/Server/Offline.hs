@@ -20,7 +20,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Island.Core.Phrase (PhraseError (..), entropyOf, recoverySeeds)
-import Island.Core.Roster (Admitted (..), LockKey (..), Roster (..), fingerprint, rosterDigest, withTrusted)
+import Island.Core.Roster (Admitted (..), LockKey (..), Roster (..), RosterError (..), fingerprint, renamed, rosterDigest, withTrusted)
 import Island.Server.Catchup (catchUp)
 import Island.Server.Config (Trusting (..), readConfig)
 import Island.Server.Env (stderrJournal)
@@ -39,6 +39,7 @@ data Change
   | Remove T.Text
   | TrustLock FilePath Bool
   | UntrustLock T.Text
+  | Rename T.Text T.Text
 
 data Signer
   = LockFiles FilePath
@@ -103,6 +104,16 @@ edit base = \case
     let kept = filter (\key -> hexOf key /= T.toLower hex) base.lockKeys
     when (length kept == length base.lockKeys) (throwIO (userError "no trusted lock key has this fingerprint"))
     pure (Just (withLocks base kept))
+  Rename key name -> do
+    next <- either (throwIO . userError . T.unpack . renameProblem) pure (renamed key name base)
+    when (next.members == base.members) (throwIO (userError "this device already has this name"))
+    pure (Just next)
+
+renameProblem :: RosterError -> T.Text
+renameProblem = \case
+  NotAMember _ -> "this device is not in the roster"
+  DuplicateMember _ -> "another member already has this name"
+  _ -> "a name is at most 64 printable ASCII characters, with at least one letter or digit"
 
 withMembers :: Roster -> [Admitted] -> Roster
 withMembers roster members = Roster{version = roster.version, members, lockKeys = roster.lockKeys, previous = roster.previous, network = roster.network}
@@ -124,10 +135,17 @@ describe roster = do
 
 changes :: Roster -> Roster -> IO ()
 changes before after = do
-  for_ [member | member <- after.members, member `notElem` before.members] \member -> TIO.putStrLn ("  + member " <> member.name <> " " <> member.address <> " " <> member.publicKey)
-  for_ [member | member <- before.members, member `notElem` after.members] \member -> TIO.putStrLn ("  - member " <> member.name <> " " <> member.address <> " " <> member.publicKey)
-  for_ [key | key <- after.lockKeys, key `notElem` before.lockKeys] \key -> TIO.putStrLn ("  + lock key " <> key.name <> (if key.recovery then " (recovery)" else "") <> " " <> hexOf key)
-  for_ [key | key <- before.lockKeys, key `notElem` after.lockKeys] \key -> TIO.putStrLn ("  - lock key " <> key.name <> (if key.recovery then " (recovery)" else "") <> " " <> hexOf key)
+  for_ renamedMembers \(was, member) -> TIO.putStrLn ("  member " <> was.name <> " is renamed " <> member.name)
+  for_ renamedLocks \(was, key) -> TIO.putStrLn ("  lock key " <> was.name <> " is renamed " <> key.name)
+  for_ [member | member <- after.members, member `notElem` before.members, not (renamedMember member)] \member -> TIO.putStrLn ("  + member " <> member.name <> " " <> member.address <> " " <> member.publicKey)
+  for_ [member | member <- before.members, member `notElem` after.members, not (renamedMember member)] \member -> TIO.putStrLn ("  - member " <> member.name <> " " <> member.address <> " " <> member.publicKey)
+  for_ [key | key <- after.lockKeys, key `notElem` before.lockKeys, not (renamedLock key)] \key -> TIO.putStrLn ("  + lock key " <> key.name <> (if key.recovery then " (recovery)" else "") <> " " <> hexOf key)
+  for_ [key | key <- before.lockKeys, key `notElem` after.lockKeys, not (renamedLock key)] \key -> TIO.putStrLn ("  - lock key " <> key.name <> (if key.recovery then " (recovery)" else "") <> " " <> hexOf key)
+ where
+  renamedMembers = [(was, member) | was <- before.members, member <- after.members, was.publicKey == member.publicKey, was.address == member.address, was.approvedBy == member.approvedBy, was.name /= member.name]
+  renamedLocks = [(was, key) | was <- before.lockKeys, key <- after.lockKeys, fingerprint was == fingerprint key, was.recovery == key.recovery, was.name /= key.name]
+  renamedMember member = any (\(was, now) -> member == was || member == now) renamedMembers
+  renamedLock key = any (\(was, now) -> key == was || key == now) renamedLocks
 
 hexOf :: LockKey -> T.Text
 hexOf = TE.decodeUtf8 . Base16.encode . fingerprint

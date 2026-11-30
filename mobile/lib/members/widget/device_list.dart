@@ -115,10 +115,43 @@ class _Member extends StatelessWidget {
             run: () => lockOfferAsked(scope, member.name),
           ),
         if (mine) (label: "Leave island", run: () => askToLeave(context)),
+        if (signer) (label: "Rename", run: () => _rename(context, member)),
         if (!mine && signer)
           (label: "Remove", run: () => _confirm(context, member)),
       ],
     );
+  }
+
+  static Future<void> _rename(BuildContext context, Admitted member) async {
+    final scope = Caffeine.of(context);
+    final field = context.state(renameField, listen: false)..text = member.name;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text("Rename ${member.name}"),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          autocorrect: false,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => Navigator.of(dialog).pop(true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text("Rename"),
+          ),
+        ],
+      ),
+    );
+    final name = field.text.trim();
+    if ((sure ?? false) && name.isNotEmpty && name != member.name) {
+      renameAsked(scope, (member: member, name: name));
+    }
   }
 
   static Future<void> _confirm(BuildContext context, Admitted member) async {

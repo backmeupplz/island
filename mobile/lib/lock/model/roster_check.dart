@@ -313,4 +313,18 @@ extension RosterRules on Roster {
 
   Admitted? admitting(String publicKey) =>
       members.firstWhereOrNull((member) => member.publicKey == publicKey);
+
+  void rename(String publicKey, String name) {
+    final member = admitting(publicKey);
+    if (member == null) {
+      return;
+    }
+    final was = member.name.label;
+    for (final key in lockKeys.where(
+      (key) => !key.recovery && key.name.label == was,
+    )) {
+      key.name = name;
+    }
+    member.name = name;
+  }
 }

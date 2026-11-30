@@ -383,6 +383,18 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
   lock keys, with a version. The first lock keys are pinned in the hub's
   configuration and in the network descriptor, with the lowest roster
   version a fresh install accepts.
+- **Renaming.** A member's name is the one the roster gives it. A roster
+  that changes one member's name, and the name of the lock key (not the
+  recovery key) that carried the old one, and nothing else, is a change to
+  the members like admitting or removing one: one trusted lock key signs it.
+  The new name follows enrolment's rules (trimmed, at most 64 printable
+  ASCII characters, with a letter or digit) and its label must differ from
+  every other member's. On Your devices a device that can approve renames
+  any device from its row's menu; `island roster rename --public-key <key>
+  --name <name>` does the same from the command line. The hub's agent, the
+  apps and the command-line member take the new name from the verified
+  roster, so the resolver answers to the new `<label>.<domain>` and no
+  longer to the old one.
 - **Chained.** Each roster names the SHA-256 of the one it replaces and has
   exactly the next version; a roster built on any other is refused, except
   that one signed by the recovery key may break the digest chain (never the
@@ -562,8 +574,8 @@ Pure core first, tested on its own:
     Copy invite;
   - **Join**: scan or paste an invitation, or four digits on a device that
     knows the island;
-  - **Your devices**, for full members: join requests, removal, which
-    devices can approve, and the recovery phrase.
+  - **Your devices**, for full members: join requests, renaming, removal,
+    which devices can approve, and the recovery phrase.
 - **The tunnel uses WireGuard's maintained libraries, in thin native code
   behind a platform channel:**
   - Android: wireguard-android's tunnel library (`GoBackend`) behind
