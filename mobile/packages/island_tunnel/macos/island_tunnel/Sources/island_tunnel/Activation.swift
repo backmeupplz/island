@@ -104,7 +104,7 @@ final class Activation: NSObject, OSSystemExtensionRequestDelegate {
         }
         switch code {
         case .unsupportedParentBundleLocation:
-            return "island must be in the Applications folder to add its network extension. Move it there and open it again."
+            return "\(IslandTunnelPlugin.appName) must be in the Applications folder to add its network extension. Move it there and open it again."
         case .requestCanceled, .requestSuperseded:
             return "The request to add the network extension was cancelled. Try again."
         case .authorizationRequired:
