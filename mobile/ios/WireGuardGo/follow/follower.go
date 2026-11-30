@@ -397,7 +397,8 @@ func (f *Follower) load(kept map[string]string, first bool) {
 	if !first && wasRoster != nil && f.roster != nil && f.member == wasMember &&
 		proto.Equal(f.membership, wasMembership) && f.roster.GetVersion() < wasRoster.GetVersion() {
 		f.trusted, f.roster = wasTrusted, wasRoster
-		f.keepRoster(wasTrusted)
+		raw, _ := proto.Marshal(wasTrusted)
+		f.keepText(keptRoster, base64.StdEncoding.EncodeToString(raw))
 	}
 	f.pairKeys = f.keptMap(keptPairs)
 	f.confirmed = f.keptMap(keptConfirmed)
