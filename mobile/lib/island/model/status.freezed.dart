@@ -414,12 +414,12 @@ return running(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  stopped,TResult Function( String what)?  working,TResult Function( String address,  String? hub,  int hubHeard,  bool home,  bool seen,  String? edge,  int edgeHeard,  IList<FellowStatus> fellows,  IMap<String, int> homeHeard,  String? failure,  String? pairing,  bool starting,  int attempt,  int retryAt)?  running,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  stopped,TResult Function( String what)?  working,TResult Function( String address,  String? hub,  int hubHeard,  bool home,  bool seen,  String? edge,  int edgeHeard,  IList<FellowStatus> fellows,  IMap<String, int> homeHeard,  IList<Served> services,  String? hubName,  String? failure,  String? pairing,  bool starting,  int attempt,  int retryAt)?  running,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case StatusStopped() when stopped != null:
 return stopped();case StatusWorking() when working != null:
 return working(_that.what);case StatusRunning() when running != null:
-return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_that.edge,_that.edgeHeard,_that.fellows,_that.homeHeard,_that.failure,_that.pairing,_that.starting,_that.attempt,_that.retryAt);case _:
+return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_that.edge,_that.edgeHeard,_that.fellows,_that.homeHeard,_that.services,_that.hubName,_that.failure,_that.pairing,_that.starting,_that.attempt,_that.retryAt);case _:
   return orElse();
 
 }
@@ -437,12 +437,12 @@ return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  stopped,required TResult Function( String what)  working,required TResult Function( String address,  String? hub,  int hubHeard,  bool home,  bool seen,  String? edge,  int edgeHeard,  IList<FellowStatus> fellows,  IMap<String, int> homeHeard,  String? failure,  String? pairing,  bool starting,  int attempt,  int retryAt)  running,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  stopped,required TResult Function( String what)  working,required TResult Function( String address,  String? hub,  int hubHeard,  bool home,  bool seen,  String? edge,  int edgeHeard,  IList<FellowStatus> fellows,  IMap<String, int> homeHeard,  IList<Served> services,  String? hubName,  String? failure,  String? pairing,  bool starting,  int attempt,  int retryAt)  running,}) {final _that = this;
 switch (_that) {
 case StatusStopped():
 return stopped();case StatusWorking():
 return working(_that.what);case StatusRunning():
-return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_that.edge,_that.edgeHeard,_that.fellows,_that.homeHeard,_that.failure,_that.pairing,_that.starting,_that.attempt,_that.retryAt);}
+return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_that.edge,_that.edgeHeard,_that.fellows,_that.homeHeard,_that.services,_that.hubName,_that.failure,_that.pairing,_that.starting,_that.attempt,_that.retryAt);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -456,12 +456,12 @@ return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  stopped,TResult? Function( String what)?  working,TResult? Function( String address,  String? hub,  int hubHeard,  bool home,  bool seen,  String? edge,  int edgeHeard,  IList<FellowStatus> fellows,  IMap<String, int> homeHeard,  String? failure,  String? pairing,  bool starting,  int attempt,  int retryAt)?  running,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  stopped,TResult? Function( String what)?  working,TResult? Function( String address,  String? hub,  int hubHeard,  bool home,  bool seen,  String? edge,  int edgeHeard,  IList<FellowStatus> fellows,  IMap<String, int> homeHeard,  IList<Served> services,  String? hubName,  String? failure,  String? pairing,  bool starting,  int attempt,  int retryAt)?  running,}) {final _that = this;
 switch (_that) {
 case StatusStopped() when stopped != null:
 return stopped();case StatusWorking() when working != null:
 return working(_that.what);case StatusRunning() when running != null:
-return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_that.edge,_that.edgeHeard,_that.fellows,_that.homeHeard,_that.failure,_that.pairing,_that.starting,_that.attempt,_that.retryAt);case _:
+return running(_that.address,_that.hub,_that.hubHeard,_that.home,_that.seen,_that.edge,_that.edgeHeard,_that.fellows,_that.homeHeard,_that.services,_that.hubName,_that.failure,_that.pairing,_that.starting,_that.attempt,_that.retryAt);case _:
   return null;
 
 }
@@ -573,7 +573,7 @@ as String,
 
 
 class StatusRunning extends Status {
-  const StatusRunning({required this.address, this.hub, this.hubHeard = 0, this.home = false, this.seen = false, this.edge, this.edgeHeard = 0, this.fellows = const IListConst<FellowStatus>([]), this.homeHeard = const IMapConst<String, int>({}), this.failure, this.pairing, this.starting = false, this.attempt = 0, this.retryAt = 0}): super._();
+  const StatusRunning({required this.address, this.hub, this.hubHeard = 0, this.home = false, this.seen = false, this.edge, this.edgeHeard = 0, this.fellows = const IListConst<FellowStatus>([]), this.homeHeard = const IMapConst<String, int>({}), this.services = const IListConst<Served>([]), this.hubName, this.failure, this.pairing, this.starting = false, this.attempt = 0, this.retryAt = 0}): super._();
   
 
  final  String address;
@@ -585,6 +585,8 @@ class StatusRunning extends Status {
 @JsonKey() final  int edgeHeard;
 @JsonKey() final  IList<FellowStatus> fellows;
 @JsonKey() final  IMap<String, int> homeHeard;
+@JsonKey() final  IList<Served> services;
+ final  String? hubName;
  final  String? failure;
  final  String? pairing;
 @JsonKey() final  bool starting;
@@ -601,18 +603,18 @@ $StatusRunningCopyWith<StatusRunning> get copyWith => _$StatusRunningCopyWithImp
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is StatusRunning&&(identical(other.address, address) || other.address == address)&&(identical(other.hub, hub) || other.hub == hub)&&(identical(other.hubHeard, hubHeard) || other.hubHeard == hubHeard)&&(identical(other.home, home) || other.home == home)&&(identical(other.seen, seen) || other.seen == seen)&&(identical(other.edge, edge) || other.edge == edge)&&(identical(other.edgeHeard, edgeHeard) || other.edgeHeard == edgeHeard)&&const DeepCollectionEquality().equals(other.fellows, fellows)&&(identical(other.homeHeard, homeHeard) || other.homeHeard == homeHeard)&&(identical(other.failure, failure) || other.failure == failure)&&(identical(other.pairing, pairing) || other.pairing == pairing)&&(identical(other.starting, starting) || other.starting == starting)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.retryAt, retryAt) || other.retryAt == retryAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is StatusRunning&&(identical(other.address, address) || other.address == address)&&(identical(other.hub, hub) || other.hub == hub)&&(identical(other.hubHeard, hubHeard) || other.hubHeard == hubHeard)&&(identical(other.home, home) || other.home == home)&&(identical(other.seen, seen) || other.seen == seen)&&(identical(other.edge, edge) || other.edge == edge)&&(identical(other.edgeHeard, edgeHeard) || other.edgeHeard == edgeHeard)&&const DeepCollectionEquality().equals(other.fellows, fellows)&&(identical(other.homeHeard, homeHeard) || other.homeHeard == homeHeard)&&const DeepCollectionEquality().equals(other.services, services)&&(identical(other.hubName, hubName) || other.hubName == hubName)&&(identical(other.failure, failure) || other.failure == failure)&&(identical(other.pairing, pairing) || other.pairing == pairing)&&(identical(other.starting, starting) || other.starting == starting)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.retryAt, retryAt) || other.retryAt == retryAt));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,address,hub,hubHeard,home,seen,edge,edgeHeard,const DeepCollectionEquality().hash(fellows),homeHeard,failure,pairing,starting,attempt,retryAt);
+    return Object.hash(runtimeType,address,hub,hubHeard,home,seen,edge,edgeHeard,const DeepCollectionEquality().hash(fellows),homeHeard,const DeepCollectionEquality().hash(services),hubName,failure,pairing,starting,attempt,retryAt);
 }
 
 @override
 String toString() {
-    return 'Status.running(address: $address, hub: $hub, hubHeard: $hubHeard, home: $home, seen: $seen, edge: $edge, edgeHeard: $edgeHeard, fellows: $fellows, homeHeard: $homeHeard, failure: $failure, pairing: $pairing, starting: $starting, attempt: $attempt, retryAt: $retryAt)';
+    return 'Status.running(address: $address, hub: $hub, hubHeard: $hubHeard, home: $home, seen: $seen, edge: $edge, edgeHeard: $edgeHeard, fellows: $fellows, homeHeard: $homeHeard, services: $services, hubName: $hubName, failure: $failure, pairing: $pairing, starting: $starting, attempt: $attempt, retryAt: $retryAt)';
 }
 
 
@@ -623,7 +625,7 @@ abstract mixin class $StatusRunningCopyWith<$Res> implements $StatusCopyWith<$Re
   factory $StatusRunningCopyWith(StatusRunning value, $Res Function(StatusRunning) _then) = _$StatusRunningCopyWithImpl;
 @useResult
 $Res call({
- String address, String? hub, int hubHeard, bool home, bool seen, String? edge, int edgeHeard, IList<FellowStatus> fellows, IMap<String, int> homeHeard, String? failure, String? pairing, bool starting, int attempt, int retryAt
+ String address, String? hub, int hubHeard, bool home, bool seen, String? edge, int edgeHeard, IList<FellowStatus> fellows, IMap<String, int> homeHeard, IList<Served> services, String? hubName, String? failure, String? pairing, bool starting, int attempt, int retryAt
 });
 
 
@@ -640,7 +642,7 @@ class _$StatusRunningCopyWithImpl<$Res>
 
 /// Create a copy of Status
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? address = null,Object? hub = freezed,Object? hubHeard = null,Object? home = null,Object? seen = null,Object? edge = freezed,Object? edgeHeard = null,Object? fellows = null,Object? homeHeard = null,Object? failure = freezed,Object? pairing = freezed,Object? starting = null,Object? attempt = null,Object? retryAt = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? address = null,Object? hub = freezed,Object? hubHeard = null,Object? home = null,Object? seen = null,Object? edge = freezed,Object? edgeHeard = null,Object? fellows = null,Object? homeHeard = null,Object? services = null,Object? hubName = freezed,Object? failure = freezed,Object? pairing = freezed,Object? starting = null,Object? attempt = null,Object? retryAt = null,}) {
   return _then(StatusRunning(
 address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
 as String,hub: freezed == hub ? _self.hub : hub // ignore: cast_nullable_to_non_nullable
@@ -651,7 +653,9 @@ as bool,edge: freezed == edge ? _self.edge : edge // ignore: cast_nullable_to_no
 as String?,edgeHeard: null == edgeHeard ? _self.edgeHeard : edgeHeard // ignore: cast_nullable_to_non_nullable
 as int,fellows: null == fellows ? _self.fellows : fellows // ignore: cast_nullable_to_non_nullable
 as IList<FellowStatus>,homeHeard: null == homeHeard ? _self.homeHeard : homeHeard // ignore: cast_nullable_to_non_nullable
-as IMap<String, int>,failure: freezed == failure ? _self.failure : failure // ignore: cast_nullable_to_non_nullable
+as IMap<String, int>,services: null == services ? _self.services : services // ignore: cast_nullable_to_non_nullable
+as IList<Served>,hubName: freezed == hubName ? _self.hubName : hubName // ignore: cast_nullable_to_non_nullable
+as String?,failure: freezed == failure ? _self.failure : failure // ignore: cast_nullable_to_non_nullable
 as String?,pairing: freezed == pairing ? _self.pairing : pairing // ignore: cast_nullable_to_non_nullable
 as String?,starting: null == starting ? _self.starting : starting // ignore: cast_nullable_to_non_nullable
 as bool,attempt: null == attempt ? _self.attempt : attempt // ignore: cast_nullable_to_non_nullable

@@ -6,6 +6,7 @@ import "package:island/follow/directory.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/ladder.dart";
+import "package:island/island/model/served.dart";
 import "package:island/lock/model/roster_check.dart";
 
 part "plan.freezed.dart";
@@ -79,6 +80,8 @@ abstract class Plan with _$Plan {
     @Default(false) bool hubSeen,
     @Default(IMapConst<String, int>({})) IMap<String, int> heard,
     @Default(IMapConst<String, int>({})) IMap<String, int> homeHeard,
+    @Default(IListConst<Served>([])) IList<Served> services,
+    String? hubName,
     @Default(ISetConst<String>({})) ISet<String> listed,
     @Default(false) bool listedFresh,
     DateTime? locatedAt,
@@ -217,6 +220,8 @@ abstract class Plan with _$Plan {
           ownSeen: ownEndpoint ?? ownSeen,
           locatedAt: seen.at,
           homeHeard: seen.homeHeard?.lock ?? homeHeard,
+          services: seen.services?.lock ?? services,
+          hubName: seen.hubName ?? hubName,
           hubLocals: seen.hubCandidates?.toIList() ?? hubLocals,
           hubGaveUp:
               hubGaveUp &&

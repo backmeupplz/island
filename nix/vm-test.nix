@@ -120,11 +120,27 @@ in
                 publicKey = edgeKey;
               }
             ];
+            name = "home";
+            limited.guest = "10.66.0.18";
+            services = [
+              {
+                address = "10.66.0.1";
+                name = "notes";
+                url = "https://notes.island.example";
+              }
+              {
+                address = "10.66.0.3";
+                name = "wiki";
+                url = "https://wiki.island.example";
+                limited = [ "guest" ];
+              }
+            ];
           };
         };
 
       member = common;
       laptop = common;
+      guest = common;
     };
 
     testScript = ''
@@ -132,6 +148,7 @@ in
       import hashlib
       import hmac
       import json
+      import re
       import shlex
 
       start_all()
@@ -386,8 +403,38 @@ in
           assert slots(member) == [], slots(member)
           status, _ = call(member, "Invite", {"slot": "guest"})
           assert status != 0
-          guest = hub.succeed("wg pubkey < /root/limited").strip()
-          edge.succeed(f"island-coordinator revoke --public-key '{guest}'")
+          limited_key = hub.succeed("wg pubkey < /root/limited").strip()
+          edge.succeed(f"island-coordinator revoke --public-key '{limited_key}'")
+
+      def directory(machine):
+          return machine.succeed(
+              "${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.1:740 island.v1.Hub/Directory"
+              " | jq -r .directory.directory | base64 -d"
+              " | ${pkgs.protobuf}/bin/protoc -I ${../proto} --decode island.v1.Directory island/v1/island.proto"
+          )
+
+      def services(machine):
+          return re.findall(r'services \{\s*address: "([^"]*)"\s*name: "([^"]*)"\s*url: "([^"]*)"', directory(machine))
+
+      with subtest("the hub's own directory names the hub and lists the island's services, and a limited member's only those it may reach"):
+          status, out = call(member, "Invite", {"slot": "guest"})
+          assert status == 0, out
+          code = json.loads(out)["code"]
+          guest.succeed("wg genkey > /root/key && chmod 600 /root/key")
+          guest.succeed(f"${join} /root/key guest --edge-kem {kem} --code {code} > /root/membership.json")
+          guest.succeed("[ \"$(jq -r .address /root/membership.json)\" = 10.66.0.18 ]")
+          guest.succeed("${bring} /root/membership.json /root/key")
+          follow(guest)
+          guest_key = guest.succeed("wg pubkey < /root/key").strip()
+          hub.succeed(approve(guest, guest_key, "guest"))
+          guest.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+          everything = [("10.66.0.1", "notes", "https://notes.island.example"), ("10.66.0.3", "wiki", "https://wiki.island.example")]
+          assert services(member) == everything, services(member)
+          assert services(guest) == everything[1:], services(guest)
+          assert 'hub_name: "home"' in directory(member), directory(member)
+          hub.succeed(roster("/root/lock", f"remove --public-key '{guest_key}'"))
+          hub.wait_until_succeeds(f"! wg show island peers | grep -qF '{guest_key}'", timeout=30)
+          guest.succeed("systemctl stop island-follow")
 
       with subtest("only callers holding their link's key are served, whatever their island address"):
           hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.3:7401 island.v1.Island/Members")

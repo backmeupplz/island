@@ -6,6 +6,7 @@ import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
+import "package:island/island/model/served.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 extension SignedDirectoryCheck on SignedDirectory {
@@ -53,6 +54,7 @@ extension SignedDirectoryCheck on SignedDirectory {
             seen.publicKey: endpoint,
       },
       hub: Plan.endpointFrom(listed.hubHost, listed.hubPort),
+      hubName: listed.hubName.isEmpty ? null : listed.hubName,
       candidates: fromHome
           ? {
               for (final seen in listed.seen)
@@ -74,6 +76,16 @@ extension SignedDirectoryCheck on SignedDirectory {
                 heard.publicKey: heard.handshakeUnix.toInt() * 1000,
             }
           : null,
+      services: fromHome
+          ? [
+              for (final service in listed.services)
+                Served(
+                  address: service.address,
+                  name: service.name,
+                  url: service.url,
+                ),
+            ]
+          : null,
       rosterVersion: listed.rosterVersion,
       rosterDigest: listed.rosterDigest,
       at: now,
@@ -84,9 +96,11 @@ extension SignedDirectoryCheck on SignedDirectory {
 typedef Located = ({
   Map<String, String> endpoints,
   String? hub,
+  String? hubName,
   Map<String, List<String>>? candidates,
   List<String>? hubCandidates,
   Map<String, int>? homeHeard,
+  List<Served>? services,
   Int64 rosterVersion,
   List<int> rosterDigest,
   DateTime at,

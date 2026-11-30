@@ -526,7 +526,16 @@ and short-lived:
     decompression, and runs within 512 MiB;
   - serves `Hub.Directory` to members and to the machines it declares,
     except the edge, keeping each caller's local candidates for five
-    minutes and signing them into the directory it answers with.
+    minutes and signing them into the directory it answers with;
+  - signs its own name, when the host gives it one
+    (`services.island.agent.name`), into every directory;
+  - signs the island's services (`services.island.agent.services`: each the
+    island address of the member or machine serving it, a name and a URL, in
+    order) into the directory it serves itself, never into the one the edge
+    relays. A limited member (below) is told only of the services that name
+    it; the agent knows the limited members from
+    `services.island.agent.limited`, the same names and addresses the
+    coordinator declares.
 - NixOS modules, `nixos/module.nix`, for the coordinator on the edge and the
   agent on the hub. Settings: interface name, hub public key, listen addresses,
   the island subnet, the machines' addresses. The deployment's own
@@ -549,8 +558,11 @@ Pure core first, tested on its own:
   - home: connected to home or not, any error in plain words with its
     technical text, and every machine and device on the island in one list:
     this device, home, the edge, the machines from the network descriptor
-    (named by their optional `name`, the edge by `edgeName`) and every
-    member. Every row shows its island address and the same three facts: the
+    (named by their optional `name`, the edge by `edgeName`, home by the name
+    its directory signs, or Home without one) and every member. Under a row
+    whose address serves services, their names in one wrapped line in the
+    accent colour, in the hub's order: a tap opens the URL in the browser, a
+    long press copies it. Every row shows its island address and the same three facts: the
     route (Direct, Direct, control only for the edge, or Via home), the
     address used (marked "(local)" for a private one), and the last answer,
     or, without a direct link, the plain reason ("no address outside home",
@@ -744,7 +756,9 @@ What a limited member reaches through the hub, and on each machine, is the
 hosts' firewalls to decide: the hub forwards its traffic only where the
 operator allows, and a machine taking part in direct links filters what it
 accepts from that address. The coordinator only keeps it from links that no
-firewall in the operator's hands could see.
+firewall in the operator's hands could see. The hub's agent, given the same
+names and addresses, signs into a limited member's directory only the
+services that name it, so its app lists none it cannot open.
 
 ## Against the edge
 
@@ -848,7 +862,9 @@ Settled trade-offs, so reviews do not reopen them:
     them;
   - a machine with no pins of its own joins from the invitation's text alone
     and follows from the descriptor it saved, refuses a descriptor the edge
-    altered, and gets nothing for a code that is not open.
+    altered, and gets nothing for a code that is not open;
+  - the hub's own directory names the hub and lists every service to a
+    member, and to a limited member only the service that names it.
 - **The same VM test plays a hostile edge**: with its coordinator stopped the
   hub reboots, and the member must reach the hub and pair with it directly.
   A member whose key for the hub goes stale on its side alone, with the hub

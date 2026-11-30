@@ -54,7 +54,7 @@ keepPublishing :: Hub -> TVar (Maybe Verified) -> IO ()
 keepPublishing hub current = go Nothing 0
  where
   go previous published = do
-    view <- readTVarIO current >>= \held -> viewOf hub held False
+    view <- readTVarIO current >>= \held -> viewOf hub held False []
     let undated = view{issued = 0}
         due = previous /= Just undated || view.issued - published >= 120
     outcome <- if due then trySync (publish view) else pure (Right ())

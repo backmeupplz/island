@@ -6,6 +6,7 @@ module Island.Server.Sightings
   , verifyDirectory
   , viewOf
   , directoryWith
+  , reachable
   , islandOf
   ) where
 
@@ -27,7 +28,7 @@ import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Roster (Admitted (..), Roster (..), directoryBytes, rosterDigest)
 import Island.Core.WireGuard (Allowed)
 import Island.Server.Caller (addressOf)
-import Island.Server.Config (Agent (..), Machine (..))
+import Island.Server.Config (Agent (..), Machine (..), Service (..))
 import Island.Server.Env (Clock (..), systemClock)
 import Island.Server.Hub (Hub (..))
 import Island.Server.Kernel (localAddresses)
@@ -53,6 +54,8 @@ data View = View
   , hub :: Maybe (T.Text, Int)
   , heard :: [(T.Text, Integer)]
   , near :: [Endpoint]
+  , services :: [Service]
+  , hubName :: T.Text
   }
   deriving stock (Eq, Show)
 
@@ -69,6 +72,8 @@ signView private view = do
               & #hubPort .~ maybe 0 (fromIntegral . snd) view.hub
               & #heard .~ [defMessage & #publicKey .~ key & #handshakeUnix .~ fromIntegral at | (key, at) <- view.heard]
               & #hubCandidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- view.near]
+              & #services .~ [defMessage & #address .~ service.address & #name .~ service.name & #url .~ service.url | service <- view.services]
+              & #hubName .~ view.hubName
               :: Wire.Directory
           )
   fmap (\signature -> defMessage & #directory .~ directory & #ed25519Signature .~ signature.ed25519 & #mlDsaSignature .~ signature.mlDsa) <$> sign private (directoryBytes directory)
@@ -94,8 +99,8 @@ sightingsOf island directory =
 islandOf :: Agent -> Allowed
 islandOf config = islandWith config.hubAddress (fromMaybe 24 config.prefix)
 
-viewOf :: Hub -> Maybe Verified -> Bool -> IO View
-viewOf hub held local = do
+viewOf :: Hub -> Maybe Verified -> Bool -> [Service] -> IO View
+viewOf hub held local services = do
   now <- systemClock.now
   members <- readTVarIO hub.members
   states <- hub.wg.peers hub.config.interface
@@ -122,7 +127,7 @@ viewOf hub held local = do
         ]
       (version, digest) = maybe (0, mempty) (\verified -> (verified.roster.version, rosterDigest (verified.signed ^. #roster))) held
       near = foldMap (\at -> candidatesOf (islandOf hub.config) (fromIntegral at) addresses) port
-  pure View{issued = now, seen, version, digest, hub = endpoint, heard, near}
+  pure View{issued = now, seen, version, digest, hub = endpoint, heard, near, services, hubName = fromMaybe "" hub.config.name}
 
 directoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubDirectoryRequest -> IO Wire.HubDirectoryResponse
 directoryWith hub current context request = do
@@ -136,9 +141,18 @@ directoryWith hub current context request = do
   now <- systemClock.now
   let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- request ^. #candidates, candidate ^. #port <= 65535]
   atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, now) . Map.filter (\(_, at) -> now - at < 300)))
-  view <- readTVarIO current >>= \held -> viewOf hub held True
+  view <- readTVarIO current >>= \held -> viewOf hub held True (reachable (fromMaybe [] hub.config.services) (fromMaybe Map.empty hub.config.limited) caller)
   signed <- signView hub.signing view >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
   pure (defMessage & #directory .~ signed)
+
+reachable :: [Service] -> Map.Map T.Text T.Text -> Maybe T.Text -> [Service]
+reachable services limited caller =
+  [ service
+  | service <- services
+  , null limits || any (`elem` fromMaybe [] service.limited) limits
+  ]
+ where
+  limits = [name | (name, address) <- Map.toList limited, Just address == caller]
 
 verifyDirectory :: LockPublic -> Integer -> Wire.SignedDirectory -> IO (Maybe Wire.Directory)
 verifyDirectory public now signed = do

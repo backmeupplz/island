@@ -27,6 +27,28 @@ let
     };
   };
 
+  service = types.submodule {
+    options = {
+      address = mkOption {
+        type = types.str;
+        description = "The island address of the member or machine that serves it: the hub's, the edge's, a machine's or a member's.";
+      };
+      name = mkOption {
+        type = types.str;
+        description = "The name the apps show.";
+      };
+      url = mkOption {
+        type = types.str;
+        description = "Where a tap opens it.";
+      };
+      limited = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "The limited members, by their names in `limited`, that may reach it and so are told of it; every other limited member is not.";
+      };
+    };
+  };
+
   lockKey = types.submodule {
     options = {
       name = mkOption {
@@ -120,7 +142,13 @@ let
       minRosterVersion = cfg.minRosterVersion;
       recoveryKey = cfg.recoveryKey;
       rosterDigest = cfg.rosterDigest;
-      inherit (cfg.agent) directoryKey prefix;
+      inherit (cfg.agent)
+        directoryKey
+        prefix
+        services
+        limited
+        name
+        ;
       edgeKeyFile = cfg.agent.edgePresharedKeyFile;
     }
   );
@@ -357,6 +385,38 @@ in
         type = types.ints.between 8 30;
         default = 24;
         description = "The island subnet's prefix length; members' local addresses inside it are never signed into the directory.";
+      };
+      name = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "home";
+        description = "The hub's name, which the agent signs into the directory and the apps show on its row; without one they show Home.";
+      };
+      services = mkOption {
+        type = types.listOf service;
+        default = [ ];
+        example = [
+          {
+            address = "10.66.0.2";
+            name = "notes";
+            url = "https://notes.island.example";
+          }
+          {
+            address = "10.66.0.2";
+            name = "wiki";
+            url = "https://wiki.island.example";
+            limited = [ "guest-laptop" ];
+          }
+        ];
+        description = "Services on the island, in the order the apps list them. The agent signs them into the directory it serves members itself, never the one the edge relays, and the apps show each under the row of the member or machine at its address; a tap opens its URL and a long press copies it.";
+      };
+      limited = mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        example = {
+          guest-laptop = "10.66.0.40";
+        };
+        description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services that name it.";
       };
       directoryKey = mkOption {
         type = types.nullOr types.str;

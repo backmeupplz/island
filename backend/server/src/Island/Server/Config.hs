@@ -7,6 +7,7 @@ module Island.Server.Config
   , Enrolment (..)
   , Coordinator (..)
   , Agent (..)
+  , Service (..)
   , Trusting (..)
   , Tunnel (..)
   , TunnelPeer (..)
@@ -101,6 +102,15 @@ data Coordinator = Coordinator
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Coordinator
 
+data Service = Service
+  { address :: T.Text
+  , name :: T.Text
+  , url :: T.Text
+  , limited :: Maybe [T.Text]
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving (FromJSON, ToJSON) via Generically Service
+
 data Agent = Agent
   { interface :: T.Text
   , coordinator :: T.Text
@@ -125,6 +135,9 @@ data Agent = Agent
   , directoryKey :: Maybe T.Text
   , tunnel :: Maybe Tunnel
   , prefix :: Maybe Int
+  , services :: Maybe [Service]
+  , limited :: Maybe (Map.Map T.Text T.Text)
+  , name :: Maybe T.Text
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Agent

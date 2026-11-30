@@ -5,6 +5,7 @@ import "package:freezed_annotation/freezed_annotation.dart";
 import "package:island/island/model/heard.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
+import "package:island/island/model/served.dart";
 import "package:island/lock/model/roster_check.dart";
 
 part "status.freezed.dart";
@@ -82,6 +83,8 @@ sealed class Status with _$Status {
     @Default(0) int edgeHeard,
     @Default(IListConst<FellowStatus>([])) IList<FellowStatus> fellows,
     @Default(IMapConst<String, int>({})) IMap<String, int> homeHeard,
+    @Default(IListConst<Served>([])) IList<Served> services,
+    String? hubName,
     String? failure,
     String? pairing,
     @Default(false) bool starting,
@@ -115,6 +118,7 @@ sealed class Status with _$Status {
       Status.running(
         address: address,
         hub: message["hub"] as String?,
+        hubName: message["hubName"] as String?,
         hubHeard: message["hubHeard"] as int? ?? 0,
         home: message["home"] == true,
         seen: message["seen"] == true,
@@ -133,6 +137,11 @@ sealed class Status with _$Status {
           }.lock,
           _ => const IMapConst<String, int>({}),
         },
+        services: switch (message["services"]) {
+          final List<Object?> listed =>
+            listed.map(Served.fromMessage).nonNulls.toIList(),
+          _ => const IListConst<Served>([]),
+        },
       ),
     _ => const Status.stopped(),
   };
@@ -146,6 +155,7 @@ extension PlanMessage on Plan {
   }) => {
     "address": address,
     "hub": hubReach,
+    "hubName": hubName,
     "hubHeard": heard[hub.publicKey] ?? 0,
     "home": hubFresh,
     "seen": hubSeen,
@@ -157,6 +167,7 @@ extension PlanMessage on Plan {
     "attempt": restart.attempt,
     "retryAt": restart.retryAt,
     "homeHeard": homeHeard.unlock,
+    "services": [for (final service in services) service.message],
     "fellows": [
       for (final fellow in neighbours)
         FellowStatus(

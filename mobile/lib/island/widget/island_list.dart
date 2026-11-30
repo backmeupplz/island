@@ -3,6 +3,7 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/facts.dart";
+import "package:island/island/model/served.dart";
 import "package:island/island/model/status.dart";
 import "package:island/island/store/following.dart";
 import "package:island/island/widget/island_row.dart";
@@ -29,6 +30,10 @@ class IslandList extends StatelessWidget {
     };
     int fromHome(String publicKey) =>
         status.home ? status.homeHeard[publicKey] ?? 0 : 0;
+    List<Served> servedAt(String address) => [
+      for (final service in status.services)
+        if (service.address == address) service,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -46,15 +51,17 @@ class IslandList extends StatelessWidget {
           state: [
             if (context.state(approved)) "On" else "Waiting for approval",
           ],
+          services: servedAt(status.address),
         ),
         _Facts(
-          name: "Home",
+          name: status.hubName ?? "Home",
           address: at.hubAddress,
           facts: [
             "Direct",
             status.hub?.shown ?? "address not known yet",
             status.hubHeard.answer,
           ],
+          services: servedAt(at.hubAddress),
         ),
         _Facts(
           name: at.edgeName.isEmpty ? "Edge" : at.edgeName,
@@ -64,6 +71,7 @@ class IslandList extends StatelessWidget {
             ?status.edge?.shown,
             status.edgeHeard.answer,
           ],
+          services: servedAt(at.edgeAddress),
         ),
         for (final machine in at.machines)
           _Facts(
@@ -83,6 +91,7 @@ class IslandList extends StatelessWidget {
                       "home is not answering",
                   ],
                 },
+            services: servedAt(machine.address),
           ),
         for (final member in members ?? const <Admitted>[])
           _Member(
@@ -92,6 +101,7 @@ class IslandList extends StatelessWidget {
               (each) => each.publicKey == member.publicKey,
             ),
             fromHome: fromHome(member.publicKey),
+            services: servedAt(member.address),
           ),
         if (members == null)
           for (final fellow in status.fellows.where((each) => !each.machine))
@@ -100,6 +110,7 @@ class IslandList extends StatelessWidget {
               address: fellow.address,
               fellow: fellow,
               fromHome: fromHome(fellow.publicKey),
+              services: servedAt(fellow.address),
             ),
       ],
     );
@@ -111,11 +122,13 @@ class _Facts extends StatelessWidget {
     required this.name,
     required this.address,
     required this.facts,
+    this.services = const [],
   });
 
   final String name;
   final String address;
   final List<String> facts;
+  final List<Served> services;
 
   @override
   Widget build(BuildContext context) => IslandRow(
@@ -126,6 +139,7 @@ class _Facts extends StatelessWidget {
       for (final fact in facts)
         if (fact.contains(RegExp(r"\d[.:]\d|\]:"))) fact,
     },
+    services: services,
   );
 }
 
@@ -135,12 +149,14 @@ class _Member extends StatelessWidget {
     required this.address,
     this.fellow,
     this.fromHome = 0,
+    this.services = const [],
   });
 
   final String name;
   final String address;
   final FellowStatus? fellow;
   final int fromHome;
+  final List<Served> services;
 
   @override
   Widget build(BuildContext context) => _Facts(
@@ -151,5 +167,6 @@ class _Member extends StatelessWidget {
         (fromHome > 0
             ? fromHome.throughHome()
             : const ["Offline", "not seen by home lately"]),
+    services: services,
   );
 }

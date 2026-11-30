@@ -121,6 +121,9 @@ install flags = do
           , directoryKey = flags.directoryKey
           , tunnel
           , prefix = fmap (.prefix) tunnel
+          , services = Nothing
+          , limited = Nothing
+          , name = Nothing
           }
   installUnit
     flags.placement

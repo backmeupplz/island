@@ -313,6 +313,14 @@ message Directory {
   // itself.
   repeated Heard heard = 7;
   repeated Candidate hub_candidates = 8;
+  repeated Service services = 9;
+  string hub_name = 10;
+}
+
+message Service {
+  string address = 1;
+  string name = 2;
+  string url = 3;
 }
 
 message Heard {

@@ -92,6 +92,8 @@ void main() {
     candidates: null,
     hubCandidates: null,
     homeHeard: null,
+    services: null,
+    hubName: null,
     rosterVersion: Int64(2),
     rosterDigest: const <int>[],
     at: DateTime.now(),
