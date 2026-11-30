@@ -180,6 +180,17 @@ class Edge {
     }
   }
 
+  static Future<List<SignedRoster>> edgeHistory(
+    Deployment at,
+    String base,
+    Int64 after,
+  ) => calling(
+    at,
+    base,
+    (client) async =>
+        (await client.history(IslandHistoryRequest(after: after))).rosters,
+  );
+
   static Future<PairResponse> hubPair(Deployment at, PairRequest offer) async {
     final channel = _hub(at);
     try {

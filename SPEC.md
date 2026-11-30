@@ -362,8 +362,9 @@ roster chain:
   version in force when no carried copy of it is in the history, as for an
   island that still keeps its first.
 - **Following.** Every device, the command-line member and every machine
-  taking part follow the roster chain as before, from the hub's history with
-  the edge's stream as a fallback, verifying each link. When the roster they
+  taking part follow the roster chain as before, from the hub's history, or
+  the edge's while the hub cannot be reached, with the edge's stream as a
+  fallback, verifying each link. When the roster they
   hold names another version than theirs, they take its bytes, from the
   roster that introduced it, their own kept rosters or the hub's history,
   check its digest and switch every pin: the edge's address, certificate
@@ -414,7 +415,13 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
   version step). The hub keeps every roster it accepted and serves them as
   `Hub.History`, so a device or a wiped machine verifies its way forward link
   by link; devices that hold a roster the hub lacks deliver it again until the
-  hub has it, and the hub hands the edge whatever the edge is missing. The
+  hub has it, and the hub hands the edge whatever the edge is missing, newer
+  and older alike. The edge keeps every roster it holds too and serves them
+  to enrolled devices as `Island.History` (none to a device still waiting),
+  so a device that cannot reach the hub yet, as a new one cannot until it
+  has verified the roster that admits it, walks the same chain from its own
+  pins. The edge can withhold that history, never forge it: every link is
+  verified exactly as from the hub. The
   hub and the edge refuse versions below the floor set in their configuration, and
   a machine or app with no roster of its own accepts as its first only the
   one whose digest is pinned beside the floor. That chain of signatures from
@@ -459,7 +466,8 @@ A device is a member only when a **roster** signed by a **lock key** admits it.
     input, never the command line, reads the hub's whole history over the
     island, verifies it from the pinned lock keys, prints the full change,
     asks for a typed `yes`, signs and delivers to the hub. `--lock` still
-    signs with a lock key kept in files. Nothing on the edge can sign.
+    signs with a lock key kept in files, and given twice signs with both, as
+    a change to the lock keys needs. Nothing on the edge can sign.
 
 ## Keys against a quantum adversary
 
@@ -506,7 +514,8 @@ and short-lived:
   address, to callers that hold their link's key (the call tag above). Waiting
   devices see only their own entry: no roster, no neighbours, no endpoints.
 - Keeps enrolled devices with their public key, address and the keys of their
-  links to the edge, in SQLite on the edge (beam). The edge's own WireGuard
+  links to the edge, and every signed roster it holds, in SQLite on the edge
+  (beam). The edge's own WireGuard
   peers follow the store. It keeps no key between members or with the hub.
 - **The hub agent** (`backend/`, the same Haskell package) runs on the hub. It
   holds a `WatchPeers` stream from the coordinator, verifies every roster
@@ -634,6 +643,9 @@ Pure core first, tested on its own:
     neighbours' endpoints, and peers directly only with neighbours a directory
     younger than five minutes lists. Every two minutes, and whenever a
     directory shows a newer roster, it reads the roster from the hub itself.
+    While it cannot reach the hub, as before it is approved, or when the hub
+    does not answer, it reads the history from the edge instead and verifies
+    it link by link from what it holds, or from its pins.
   - It reopens the stream when the network changes or the device wakes.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
@@ -904,7 +916,13 @@ Settled trade-offs, so reviews do not reopen them:
   proposal to the hub, or with a forged second signature, is refused, and
   once a second lock key approves, the members, which joined from
   invitations alone, take the new version and link directly with the
-  machine.
+  machine. Two lock keys then trust a recovery key; an edge that kept only
+  the latest roster is handed the older ones by the hub, and a new member,
+  joined from descriptor pins that predate the change and blocked from the
+  hub's port, verifies the chain from the edge's history and is approved.
+- **Dart, the chain:** a fresh device whose pins predate a change to the
+  lock keys refuses the roster that admits it when heard alone, and is
+  approved once it hears the chain from its pins.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the

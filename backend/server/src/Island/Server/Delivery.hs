@@ -20,7 +20,7 @@ import Island.Server.Caller (addressOf)
 import Island.Server.Config (Agent (..))
 import Island.Server.Coordinator (IslandClient (..))
 import Island.Server.Env (Journal (..), trySync)
-import Island.Server.History (historyAfter, keepHistory)
+import Island.Server.History (historyAfter, historyBefore, keepHistory)
 import Island.Server.Hub (Hub (..), admittedOf, applyMembers)
 import Island.Server.HubService (HubServer (..))
 import Island.Server.Pairs (durably)
@@ -121,5 +121,16 @@ received hub current message = do
     when (edgeAt < verified.roster.version) do
       behind <- historyAfter hub edgeAt
       for_ behind \signed -> trySync (calling hub.remote "Sign" briefly \remote -> remote.sign (defMessage & #roster .~ signed))
+    when (message ^. #earliest > 0) (historyBefore hub (message ^. #earliest) >>= handOlder hub)
   known <- maybe Set.empty (Set.fromList . fmap (.publicKey) . (.roster.members)) <$> readTVarIO current
   answerOffers hub (if lockdown hub.trust then known else Set.fromList (foldMap (fmap (.publicKey)) members)) (message ^. #offers)
+
+handOlder :: Hub -> [Wire.SignedRoster] -> IO ()
+handOlder hub = \case
+  [] -> pure ()
+  signed : older ->
+    trySync (calling hub.remote "Keep" briefly \remote -> remote.keep (defMessage & #roster .~ signed)) >>= \case
+      Left failure -> hub.journal.write ("the edge was not handed an older roster: " <> T.pack (show failure))
+      Right _ -> do
+        hub.journal.write ("handed the edge roster version " <> T.pack (show (maybe 0 (^. #version) (eitherToMaybe (decodeMessage (signed ^. #roster)) :: Maybe Wire.Roster))))
+        handOlder hub older

@@ -7,16 +7,19 @@ module Island.Server.Catchup
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
+import Control.Exception (throwIO)
 import Control.Monad (when)
 import Data.ByteString qualified as ByteString
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
 import Island.Core.Roster (Roster (..))
-import Island.Server.Env (Journal (..))
+import Island.Server.Coordinator (IslandClient (..))
+import Island.Server.Env (Journal (..), trySync)
 import Island.Server.HubService (HubClient (..), withHub)
 import Island.Server.Network (content, decodeNetwork)
 import Island.Server.Roster (Trust, Verified (..), verifySigned)
+import Island.Server.Tagged (Remote, briefly, calling)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
 
@@ -33,14 +36,17 @@ heard trust journal held signed = do
           pure True
         Left _ -> pure False
 
-catchUp :: Trust -> Journal -> (T.Text, Int) -> TVar (Maybe Verified) -> IO ()
-catchUp trust journal (host, port) held = withHub host port go
+catchUp :: Trust -> Journal -> (T.Text, Int) -> Maybe Remote -> TVar (Maybe Verified) -> IO ()
+catchUp trust journal (host, port) edge held =
+  trySync (withHub host port \hub -> walk \after -> (^. #rosters) <$> hub.history (defMessage & #after .~ after)) >>= \case
+    Right () -> pure ()
+    Left failure -> maybe (throwIO failure) (\remote -> calling remote "History" briefly \relay -> walk \after -> (^. #rosters) <$> relay.history (defMessage & #after .~ after)) edge
  where
-  go remote = do
+  walk fetch = do
     current <- readTVarIO held
-    batch <- (^. #rosters) <$> remote.history (defMessage & #after .~ maybe 0 (.roster.version) current)
+    batch <- fetch (maybe 0 (.roster.version) current)
     taken <- traverse (heard trust journal held) batch
-    when (not (null batch) && and taken) (go remote)
+    when (not (null batch) && and taken) (walk fetch)
 
 movedFrom :: TVar (Maybe Verified) -> ByteString.ByteString -> IO ByteString.ByteString
 movedFrom held current = do

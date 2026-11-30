@@ -59,7 +59,7 @@ commands =
   signing =
     Offline
       <$> strOption (long "trust" <> help "The trust file: pinned lock keys, recovery key, floor, pool, reserved keys and addresses, the hub's address")
-      <*> signerOption
+      <*> some signerOption
       <*> hsubparser
         ( command "show" (info (pure Show) (progDesc "Show the verified roster"))
             <> command "approve" (info (Approve <$> strOption (long "public-key") <*> strOption (long "name") <*> strOption (long "address")) (progDesc "Admit a device"))

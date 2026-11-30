@@ -77,7 +77,7 @@ takePart journal serving stop network = do
   running
     local
     [Rpc.serveEndpoints (limited local Rpc.defaultSettings{Rpc.host = address, Rpc.port = port}) [Rpc.endpoint (machineServer mesh)]]
-    [ every 30 (catchUp trust journal hub tables.roster)
+    [ every 30 (catchUp trust journal hub Nothing tables.roster)
     , every 10 (located mesh)
     , every 1 (prune mesh >> route mesh >> choose mesh >> replicateM_ 4 (threadDelay 1_000_000 >> route mesh))
     , every 15 (rollBack mesh)

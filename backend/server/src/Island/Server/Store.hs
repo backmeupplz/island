@@ -7,11 +7,18 @@ module Island.Server.Store
 
 import Control.Monad (unless, when)
 import Data.ByteString qualified as ByteString
+import Data.Either.Extra (eitherToMaybe)
+import Data.Foldable (for_)
 import Data.Int (Int64)
+import Data.ProtoLens (decodeMessage)
+import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
+import Data.Word (Word64)
 import Database.Beam
 import Database.Beam.Sqlite (SqliteM, runBeamSqlite)
 import Database.SQLite.Simple qualified as Sqlite
+import Lens.Family2 ((^.))
+import Proto.Island.V1.Island qualified as Wire
 
 data MemberT f = MemberT
   { publicKey :: C f T.Text
@@ -32,7 +39,7 @@ instance Table MemberT where
   primaryKey member = MemberKey member.publicKey
 
 data RosterT f = RosterT
-  { slot :: C f Int64
+  { version :: C f Int64
   , signed :: C f ByteString.ByteString
   }
   deriving stock (Generic)
@@ -42,7 +49,7 @@ instance Table RosterT where
   newtype PrimaryKey RosterT f = RosterKey (C f Int64)
     deriving stock (Generic)
     deriving anyclass (Beamable)
-  primaryKey row = RosterKey row.slot
+  primaryKey row = RosterKey row.version
 
 data LockOfferT f = LockOfferT
   { fingerprint :: C f ByteString.ByteString
@@ -96,7 +103,7 @@ islandDb =
                 , edgeBase = fieldNamed "edge_base"
                 , joined = fieldNamed "joined"
                 }
-      , rosters = setEntityName "roster" <> modifyTableFields RosterT{slot = fieldNamed "slot", signed = fieldNamed "signed"}
+      , rosters = setEntityName "rosters" <> modifyTableFields RosterT{version = fieldNamed "version", signed = fieldNamed "signed"}
       , lockOffers = setEntityName "lock_offers" <> modifyTableFields LockOfferT{fingerprint = fieldNamed "fingerprint", offered = fieldNamed "offered"}
       , networks = setEntityName "networks" <> modifyTableFields NetworkT{digest = fieldNamed "digest", network = fieldNamed "network", first = fieldNamed "first"}
       }
@@ -118,7 +125,9 @@ data Store = Store
   , forget :: T.Text -> IO ()
   , rekeyEdge :: T.Text -> T.Text -> IO ()
   , latestRoster :: IO (Maybe ByteString.ByteString)
-  , keepRoster :: ByteString.ByteString -> IO ()
+  , earliestRoster :: IO (Maybe Word64)
+  , rostersAfter :: Word64 -> IO [ByteString.ByteString]
+  , keepRoster :: Word64 -> ByteString.ByteString -> IO ()
   , offeredLocks :: IO [ByteString.ByteString]
   , offerLock :: ByteString.ByteString -> ByteString.ByteString -> IO ()
   , networkBy :: ByteString.ByteString -> IO (Maybe ByteString.ByteString)
@@ -149,7 +158,13 @@ openStore path = do
   Sqlite.execute_
     connection
     "DROP TABLE IF EXISTS pairs"
-  Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS roster (slot INTEGER PRIMARY KEY CHECK (slot = 1), signed BLOB NOT NULL)"
+  Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS rosters (version INTEGER PRIMARY KEY, signed BLOB NOT NULL)"
+  single <- Sqlite.query_ connection "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'roster'" :: IO [Sqlite.Only T.Text]
+  unless (null single) $ Sqlite.withTransaction connection do
+    kept <- Sqlite.query_ connection "SELECT signed FROM roster" :: IO [Sqlite.Only ByteString.ByteString]
+    for_ kept \(Sqlite.Only bytes) -> for_ (versionOf bytes) \version ->
+      Sqlite.execute connection "INSERT OR IGNORE INTO rosters (version, signed) VALUES (?, ?)" (fromIntegral version :: Int64, bytes)
+    Sqlite.execute_ connection "DROP TABLE roster"
   Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS lock_offers (fingerprint BLOB PRIMARY KEY, offered BLOB NOT NULL)"
   Sqlite.execute_ connection "CREATE TABLE IF NOT EXISTS networks (digest BLOB PRIMARY KEY, network BLOB NOT NULL, first BOOLEAN NOT NULL)"
   pure
@@ -158,10 +173,12 @@ openStore path = do
       , admit = \stored -> beam connection (runInsert (insert islandDb.members (insertValues [toRow stored])))
       , forget = \key -> beam connection (runDelete (delete islandDb.members (\member -> member.publicKey ==. val_ key)))
       , rekeyEdge = \member key -> beam connection (runUpdate (update islandDb.members (\row -> row.edgeKey <-. val_ key) (\row -> row.publicKey ==. val_ member)))
-      , latestRoster = fmap (.signed) <$> beam connection (runSelectReturningOne (select (all_ islandDb.rosters)))
-      , keepRoster = \bytes -> beam connection do
-          runDelete (delete islandDb.rosters (\row -> row.slot ==. val_ 1))
-          runInsert (insert islandDb.rosters (insertValues [RosterT{slot = 1, signed = bytes}]))
+      , latestRoster = fmap (.signed) <$> beam connection (runSelectReturningOne (select (limit_ 1 (orderBy_ (desc_ . (.version)) (all_ islandDb.rosters)))))
+      , earliestRoster = fmap fromIntegral <$> beam connection (runSelectReturningOne (select (limit_ 1 (orderBy_ asc_ (fmap (.version) (all_ islandDb.rosters))))))
+      , rostersAfter = \after -> fmap (.signed) <$> beam connection (runSelectReturningList (select (limit_ 64 (orderBy_ (asc_ . (.version)) (filter_ (\row -> row.version >. val_ (fromIntegral after)) (all_ islandDb.rosters))))))
+      , keepRoster = \at bytes -> beam connection do
+          runDelete (delete islandDb.rosters (\row -> row.version ==. val_ (fromIntegral at)))
+          runInsert (insert islandDb.rosters (insertValues [RosterT{version = fromIntegral at, signed = bytes}]))
       , offeredLocks = fmap (.offered) <$> beam connection (runSelectReturningList (select (all_ islandDb.lockOffers)))
       , offerLock = \marked bytes -> beam connection do
           runDelete (delete islandDb.lockOffers (\row -> row.fingerprint ==. val_ marked))
@@ -177,6 +194,12 @@ openStore path = do
 
 beam :: Sqlite.Connection -> SqliteM a -> IO a
 beam = runBeamSqlite
+
+versionOf :: ByteString.ByteString -> Maybe Word64
+versionOf bytes = do
+  signed <- eitherToMaybe (decodeMessage bytes) :: Maybe Wire.SignedRoster
+  roster <- eitherToMaybe (decodeMessage (signed ^. #roster)) :: Maybe Wire.Roster
+  pure (roster ^. #version)
 
 fromRow :: MemberT Identity -> Stored
 fromRow row =

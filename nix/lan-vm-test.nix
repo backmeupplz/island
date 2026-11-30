@@ -76,6 +76,7 @@ let
         (wan [ 1 ])
         (placed "eth1" "203.0.113.3" null)
       ];
+      environment.systemPackages = [ pkgs.sqlite ];
       networking.wireguard.interfaces.island = {
         ips = [ "10.66.0.3/24" ];
         listenPort = 51820;
@@ -443,6 +444,26 @@ let
         alpha.succeed(f"ping -c3 -W2 {beta_address}")
   '';
 
+  chain = ''
+    with subtest("a device whose pins predate a change to the lock keys is approved through the edge alone"):
+        hub.succeed("island lock-keygen --out /root/recovery --name recovery")
+        hub.succeed("echo yes | island roster --trust ${trustFile} --lock /root/lock --lock /root/second trust-lock --key /root/recovery --recovery")
+        latest = int(hub.succeed("journalctl -u island-agent | grep -o 'roster version [0-9]* accepted' | tail -1 | grep -o '[0-9][0-9]*'").strip())
+        edge.wait_until_succeeds(f"journalctl -u island-coordinator | grep -q 'roster version {latest} admits'", timeout=60)
+        database = "/var/lib/island/members.db"
+        edge.succeed(f"systemctl stop island-coordinator && sqlite3 {database} 'DELETE FROM rosters WHERE version < {latest}' && systemctl start island-coordinator")
+        edge.wait_for_unit("island-coordinator.service")
+        hub.wait_until_succeeds("journalctl -u island-agent | grep -q 'handed the edge roster version 1$'", timeout=120)
+        edge.succeed(f"[ \"$(sqlite3 {database} 'SELECT COUNT(*) FROM rosters')\" = {latest} ]")
+        gamma.succeed("iptables -I OUTPUT -d 10.66.0.1 -p tcp --dport 740 -j REJECT --reject-with tcp-reset")
+        gamma_key, gamma_address = enrol(gamma, "gamma")
+        gamma.wait_until_succeeds(f"journalctl -u island-follow | grep -q 'roster version {latest + 1} accepted'", timeout=180)
+        gamma.succeed("journalctl -u island-follow | grep -q 'roster version 1 accepted'")
+        edge.succeed(f"journalctl -u island-coordinator | grep -q 'History from {gamma_address}$'")
+        gamma.succeed("iptables -D OUTPUT -d 10.66.0.1 -p tcp --dport 740 -j REJECT --reject-with tcp-reset")
+        gamma.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+  '';
+
   machineLeaves = ''
     with subtest("a machine that stops taking part leaves its neighbours, and home still reaches it"):
         server.succeed("systemctl stop island-machine")
@@ -457,7 +478,9 @@ in
   flake.output.checks = {
     island-lan-direct-vm = pkgs.testers.runNixOSTest {
       name = "island-lan-direct";
-      inherit nodes;
+      nodes = nodes // {
+        gamma = lanMember "192.168.7.23";
+      };
       testScript = lib.concatStringsSep "\n" [
         setup
         enrolled
@@ -465,6 +488,7 @@ in
         hairpin
         fallback
         startedAgain
+        chain
       ];
     };
 

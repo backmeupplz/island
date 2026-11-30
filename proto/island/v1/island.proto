@@ -70,7 +70,32 @@ service Island {
   // The hub's signed view of where each approved member is, which members use
   // for direct paths. For the hub's agent only.
   rpc Publish(PublishRequest) returns (PublishResponse);
+
+  // Every roster the edge holds after the given version, oldest first, at
+  // most 64, as Hub.History serves them, so a device that cannot reach the
+  // hub yet verifies its way forward from its pins. Enrolled devices; one
+  // still waiting for approval is given none.
+  rpc History(IslandHistoryRequest) returns (IslandHistoryResponse);
+
+  // A roster older than every one the edge holds, which the hub's agent hands
+  // it from its own history so the edge serves the whole chain. For the hub's
+  // agent only.
+  rpc Keep(KeepRequest) returns (KeepResponse);
 }
+
+message IslandHistoryRequest {
+  uint64 after = 1;
+}
+
+message IslandHistoryResponse {
+  repeated SignedRoster rosters = 1;
+}
+
+message KeepRequest {
+  SignedRoster roster = 1;
+}
+
+message KeepResponse {}
 
 // Served by the hub's agent on the hub's island address, so a signed roster
 // reaches the hub even when the edge holds it back.
@@ -388,6 +413,9 @@ message WatchPeersResponse {
   repeated Peer peers = 1;
   SignedRoster roster = 2;
   repeated PairOffer offers = 3;
+  // The lowest roster version the edge holds, zero when it holds none, so the
+  // hub's agent hands it the older ones it lacks.
+  uint64 earliest = 4;
 }
 
 message InviteRequest {

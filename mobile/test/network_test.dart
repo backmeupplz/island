@@ -1,11 +1,13 @@
 import "dart:convert";
 import "dart:typed_data";
 
+import "package:caffeine/caffeine.dart";
 import "package:collection/collection.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/edge.dart";
 import "package:island/island/keeper.dart";
@@ -26,6 +28,9 @@ final class _Signatures implements TunnelPlatform {
     required Uint8List ed25519Signature,
     required Uint8List mlDsaSignature,
   }) async => const ListEquality<int>().equals(ed25519Public, ed25519Signature);
+
+  @override
+  Future<String> publicKey(String private) async => private;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -471,6 +476,110 @@ void main() {
         ).verified(current: approved, deployment: next, tunnel: tunnel),
         isNotNull,
       );
+    });
+  });
+
+  group("a fresh device whose pins predate a change to the lock keys", () {
+    final keys = [
+      LockPin(
+        name: "phone",
+        ed25519: _base64(32, (at) => at * 5),
+        mlDsa: _base64(1952, (at) => at * 11),
+      ),
+      LockPin(
+        name: "laptop",
+        ed25519: _base64(32, (at) => at * 7),
+        mlDsa: _base64(1952, (at) => at * 19),
+      ),
+    ];
+    final bare = _deployment().copyWith(lockKeys: keys.lock);
+    final phone = bare.genesis.first;
+    final laptop = bare.genesis.last;
+    final recovery = LockKey(
+      name: "recovery",
+      ed25519: _sequence(32, (at) => at * 13),
+      mlDsa: _sequence(1952, (at) => at * 17),
+      recovery: true,
+    );
+    final owner = Admitted(
+      name: "phone",
+      publicKey: "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k=",
+      address: "10.66.0.11",
+    );
+    final own = _base64(32, (at) => at * 31 + 1);
+    final first = _signed(
+      Roster(version: Int64(2), lockKeys: bare.genesis, members: [owner]),
+      [phone],
+    );
+    final start = bare.copyWith(
+      minRosterVersion: 2,
+      rosterDigest: SignedRosterCheck.digest(first.roster).hex,
+    );
+    final recovering = _signed(
+      Roster(
+        version: Int64(3),
+        lockKeys: [...bare.genesis, recovery],
+        members: [owner],
+        previous: SignedRosterCheck.digest(first.roster),
+      ),
+      [phone, laptop],
+    );
+    final admitting = _signed(
+      Roster(
+        version: Int64(4),
+        lockKeys: [...bare.genesis, recovery],
+        members: [
+          owner,
+          Admitted(name: "guest", publicKey: own, address: "10.66.0.30"),
+        ],
+        previous: SignedRosterCheck.digest(recovering.roster),
+      ),
+      [phone],
+    );
+    const tunnel = IslandTunnel();
+    setUp(() {
+      IslandTunnel.platform = _Signatures();
+      Keeper.store = const DeviceStore();
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+
+    test("refuses the roster that admits it when heard alone", () async {
+      expect(
+        await admitting.verified(
+          current: null,
+          deployment: start,
+          tunnel: tunnel,
+        ),
+        null,
+      );
+    });
+
+    test("is approved once it walks the edge's chain from its pins", () async {
+      FlutterSecureStorage.setMockInitialValues({
+        "island.private-key": own,
+        "island.membership": base64Encode(
+          Membership(address: "10.66.0.30").writeToBuffer(),
+        ),
+        "island.edge-base": "base",
+      });
+      await const Keeper().keepNetwork(start.encoded);
+      final scope = Scope();
+      addTearDown(scope.dispose);
+      scope
+        ..read(ownKey)
+        ..read(trusted);
+      followStarted(scope);
+      while (scope.read(deployment) == null || scope.read(ownKey) == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(scope.read(approved), isFalse);
+      final settled = scope.stream(approved).firstWhere((yes) => yes);
+      for (final signed in [admitting, first, recovering, admitting]) {
+        rosterHeard(scope, signed);
+      }
+      await settled.timeout(const Duration(seconds: 10));
+      expect(scope.read(trusted)?.roster.version, Int64(4));
+      expect((await const Keeper().roster())?.roster, admitting.roster);
     });
   });
 }

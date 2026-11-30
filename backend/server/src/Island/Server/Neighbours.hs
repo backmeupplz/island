@@ -163,7 +163,7 @@ meet mesh message = do
   now <- systemClock.now
   for_ (message ^. #maybe'roster) \signed -> do
     taken <- heard mesh.trust mesh.journal mesh.tables.roster signed
-    unless taken (void (trySync (catchUp mesh.trust mesh.journal mesh.hub mesh.tables.roster)))
+    unless taken (void (trySync (catchUp mesh.trust mesh.journal mesh.hub mesh.remote mesh.tables.roster)))
   seen <- maybe (pure Nothing) (verifyDirectory mesh.signing now) (message ^. #maybe'directory)
   for_ seen \directory -> do
     atomically (writeTVar mesh.tables.endpoints (Map.fromList [(entry ^. #publicKey, Endpoint{host = entry ^. #host, port = fromIntegral (entry ^. #port)}) | entry <- directory ^. #seen, entry ^. #publicKey /= mesh.own]))

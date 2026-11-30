@@ -4,6 +4,8 @@ module Island.Server.Lockdown
   , offerLockKeyWith
   , membersWith
   , revokeWith
+  , historyWith
+  , keepWith
   ) where
 
 import Control.Concurrent (withMVar)
@@ -53,7 +55,7 @@ signWith edge context request = do
       removed = Set.difference (approvedKeys previous) admitted
   withMVar edge.writing \_ -> do
     for_ verified.descriptor \bytes -> edge.store.keepNetwork False (networkDigest bytes) bytes
-    edge.store.keepRoster (encodeMessage verified.signed)
+    edge.store.keepRoster verified.roster.version (encodeMessage verified.signed)
     for_ removed \key -> do
       edge.store.forget key
       edge.wg.removePeer edge.config.interface key >>= either (edge.journal.write . describeWgError) pure
@@ -64,6 +66,24 @@ signWith edge context request = do
     modifyTVar' edge.generation (+ 1)
     modifyTVar' edge.neighbourhood (+ 1)
   edge.journal.write ("roster version " <> T.pack (show verified.roster.version) <> " admits " <> T.pack (show (Set.size admitted)) <> " members")
+  pure defMessage
+
+historyWith :: Edge -> Rpc.Context -> Wire.IslandHistoryRequest -> IO Wire.IslandHistoryResponse
+historyWith edge context request = do
+  require edge AnyEnrolled context
+  caller <- callerOf edge context
+  kept <- if caller == Waiting then pure [] else edge.store.rostersAfter (request ^. #after)
+  pure (defMessage & #rosters .~ mapMaybe (eitherToMaybe . decodeMessage) kept)
+
+keepWith :: Edge -> Rpc.Context -> Wire.KeepRequest -> IO Wire.KeepResponse
+keepWith edge context request = do
+  require edge HubOnly context
+  let signed = request ^. #roster
+  version <- maybe (Rpc.throwRpc Rpc.InvalidArgument "not a roster") (pure . (^. #version)) (eitherToMaybe (decodeMessage (signed ^. #roster)) :: Maybe Wire.Roster)
+  withMVar edge.writing \_ -> do
+    earliest <- edge.store.earliestRoster
+    unless (any (version <) earliest) (Rpc.throwRpc Rpc.FailedPrecondition "the edge holds this roster or none older")
+    edge.store.keepRoster version (encodeMessage signed)
   pure defMessage
 
 dismissWith :: Edge -> Rpc.Context -> Wire.DismissRequest -> IO Wire.DismissResponse

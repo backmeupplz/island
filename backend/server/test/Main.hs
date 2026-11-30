@@ -6,6 +6,10 @@ import Data.Foldable (for_)
 import Data.Either (isLeft)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
+import Data.Word (Word64)
+import Data.ProtoLens (defMessage, encodeMessage)
+import Data.ProtoLens.Labels ()
+import Database.SQLite.Simple qualified as Sqlite
 import Hedgehog
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
@@ -21,6 +25,9 @@ import Peculiar.Rpc qualified as Rpc
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Island.Server.Lock (LockPublic (..), lockFromSeeds, sign, verify)
+import Island.Server.Store (Store (..), openStore)
+import Lens.Family2 ((&), (.~))
+import Proto.Island.V1.Island qualified as Wire
 
 main :: IO ()
 main = defaultMain [checkParallel $$discover, checkParallel networkTests, checkParallel candidateTests, checkParallel approvalTests]
@@ -34,6 +41,27 @@ prop_kem_agrees = withTests 20 $ property do
   secret <- evalEither =<< evalIO (decapsulate private encapsulated.ciphertext)
   secret === encapsulated.secret
   ByteString.length secret === 32
+
+signedAt :: Word64 -> ByteString.ByteString
+signedAt version = encodeMessage (defMessage & #roster .~ encodeMessage (defMessage & #version .~ version :: Wire.Roster) :: Wire.SignedRoster)
+
+prop_store_keeps_the_roster_it_held_and_serves_every_version :: Property
+prop_store_keeps_the_roster_it_held_and_serves_every_version = withTests 1 $ property do
+  (latest, earliest, after, later) <- evalIO $ withSystemTempDirectory "island-store" \dir -> do
+    let path = dir </> "island.db"
+    connection <- Sqlite.open path
+    Sqlite.execute_ connection "CREATE TABLE roster (slot INTEGER PRIMARY KEY CHECK (slot = 1), signed BLOB NOT NULL)"
+    Sqlite.execute connection "INSERT INTO roster (slot, signed) VALUES (1, ?)" (Sqlite.Only (signedAt 7))
+    Sqlite.close connection
+    _ <- openStore path
+    store <- openStore path
+    latest <- store.latestRoster
+    for_ [6, 5, 4, 8] \version -> store.keepRoster version (signedAt version)
+    (latest,,,) <$> store.earliestRoster <*> store.rostersAfter 4 <*> store.latestRoster
+  latest === Just (signedAt 7)
+  earliest === Just 4
+  after === fmap signedAt [5, 6, 7, 8]
+  later === Just (signedAt 8)
 
 prop_kem_refuses_wrong_lengths :: Property
 prop_kem_refuses_wrong_lengths = withTests 1 $ property do

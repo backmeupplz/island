@@ -21,8 +21,8 @@ import Island.Server.Config (Trusting (..), readConfig)
 import Island.Server.Env (stderrJournal)
 import Island.Server.HubService (HubClient (..), withHub)
 import Island.Server.Network (Network (..), changesBetween, content, decodeNetwork, encodeNetwork, following, loadNetwork, networkDigest)
-import Island.Server.Offline (Signer, confirmed, readSigner)
-import Island.Server.Roster (RosterProblem (..), Trust, Verified (..), carrying, checkTrust, countersign, decodeSigned, signRoster, verifySigned)
+import Island.Server.Offline (Signer, confirmed, readSigner, signedBy)
+import Island.Server.Roster (RosterProblem (..), Trust, Verified (..), carrying, checkTrust, countersign, decodeSigned, verifySigned)
 import Island.Server.Trust (trustOf)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
@@ -53,7 +53,7 @@ networkChange request = do
   let trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
   held <- newTVarIO Nothing
-  catchUp trust stderrJournal hub held
+  catchUp trust stderrJournal hub Nothing held
   current <- readTVarIO held
   verified <- maybe (failing "the hub holds no roster yet, so there is no network to change") pure current
   base <- inForce request verified
@@ -96,14 +96,6 @@ described :: Network -> Network -> IO ()
 described before after = do
   TIO.putStrLn "this change:"
   for_ (changesBetween before after) \line -> TIO.putStrLn ("  " <> line)
-
-signedBy :: [Signer] -> Roster -> IO Wire.SignedRoster
-signedBy signers candidate = case signers of
-  [] -> failing "sign with --lock or --phrase"
-  first : rest -> do
-    (public, private) <- readSigner first
-    once <- signRoster public private candidate >>= maybe (failing "the roster could not be signed") pure
-    foldM (\signing signer -> readSigner signer >>= \(otherPublic, otherPrivate) -> countersign otherPublic otherPrivate signing >>= maybe (failing "the roster could not be countersigned") pure) once rest
 
 settle :: NetworkChange -> Trust -> (T.Text, Int) -> Verified -> Wire.SignedRoster -> IO ()
 settle request trust hub verified signed =

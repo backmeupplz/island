@@ -5,12 +5,13 @@ module Island.Server.Offline
   , offline
   , signerOption
   , readSigner
+  , signedBy
   , confirmed
   ) where
 
 import Control.Concurrent.STM (newTVarIO, readTVarIO)
 import Control.Exception (bracket_, throwIO)
-import Control.Monad (unless, void, when)
+import Control.Monad (foldM, unless, void, when)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
 import Data.Foldable (for_)
@@ -26,10 +27,11 @@ import Island.Server.Config (Trusting (..), readConfig)
 import Island.Server.Env (stderrJournal)
 import Island.Server.HubService (HubClient (..), withHub)
 import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockFromSeeds)
-import Island.Server.Roster (RosterProblem (..), Trust (..), Verified (..), checkTrust, signRoster, verifySigned)
+import Island.Server.Roster (RosterProblem (..), Trust (..), Verified (..), checkTrust, countersign, signRoster, verifySigned)
 import Island.Server.Trust (trustOf)
 import Lens.Family2 ((&), (.~), (^.))
 import Options.Applicative (Parser, flag', help, long, strOption, (<|>))
+import Proto.Island.V1.Island qualified as Wire
 import System.FilePath ((</>))
 import System.IO (hFlush, hGetEcho, hSetEcho, stdin, stdout)
 
@@ -47,7 +49,7 @@ data Signer
 
 data Offline = Offline
   { trustFile :: FilePath
-  , lock :: Signer
+  , locks :: [Signer]
   , change :: Change
   }
 
@@ -64,7 +66,7 @@ offline request = do
   let trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
   held <- newTVarIO Nothing
-  catchUp trust stderrJournal hub held
+  catchUp trust stderrJournal hub Nothing held
   current <- readTVarIO held
   let base = maybe Roster{version = 0, members = [], lockKeys = trust.genesis, previous = mempty, network = mempty} (.roster) current
   TIO.putStrLn ("the hub holds roster version " <> T.pack (show base.version) <> ", verified from the pinned lock keys")
@@ -76,8 +78,7 @@ offline request = do
     TIO.putStrLn "this change:"
     changes base candidate
     confirmed
-    (public, private) <- readSigner request.lock
-    signed <- signRoster public private candidate >>= maybe (throwIO (userError "the roster could not be signed")) pure
+    signed <- signedBy request.locks candidate
     checked <- verifySigned trust current signed
     case checked of
       Right _ -> pure ()
@@ -164,6 +165,14 @@ readSigner = \case
     TIO.putStrLn ""
     entropy <- either (throwIO . userError . T.unpack . phraseProblem) pure (entropyOf typed)
     lockFromSeeds (recoverySeeds entropy) >>= maybe (throwIO (userError "the recovery phrase did not make a lock key")) pure
+
+signedBy :: [Signer] -> Roster -> IO Wire.SignedRoster
+signedBy signers candidate = case signers of
+  [] -> throwIO (userError "sign with --lock or --phrase")
+  first : rest -> do
+    (public, private) <- readSigner first
+    once <- signRoster public private candidate >>= maybe (throwIO (userError "the roster could not be signed")) pure
+    foldM (\signing signer -> readSigner signer >>= \(otherPublic, otherPrivate) -> countersign otherPublic otherPrivate signing >>= maybe (throwIO (userError "the roster could not be countersigned")) pure) once rest
 
 phraseProblem :: PhraseError -> T.Text
 phraseProblem = \case

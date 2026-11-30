@@ -122,7 +122,7 @@ followOnce journal Following{..} = do
           , forever (trySync (located mesh) >>= either (\failure -> journal.write ("the hub's directory was not read: " <> T.pack (show failure)) >> threadDelay 5_000_000) (const (threadDelay 10_000_000)))
           , forever (pairNeighbours mesh >> threadDelay 5_000_000)
           , forever (rollBack mesh >> threadDelay 15_000_000)
-          , forever (void (trySync (catchUp trust journal hub tables.roster)) >> threadDelay 30_000_000)
+          , forever (void (trySync (catchUp trust journal hub (Just remote) tables.roster)) >> threadDelay 30_000_000)
           , keepRotating systemClock journal netlinkWg link
           , forever (pairWithHub mesh signing hubKey >> threadDelay (every * 1_000_000))
           ]

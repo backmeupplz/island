@@ -31,7 +31,7 @@ import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Capabilities (..), Edge (..), newEdge, reconcileEdge)
 import Island.Server.Enrol (enrolWith)
 import Island.Server.Env (Clock (..), Journal (..))
-import Island.Server.Lockdown (dismissWith, membersWith, offerLockKeyWith, revokeWith, signWith)
+import Island.Server.Lockdown (dismissWith, historyWith, keepWith, membersWith, offerLockKeyWith, revokeWith, signWith)
 import Island.Server.Messages (hubMessage, neighboursMessage, peersMessage)
 import Island.Server.Random (Random (..))
 import Island.Server.Relay (answerWith, offersFor, pairWith)
@@ -68,6 +68,8 @@ island edge =
     , answer = logged edge "Answer" (answerWith edge)
     , publish = logged edge "Publish" (publishWith edge)
     , offerNetwork = logged edge "OfferNetwork" (offerNetworkWith edge)
+    , history = logged edge "History" (historyWith edge)
+    , keep = logged edge "Keep" (keepWith edge)
     }
 
 enrolment :: Edge -> EnrolmentServer
@@ -106,7 +108,8 @@ watchPeersWith edge context _ send = do
         everyone <- edge.store.everyone
         current <- readTVarIO edge.roster
         offers <- atomically (offersFor edge edge.config.hub.publicKey)
-        send (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers)
+        earliest <- edge.store.earliestRoster
+        send (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest)
       loop previous = do
         next <- waitFor observed previous
         tell

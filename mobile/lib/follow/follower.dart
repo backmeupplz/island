@@ -245,6 +245,30 @@ final hubRoster = Store<void>.accum((ctx) {
 }, debugLabel: "hubRoster");
 
 Future<void> syncWithHome(StoreAcc<Object?> ctx, Deployment at) async {
+  if (ctx.read(approved)) {
+    try {
+      await _syncWithHub(ctx, at);
+      return;
+    } on Object catch (_) {}
+  }
+  final kept = ctx.read(held);
+  if (kept is! HeldMember) {
+    return;
+  }
+  var after = ctx.read(trusted)?.roster.version ?? Int64.ZERO;
+  while (true) {
+    final batch = await Edge.edgeHistory(at, kept.edgeBase, after);
+    if (batch.isEmpty) {
+      break;
+    }
+    for (final signed in batch) {
+      rosterHeard(ctx, signed);
+    }
+    after = Roster.fromBuffer(batch.last.roster).version;
+  }
+}
+
+Future<void> _syncWithHub(StoreAcc<Object?> ctx, Deployment at) async {
   final homeHolds = await Edge.current(at);
   final mine = ctx.read(trusted)?.roster.version ?? Int64.ZERO;
   final theirs = homeHolds == null
