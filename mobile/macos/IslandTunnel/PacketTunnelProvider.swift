@@ -608,13 +608,18 @@ enum IslandLog {
         return formatter
     }()
     static let folder: URL? = {
-        guard let task = SecTaskCreateFromSelf(nil),
-              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
-              let group = groups.first
-        else {
+        if let task = SecTaskCreateFromSelf(nil),
+           let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
+           let group = groups.first,
+           let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+            return shared
+        }
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        let own = support.appendingPathComponent("org.purplenoodlesoop.island", isDirectory: true)
+        try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return own
     }()
 
     private static var lastSaid: [String: Date] = [:]

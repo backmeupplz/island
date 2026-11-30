@@ -16,6 +16,7 @@ retarget() {
   local bundle="$1" entitlements="$2"
   /usr/bin/codesign -d --entitlements - --xml "$bundle" 2>/dev/null |
     sed 's|<string>packet-tunnel-provider</string>|<string>packet-tunnel-provider-systemextension</string>|' >"$entitlements"
+  /usr/bin/plutil -remove com\\.apple\\.security\\.application-groups "$entitlements" 2>/dev/null || true
   /usr/bin/plutil -lint "$entitlements" >/dev/null
   /usr/bin/codesign --force --sign - --preserve-metadata=identifier,flags --entitlements "$entitlements" "$bundle"
 }
