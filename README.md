@@ -294,49 +294,16 @@ single-file bundles work on a machine without Nix.
 
 ### Releasing the Mac app
 
-`nix run .#macos-release` stops before building and names whatever of this
-is missing. Do it once, on developer.apple.com and on the Mac that builds:
-
-1. **App IDs.** In Certificates, Identifiers & Profiles, Identifiers:
-   - `org.purplenoodlesoop.island`: tick **Network Extensions** and
-     **System Extension**, then Save.
-   - `org.purplenoodlesoop.island.tunnel.system` (register it with **+**,
-     App IDs, App, if it is not there yet): tick **Network Extensions**,
-     then Save.
-2. **Developer ID profiles.** In Profiles, **+**, Distribution,
-   **Developer ID**, then for each App ID pick it, pick your Developer ID
-   Application certificate, name it and Generate, and Download. Save them as
-
-   ```
-   ~/.config/island/macos/app.provisionprofile      # org.purplenoodlesoop.island
-   ~/.config/island/macos/tunnel.provisionprofile   # org.purplenoodlesoop.island.tunnel.system
-   ```
-
-   (`ISLAND_APP_PROFILE` and `ISLAND_TUNNEL_PROFILE` point elsewhere.)
-3. **Notarization credentials**, kept in the login keychain under a name of
-   your choice, here `island-notary`. Either an App Store Connect API key:
-   in App Store Connect, Users and Access, Integrations, App Store Connect
-   API, Team Keys, **+**, access **Developer**; download the `.p8` (it is
-   offered once) and note its Key ID and the Issuer ID above the list:
-
-   ```sh
-   xcrun notarytool store-credentials island-notary \
-     --key ~/Downloads/AuthKey_<KEY_ID>.p8 --key-id <KEY_ID> --issuer <ISSUER_ID>
-   ```
-
-   or an app-specific password from account.apple.com, Sign-In and
-   Security, App-Specific Passwords:
-
-   ```sh
-   xcrun notarytool store-credentials island-notary \
-     --apple-id <your Apple ID> --team-id <TEAM_ID> --password <app-specific password>
-   ```
-
-Then build, sign, notarize, staple and package:
+`nix run .#macos-release` signs and notarizes through the Apple account
+Xcode is signed in to (Xcode, Settings, Accounts), so there are no profiles
+or passwords to keep by hand. Once, in Certificates, Identifiers & Profiles,
+Identifiers, give `org.purplenoodlesoop.island` the **Network Extensions** and
+**System Extension** capabilities and `org.purplenoodlesoop.island.tunnel.system`
+the **Network Extensions** one. Xcode makes the Developer ID profiles itself
+and sends the app to Apple's notary service with the same account:
 
 ```sh
-ISLAND_DEVELOPMENT_TEAM=<TEAM_ID> ISLAND_NOTARY_PROFILE=island-notary \
-  nix run .#macos-release
+ISLAND_DEVELOPMENT_TEAM=<TEAM_ID> nix run .#macos-release
 ```
 
 It prints the path of `mobile/build/macos/island-macos.dmg`. Opening the

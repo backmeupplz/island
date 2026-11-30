@@ -83,10 +83,24 @@ let
   distribution = ''
     set -euo pipefail
     cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
-    PATH=${pkgs.git}/bin:$PATH ${release} check
     ${setup "macos-release"}
-    ${xcode "CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"}
-    PATH=${pkgs.git}/bin:$PATH ${release} package "''${apps[0]}" "$PWD/build/macos/release" "$PWD/build/macos/island-macos.dmg"
+    archive="$PWD/build/macos/island.xcarchive"
+    intermediates="$PWD/build/macos/Build/Intermediates.noindex/ArchiveIntermediates"
+    if [ -d "$intermediates" ]; then
+      chmod -R u+w "$intermediates"
+    fi
+    rm -rf "$archive" "$intermediates"
+    ${xcodebuild} archive \
+      -workspace macos/Runner.xcworkspace \
+      -scheme Runner \
+      -configuration Release \
+      -derivedDataPath build/macos \
+      -destination generic/platform=macOS \
+      -archivePath "$archive" \
+      -allowProvisioningUpdates \
+      -quiet \
+      COMPILER_INDEX_STORE_ENABLE=NO
+    ${release} "$archive" "$PWD/build/macos/release" "$PWD/build/macos/island-macos.dmg"
   '';
 in
 {
