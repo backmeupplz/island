@@ -108,6 +108,10 @@ schemes:
           settingsTarget: Runner
     run:
       config: Debug
+      customLLDBInit: $(SRCROOT)/Flutter/ephemeral/flutter_lldbinit
+    test:
+      config: Debug
+      customLLDBInit: $(SRCROOT)/Flutter/ephemeral/flutter_lldbinit
     profile:
       config: Profile
     archive:
