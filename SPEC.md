@@ -141,6 +141,19 @@ No traffic but the coordinator's messages ever reaches the edge.
     read the hub's directory every ten seconds.
     A member reports its candidates again as soon as its network changes,
     and once more if that report was already in flight.
+  - A member or machine that starts without the peers it had (an app opened
+    afresh, whose tunnel comes up with no neighbours until it meets them
+    again, or `island follow` or `island machine` started again) picks a
+    random start and reports it with its candidates on `Hub.Directory`. The
+    hub signs each reporter's last start beside its candidates, only in the
+    copy it serves itself. A member or machine that reads a new start for a
+    neighbour it listed before drops that neighbour's /32 at once and starts
+    its ladder again, as for a move, instead of answering it directly on a
+    session the restarted end no longer holds until 180 seconds of silence
+    run out; traffic goes through the hub meanwhile, and whichever of the
+    two offers their pair key pairs again at once. Only the neighbour's own link to the hub sets its start and only
+    the hub's signature carries it, so neither a stranger nor the edge can
+    take a direct link down this way.
   - Switching a neighbour to another rung removes and re-adds that peer in
     the same in-place change, so WireGuard starts a handshake at once
     instead of carrying the old session to the new address until its next
@@ -882,8 +895,10 @@ Settled trade-offs, so reviews do not reopen them:
   directly through their local candidates, skipping an address both hold,
   and the machine links with a member the same way through its module
   option. With the local path blocked they fall back through home and link
-  directly again once it opens; a machine that stops leaves its neighbours
-  and keeps its hub peer. The island starts without the machine in its
+  directly again once it opens; a member that starts again without its
+  peers sends its neighbour, a member and the machine, through the hub
+  within seconds and links directly with them again; a machine that stops
+  leaves its neighbours and keeps its hub peer. The island starts without the machine in its
   descriptor: the edge's configuration adds it, the coordinator offers it,
   one lock key's proposal changes nothing, the edge delivering that
   proposal to the hub, or with a forged second signature, is refused, and

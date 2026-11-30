@@ -64,6 +64,12 @@ extension SignedDirectoryCheck on SignedDirectory {
                 ]).unlock,
             }
           : null,
+      starts: fromHome
+          ? {
+              for (final seen in listed.seen)
+                seen.publicKey: base64Encode(seen.start),
+            }
+          : null,
       hubCandidates: fromHome
           ? Ladder.accepted(at.subnet, [
               for (final candidate in listed.hubCandidates)
@@ -98,6 +104,7 @@ typedef Located = ({
   String? hub,
   String? hubName,
   Map<String, List<String>>? candidates,
+  Map<String, String>? starts,
   List<String>? hubCandidates,
   Map<String, int>? homeHeard,
   List<Served>? services,

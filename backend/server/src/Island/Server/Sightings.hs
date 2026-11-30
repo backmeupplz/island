@@ -43,6 +43,7 @@ data Sighting = Sighting
   { publicKey :: T.Text
   , endpoint :: Endpoint
   , candidates :: [Endpoint]
+  , start :: ByteString.ByteString
   }
   deriving stock (Eq, Show)
 
@@ -84,6 +85,7 @@ signView private view = do
       & #host .~ sighting.endpoint.host
       & #port .~ fromIntegral sighting.endpoint.port
       & #candidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- sighting.candidates]
+      & #start .~ sighting.start
 
 sightingsOf :: Allowed -> Wire.Directory -> [Sighting]
 sightingsOf island directory =
@@ -91,6 +93,7 @@ sightingsOf island directory =
       { publicKey = entry ^. #publicKey
       , endpoint = Endpoint{host = entry ^. #host, port = fromIntegral (entry ^. #port)}
       , candidates = accepted island [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- entry ^. #candidates, candidate ^. #port <= 65535]
+      , start = entry ^. #start
       }
   | entry <- directory ^. #seen
   , entry ^. #port <= 65535
@@ -105,13 +108,13 @@ viewOf hub held local services = do
   members <- readTVarIO hub.members
   states <- hub.wg.peers hub.config.interface
   endpoint <- readTVarIO hub.publicEndpoint
-  reported <- if local then Map.filter (\(_, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
+  reported <- if local then Map.filter (\(_, _, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
   addresses <- if local then fromRight [] <$> localAddresses hub.config.interface else pure []
   port <- if local then eitherToMaybe <$> hub.wg.listenPort hub.config.interface else pure Nothing
   let declared = Set.fromList [machine.publicKey | machine <- hub.config.machines, machine.publicKey /= hub.config.edge.publicKey]
       approved = Set.fromList (fmap (.publicKey) members) <> Set.intersection declared (Map.keysSet reported)
       seen =
-        [ Sighting{publicKey = state.publicKey, endpoint = at, candidates = foldMap fst (Map.lookup state.publicKey reported)}
+        [ sightingOf reported state.publicKey at
         | Right listed <- [states]
         , state <- listed
         , Set.member state.publicKey approved
@@ -129,6 +132,11 @@ viewOf hub held local services = do
       near = foldMap (\at -> candidatesOf (islandOf hub.config) (fromIntegral at) addresses) port
   pure View{issued = now, seen, version, digest, hub = endpoint, heard, near, services, hubName = fromMaybe "" hub.config.name}
 
+sightingOf :: Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer) -> T.Text -> Endpoint -> Sighting
+sightingOf reported publicKey endpoint = case Map.lookup publicKey reported of
+  Just (candidates, start, _) -> Sighting{publicKey, endpoint, candidates, start}
+  Nothing -> Sighting{publicKey, endpoint, candidates = [], start = mempty}
+
 directoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubDirectoryRequest -> IO Wire.HubDirectoryResponse
 directoryWith hub current context request = do
   members <- readTVarIO hub.members
@@ -140,7 +148,7 @@ directoryWith hub current context request = do
   reporter <- maybe (Rpc.throwRpc Rpc.PermissionDenied "this call is for island members") pure key
   now <- systemClock.now
   let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- request ^. #candidates, candidate ^. #port <= 65535]
-  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, now) . Map.filter (\(_, at) -> now - at < 300)))
+  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, request ^. #start, now) . Map.filter (\(_, _, at) -> now - at < 300)))
   view <- readTVarIO current >>= \held -> viewOf hub held True (reachable (fromMaybe [] hub.config.services) (fromMaybe Map.empty hub.config.limited) caller)
   signed <- signView hub.signing view >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
   pure (defMessage & #directory .~ signed)

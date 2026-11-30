@@ -37,6 +37,7 @@ genSighting =
     <$> (TE.decodeUtf8 <$> Gen.utf8 (Range.singleton 8) Gen.alphaNum)
     <*> (Endpoint "198.51.100.7" <$> Gen.word16 (Range.linear 1 65535))
     <*> (Gen.list (Range.linear 0 8) genLocal >>= \offered -> pure (dedupe offered))
+    <*> Gen.bytes (Range.linear 0 16)
  where
   dedupe = foldr (\endpoint kept -> endpoint : filter (/= endpoint) kept) []
 
@@ -80,10 +81,11 @@ prop_a_member_reads_only_local_candidates :: Property
 prop_a_member_reads_only_local_candidates = withTests 1 $ property do
   (public, private) <- evalMaybe =<< evalIO lockKeyPair
   let offered = [Endpoint "192.168.1.23" 51820, Endpoint "203.0.113.9" 51820, Endpoint "10.66.0.40" 51820, Endpoint "fe80::1" 51820]
-      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered] 3 (ByteString.replicate 32 1) Nothing [("member", 1_799_999_990)] [Endpoint "192.168.1.2" 51820] [] ""
+      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered "started"] 3 (ByteString.replicate 32 1) Nothing [("member", 1_799_999_990)] [Endpoint "192.168.1.2" 51820] [] ""
   signed <- evalMaybe =<< evalIO (signView private view)
   directory <- evalMaybe =<< evalIO (verifyDirectory public 1_800_000_000 signed)
   fmap (.candidates) (sightingsOf (islandWith "10.66.0.1" 24) directory) === [[Endpoint "192.168.1.23" 51820]]
+  fmap (.start) (sightingsOf (islandWith "10.66.0.1" 24) directory) === ["started"]
   (=== Nothing) =<< evalIO (verifyDirectory public (1_800_000_000 + 400) signed)
 
 prop_a_limited_member_is_told_only_of_the_services_it_may_reach :: Property

@@ -54,7 +54,10 @@ final homeDirectory = Store<String?>.accum((ctx) {
           for (final address in own)
             ?Plan.endpointFrom(address, current.listenPort),
         ]);
-        homeDirectoryHeard(ctx, await Edge.hubDirectory(at, offered));
+        homeDirectoryHeard(
+          ctx,
+          await Edge.hubDirectory(at, offered, current.start),
+        );
         yield null;
       } on Object catch (error) {
         yield described(error);

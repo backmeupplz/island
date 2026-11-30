@@ -92,6 +92,8 @@ abstract class Plan with _$Plan {
     @Default(false) bool hubGaveUp,
     IList<String>? ownListed,
     String? ownSeen,
+    @Default("") String start,
+    @Default(IMapConst<String, String>({})) IMap<String, String> starts,
   }) = _Plan;
 
   const Plan._();
@@ -133,6 +135,12 @@ abstract class Plan with _$Plan {
   }
 
   int get listenPort => 51820 + (int.tryParse(address.split(".").last) ?? 0);
+
+  ISet<String> startedAgain(Located seen) => {
+    for (final MapEntry(:key, :value) in (seen.starts ?? const {}).entries)
+      if (value.isNotEmpty && starts.containsKey(key) && starts[key] != value)
+        key,
+  }.toISet();
 
   Plan located(
     Located seen, {
@@ -187,11 +195,13 @@ abstract class Plan with _$Plan {
                         ),
               );
     final after = [...members, ...taking];
+    final again = startedAgain(seen);
     final shifted = {
       for (final fellow in after)
         if (known[fellow.publicKey] case final Fellow before
             when direct.contains(fellow.publicKey) &&
                 (itself ||
+                    again.contains(fellow.publicKey) ||
                     local != null &&
                         before.candidates.toISet() !=
                             fellow.candidates.toISet() ||
@@ -218,6 +228,7 @@ abstract class Plan with _$Plan {
           listedFresh: true,
           ownListed: ownCandidates ?? ownListed,
           ownSeen: ownEndpoint ?? ownSeen,
+          starts: seen.starts?.lock ?? starts,
           locatedAt: seen.at,
           homeHeard: seen.homeHeard?.lock ?? homeHeard,
           services: seen.services?.lock ?? services,

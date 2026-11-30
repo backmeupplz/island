@@ -174,13 +174,18 @@ void main() {
     expect(twice.plan.neighbours, once.plan.neighbours);
   });
 
-  Located listed(DateTime at, Map<String, List<String>> candidates) => (
+  Located listed(
+    DateTime at,
+    Map<String, List<String>> candidates, [
+    Map<String, String>? starts,
+  ]) => (
     endpoints: {
       laptopKey: "198.51.100.9:51843",
       serverKey: "203.0.113.7:51842",
     },
     hub: null,
     candidates: candidates,
+    starts: starts,
     hubCandidates: null,
     homeHeard: null,
     services: null,
@@ -226,6 +231,7 @@ void main() {
       endpoints: {laptopKey: "198.51.100.9:51843"},
       hub: null,
       candidates: null,
+      starts: null,
       hubCandidates: null,
       homeHeard: null,
       services: null,
@@ -235,6 +241,59 @@ void main() {
       at: now,
     ));
     expect(relayed.direct, contains(laptopKey));
+  });
+
+  test("a neighbour home lists as started again goes through home at once", () {
+    final before = settled(planned(home, [laptop, server]), {
+      laptopKey: heard,
+      serverKey: heard,
+    });
+    expect(before.direct, hasLength(2));
+    final now = start.add(const Duration(seconds: 30));
+    final local = {
+      laptopKey: ["192.168.1.23:51843"],
+      serverKey: ["192.168.1.20:51842"],
+    };
+    final first = before.located(
+      listed(now, local, {laptopKey: "b25l", serverKey: "dHdv"}),
+    );
+    expect(first.direct, hasLength(2));
+    final same = first.located(
+      listed(now, local, {laptopKey: "b25l", serverKey: "dHdv"}),
+    );
+    expect(same.direct, hasLength(2));
+    expect(
+      same.located(listed(now, local, {laptopKey: ""})).direct,
+      hasLength(2),
+    );
+    final again = same.located(
+      listed(now, local, {laptopKey: "dGhyZWU=", serverKey: "dHdv"}),
+    );
+    expect(again.direct.unlock, {serverKey});
+    expect(again.config, isNot(contains("AllowedIPs = 10.66.0.23/32")));
+    expect(named(again, laptopKey).trial?.index, 0);
+    expect(
+      again
+          .routed({
+            laptopKey: heard,
+            serverKey: heard,
+          }, now.add(const Duration(seconds: 5)))
+          .direct
+          .unlock,
+      {serverKey},
+    );
+    final answered = now.add(const Duration(seconds: 8));
+    expect(
+      again.routed({
+        laptopKey: answered.millisecondsSinceEpoch,
+        serverKey: heard,
+      }, now.add(const Duration(seconds: 10))).direct,
+      containsAll([laptopKey, serverKey]),
+    );
+    expect(
+      before.located(listed(now, local, {laptopKey: "dGhyZWU="})).direct,
+      hasLength(2),
+    );
   });
 
   test("a failed pairing is tried again soon, waiting longer each time", () {
@@ -279,6 +338,7 @@ void main() {
       endpoints: const {},
       hub: null,
       candidates: const {},
+      starts: null,
       hubCandidates: const ["172.17.0.1:51820", "192.168.1.2:51820"],
       homeHeard: null,
       services: null,
@@ -348,6 +408,7 @@ void main() {
       endpoints: {laptopKey: endpoint},
       hub: null,
       candidates: null,
+      starts: null,
       hubCandidates: null,
       homeHeard: null,
       services: null,
@@ -382,6 +443,7 @@ void main() {
         candidates: {
           laptopKey: ["192.168.1.23:51843"],
         },
+        starts: null,
         hubCandidates: null,
         homeHeard: null,
         services: null,
@@ -420,6 +482,7 @@ void main() {
         serverKey: ["192.168.1.20:51842"],
         self: mine,
       },
+      starts: null,
       hubCandidates: null,
       homeHeard: null,
       services: null,

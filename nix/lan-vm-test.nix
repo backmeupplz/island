@@ -269,12 +269,23 @@ let
     server.succeed("systemctl restart island-machine")
     server.wait_for_unit("island-machine.service")
 
+    def follow(machine):
+        machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --network /root/network --interface island --rotate-every 10 --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
+
+    def start_again(machine, observer, *keys):
+        machine.succeed("systemctl stop island-follow && (systemctl reset-failed island-follow || true)")
+        for key in keys:
+            machine.succeed(f"wg set island peer '{key}' remove")
+        since = observer.succeed("date +%s").strip()
+        follow(machine)
+        return since
+
     def enrol(machine, name):
         invite = edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip()
         machine.succeed("wg genkey > /root/key && chmod 600 /root/key")
         machine.succeed(f"island join '{invite}' --name {name} --public-key \"$(wg pubkey < /root/key)\" --network /root/network > /root/membership.json")
         machine.succeed("${bring} /root/membership.json /root/key")
-        machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --network /root/network --interface island --rotate-every 10 --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
+        follow(machine)
         key = machine.succeed("wg pubkey < /root/key").strip()
         address = machine.succeed("jq -r .address /root/membership.json").strip()
         hub.succeed(f"echo yes | island roster --trust ${trustFile} --lock /root/lock approve --public-key '{key}' --name {name} --address {address}")
@@ -329,6 +340,29 @@ let
         beta.succeed(f"wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'")
         alpha.succeed(f"wg show island allowed-ips | grep -F '{beta_key}' | grep -q '{beta_address}/32'")
         alpha.succeed(f"ping -c3 -W2 {beta_address}")
+  '';
+
+  startedAgain = ''
+    with subtest("a member that starts again without its pairs makes its neighbour drop the direct link at once"):
+        since = start_again(alpha, beta, beta_key)
+        beta.wait_until_succeeds(f"journalctl -u island-follow --since @{since} | grep -qF 'the hub lists {alpha_key} as started again'", timeout=30)
+        beta.succeed(f"! wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'")
+        alpha.wait_until_succeeds(f"ping -c1 -W1 {beta_address}", timeout=20)
+        beta.succeed(f"ping -c1 -W2 {alpha_address}")
+        direct(alpha, beta_key, beta_address, "192.168.7.22", within=120)
+        direct(beta, alpha_key, alpha_address, "192.168.7.21", within=60)
+        alpha.succeed(f"ping -c3 -W2 {beta_address}")
+  '';
+
+  machineStartedAgain = ''
+    with subtest("a member that starts again without its pairs makes a machine drop the direct link at once"):
+        since = start_again(alpha, server, "${machineKey}")
+        server.wait_until_succeeds(f"journalctl -u island-machine --since @{since} | grep -qF 'the hub lists {alpha_key} as started again'", timeout=40)
+        server.succeed(f"! wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'")
+        alpha.wait_until_succeeds("ping -c1 -W1 10.66.0.2", timeout=20)
+        direct(alpha, "${machineKey}", "10.66.0.2", "192.168.7.20", within=120)
+        server.wait_until_succeeds(f"wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'", timeout=60)
+        alpha.succeed("ping -c3 -W2 10.66.0.2")
   '';
 
   descriptor = ''
@@ -430,6 +464,7 @@ in
         linked
         hairpin
         fallback
+        startedAgain
       ];
     };
 
@@ -441,6 +476,7 @@ in
         enrolled
         descriptor
         machineLinked
+        machineStartedAgain
         machineLeaves
       ];
     };

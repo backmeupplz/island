@@ -46,7 +46,7 @@ data Hub = Hub
   , confirmed :: TVar (Map.Map T.Text T.Text)
   , pairLock :: MVar ()
   , started :: Integer
-  , candidates :: TVar (Map.Map T.Text ([Endpoint], Integer))
+  , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
   }
 
 admittedOf :: Hub -> Wire.WatchPeersResponse -> [Admitted]

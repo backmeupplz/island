@@ -119,6 +119,10 @@ message HubDirectoryRequest {
   // listen port: private and link-local IPv4, and unique local or global
   // IPv6. The hub keeps at most eight and drops anything else.
   repeated Candidate candidates = 1;
+  // Chosen afresh each time the caller starts without the pairs it held, so
+  // a neighbour still linked to it directly goes through the hub at once
+  // instead of waiting for the link to go silent.
+  bytes start = 2;
 }
 
 message HubDirectoryResponse {
@@ -336,6 +340,9 @@ message Seen {
   // The member's own local candidates, as it reported them to the hub; only
   // in the directory the hub serves itself.
   repeated Candidate candidates = 4;
+  // The start the member or machine last reported; only in the directory the
+  // hub serves itself.
+  bytes start = 5;
 }
 
 message SignedDirectory {

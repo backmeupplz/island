@@ -39,6 +39,7 @@ void main() {
     endpoints: {serverKey: "203.0.113.1:40000"},
     hub: null,
     candidates: candidates,
+    starts: null,
     hubCandidates: null,
     homeHeard: null,
     services: null,
@@ -101,6 +102,7 @@ void main() {
             candidates: {
               serverKey: ["192.168.1.47:51842"],
             },
+            starts: null,
             hubCandidates: null,
             homeHeard: null,
             services: null,

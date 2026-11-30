@@ -195,11 +195,13 @@ class Edge {
   static Future<SignedDirectory> hubDirectory(
     Deployment at,
     Iterable<String> candidates,
+    String start,
   ) async {
     final channel = _hub(at);
     try {
       return (await HubClient(channel).directory(
         HubDirectoryRequest(
+          start: base64Decode(start),
           candidates: [
             for (final candidate in candidates)
               Candidate(

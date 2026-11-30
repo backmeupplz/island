@@ -13,6 +13,7 @@ module Island.Core.Candidate
   , observed
   , shifted
   , roamed
+  , restarted
   , retryAfter
   , step
   , chosen
@@ -162,6 +163,9 @@ roamed before after = Map.keys (Map.filter id (Map.intersectionWith away before 
   away old new = case (parseIp old.host, parseIp new.host) of
     (Just was, Just now) -> not (private was || private now) && was /= now
     _ -> False
+
+restarted :: Map.Map T.Text ByteString.ByteString -> Map.Map T.Text ByteString.ByteString -> [T.Text]
+restarted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> not (ByteString.null new) && old /= new) before after))
 
 retryAfter :: Int -> Integer
 retryAfter failures = fromMaybe 60 (listToMaybe (drop (max 0 (failures - 1)) [5, 10, 20, 40, 60]))

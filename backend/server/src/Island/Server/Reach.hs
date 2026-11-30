@@ -15,13 +15,13 @@ import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Candidate (candidatesOf, chosen, ladderOf, roamed, shifted, step)
+import Island.Core.Candidate (candidatesOf, chosen, ladderOf, restarted, roamed, shifted, step)
 import Island.Core.Dump (Endpoint (..), renderEndpoint)
 import Island.Core.Mesh (direct)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.HubService (HubClient (..), withHub)
 import Island.Server.Kernel (localAddresses)
-import Island.Server.Neighbours (Mesh (..), Tables (..), handshakes, neighbours, publicOf, report)
+import Island.Server.Neighbours (Mesh (..), Tables (..), handshakes, neighbours, offers, publicOf, report)
 import Island.Server.Sightings (Sighting (..), sightingsOf, verifyDirectory)
 import Island.Server.Wg (Wg (..))
 import Lens.Family2 ((&), (.~), (^.))
@@ -32,7 +32,7 @@ located mesh = do
   port <- eitherToMaybe <$> mesh.wg.listenPort mesh.interface
   let offered = foldMap (\at -> candidatesOf mesh.island (fromIntegral at) addresses) port
   atomically (writeTVar mesh.tables.addresses addresses)
-  response <- uncurry withHub mesh.hub \remote -> remote.directory (defMessage & #candidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- offered])
+  response <- uncurry withHub mesh.hub \remote -> remote.directory (defMessage & #candidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- offered] & #start .~ mesh.tables.start)
   now <- systemClock.now
   verifyDirectory mesh.signing now (response ^. #directory) >>= \case
     Nothing -> mesh.journal.write "the hub's directory did not verify"
@@ -41,17 +41,22 @@ located mesh = do
           sightings = [sighting | sighting <- everyone, sighting.publicKey /= mesh.own]
           listed = Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- everyone]
           observed = Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- everyone]
+          starts = Map.fromList [(sighting.publicKey, sighting.start) | sighting <- sightings]
       before <- readTVarIO mesh.tables.candidates
+      began <- readTVarIO mesh.tables.starts
       seen <- readTVarIO mesh.tables.observed
       routed <- readTVarIO mesh.tables.routed
       kept <- readTVarIO mesh.tables.pairs
       let changed = nubOrd (shifted before listed <> roamed seen observed)
           itself = mesh.own `elem` changed
-          moved = if itself then Map.keys kept else changed
+          again = restarted began starts
+          moved = if itself then Map.keys kept else nubOrd (changed <> again)
       when itself (mesh.journal.write "the hub lists this device on another network: every neighbour through the hub until it answers here")
       atomically do
         writeTVar mesh.tables.candidates listed
         writeTVar mesh.tables.observed observed
+        writeTVar mesh.tables.starts starts
+        modifyTVar' mesh.tables.restarts (Set.union (Set.fromList (filter (offers mesh) again)))
         modifyTVar' mesh.tables.trials (`Map.withoutKeys` Set.fromList moved)
         modifyTVar' mesh.tables.left (Map.union (Map.fromList [(peer, now) | peer <- moved]))
         modifyTVar' mesh.tables.routed (`Set.difference` Set.fromList moved)
@@ -59,7 +64,7 @@ located mesh = do
         modifyTVar' mesh.tables.endpoints (Map.union (Map.fromList [(sighting.publicKey, sighting.endpoint) | sighting <- sightings, Map.notMember sighting.publicKey mesh.machines]))
       for_ [peer | peer <- moved, Set.member peer routed] \peer -> do
         report mesh (mesh.wg.clearRoute mesh.interface peer)
-        unless itself (mesh.journal.write ("the hub lists " <> peer <> " on another network: through the hub until it answers there"))
+        unless itself (mesh.journal.write (if peer `elem` changed then "the hub lists " <> peer <> " on another network: through the hub until it answers there" else "the hub lists " <> peer <> " as started again: through the hub until it answers"))
 
 choose :: Mesh -> IO ()
 choose mesh = do

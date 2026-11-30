@@ -57,6 +57,7 @@ final homeDigest = Store<List<int>?>.accum((ctx) {
 const pairsAsked = Event<void>(debugLabel: "pairsAsked");
 const handshakesRead = Event<Map<String, int>>(debugLabel: "handshakesRead");
 const fellowUnconfirmed = Event<String>(debugLabel: "fellowUnconfirmed");
+const fellowStartedAgain = Event<String>(debugLabel: "fellowStartedAgain");
 const handshakesMissed = Event<void>(debugLabel: "handshakesMissed");
 const tunnelRead = Event<({String? digest})>(debugLabel: "tunnelRead");
 const heldChanged = Event<Held>(debugLabel: "heldChanged");
@@ -75,6 +76,13 @@ void note(
   String message, {
   bool error = false,
 }) => unawaited(tunnel(ctx).log(category, message, error: error));
+
+String startedAfresh() {
+  final random = Random.secure();
+  return base64Encode([
+    for (var byte = 0; byte < 16; byte++) random.nextInt(256),
+  ]);
+}
 
 String described(Object error) => switch (error) {
   GrpcError(:final message, :final codeName) => message ?? codeName,
@@ -304,7 +312,7 @@ final approved = Store<bool>.derive((ctx) {
 }, debugLabel: "approved");
 
 final plan = Store<Plan?>.accum((ctx) {
-  Plan? fresh() => switch ((held(ctx), ctx.read(deployment))) {
+  Plan? fresh() => (switch ((held(ctx), ctx.read(deployment))) {
     (HeldMember(:final privateKey, :final membership), final Deployment at) =>
       switch ((membership.plan(privateKey, at), ctx.read(savedHub))) {
         (final Plan planned, final String endpoint) => planned.movedHub(
@@ -313,7 +321,7 @@ final plan = Store<Plan?>.accum((ctx) {
         (final planned, _) => planned,
       },
     _ => null,
-  };
+  })?.copyWith(start: startedAfresh());
   IList<String>? reported;
   ctx
     ..on(held, (_) async* {
@@ -400,6 +408,7 @@ final plan = Store<Plan?>.accum((ctx) {
           kept: ctx.read(pairKeys).unlock,
           own: ctx.read(ownKey),
         );
+        final again = current.startedAgain(seen);
         for (final fellow in current.neighbours.where(
           (fellow) =>
               current.direct.contains(fellow.publicKey) &&
@@ -408,11 +417,16 @@ final plan = Store<Plan?>.accum((ctx) {
           note(
             ctx,
             "follow",
-            "${fellow.name} goes through home until it answers on the new "
-                "path",
+            again.contains(fellow.publicKey)
+                ? "${fellow.name} started again: through home until it answers"
+                : "${fellow.name} goes through home until it answers on the "
+                      "new path",
           );
         }
         yield next;
+        for (final key in again) {
+          fellowStartedAgain(ctx, key);
+        }
       }
     }, concurrency: Concurrency.queue)
     ..on(fellowUnconfirmed, (key) async* {

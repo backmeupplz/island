@@ -12,6 +12,7 @@ module Island.Server.Neighbours
   , handshakeOf
   , adopt
   , identityKey
+  , offers
   , neighbours
   , publicOf
   , handshakes
@@ -23,7 +24,6 @@ import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVa
 import Control.Exception (throwIO)
 import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
-import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (fold, for_)
 import Data.Map.Strict qualified as Map
 import Data.ProtoLens (defMessage)
@@ -47,6 +47,7 @@ import Island.Server.Tagged (Remote, briefly, calling)
 import Island.Server.Wg (Wg (..), WgError, describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
+import System.Entropy (getEntropy)
 
 data Mesh = Mesh
   { journal :: Journal
@@ -65,7 +66,8 @@ data Mesh = Mesh
   }
 
 data Tables = Tables
-  { roster :: TVar (Maybe Verified)
+  { start :: ByteString.ByteString
+  , roster :: TVar (Maybe Verified)
   , pairs :: TVar (Map.Map T.Text T.Text)
   , endpoints :: TVar (Map.Map T.Text Endpoint)
   , answered :: TVar (Set.Set ByteString.ByteString)
@@ -79,12 +81,15 @@ data Tables = Tables
   , left :: TVar (Map.Map T.Text Integer)
   , failures :: TVar (Map.Map T.Text (Int, Integer))
   , observed :: TVar (Map.Map T.Text Endpoint)
+  , starts :: TVar (Map.Map T.Text ByteString.ByteString)
+  , restarts :: TVar (Set.Set T.Text)
   }
 
 newTables :: IO Tables
 newTables =
   Tables
-    <$> newTVarIO Nothing
+    <$> getEntropy 16
+    <*> newTVarIO Nothing
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
     <*> newTVarIO Set.empty
@@ -98,6 +103,8 @@ newTables =
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
+    <*> newTVarIO Map.empty
+    <*> newTVarIO Set.empty
 
 neighbours :: Mesh -> IO (Map.Map T.Text T.Text)
 neighbours mesh = do
@@ -192,7 +199,8 @@ pairNeighbours mesh = do
   kept <- readTVarIO mesh.tables.pairs
   now <- systemClock.now
   waiting <- readTVarIO mesh.tables.failures
-  for_ [peer | peer <- Map.keys wanted, Map.notMember peer kept, mesh.own < peer || Map.member peer mesh.machines, all ((<= now) . snd) (Map.lookup peer waiting)] \peer -> do
+  again <- readTVarIO mesh.tables.restarts
+  for_ [peer | peer <- Map.keys wanted, Map.notMember peer kept || Set.member peer again, offers mesh peer, all ((<= now) . snd) (Map.lookup peer waiting)] \peer -> do
     outcome <- trySync do
       (public, private) <- keyPair >>= either (throwIO . userError . show) pure
       previous <- currentKey mesh peer
@@ -213,7 +221,12 @@ pairNeighbours mesh = do
             wait = retryAfter failed
         atomically (modifyTVar' mesh.tables.failures (Map.insert peer (failed, now + wait)))
         mesh.journal.write ("pairing with a neighbour failed: " <> T.pack (show failure) <> "; trying again in " <> T.pack (show wait) <> " s")
-      Right () -> atomically (modifyTVar' mesh.tables.failures (Map.delete peer))
+      Right () -> atomically do
+        modifyTVar' mesh.tables.failures (Map.delete peer)
+        modifyTVar' mesh.tables.restarts (Set.delete peer)
+
+offers :: Mesh -> T.Text -> Bool
+offers mesh peer = mesh.own < peer || Map.member peer mesh.machines
 
 rollBack :: Mesh -> IO ()
 rollBack mesh = do
@@ -253,7 +266,9 @@ identityKey :: Mesh -> T.Text -> IO (Maybe T.Text)
 identityKey mesh peer =
   mesh.wg.privateKey mesh.interface >>= \case
     Left failure -> Nothing <$ mesh.journal.write (describeWgError failure)
-    Right key -> pure (eitherToMaybe (identityProof (T.strip key) peer))
+    Right key -> pure case identityProof (T.strip key) peer of
+      Right proof -> Just proof
+      Left _ -> Nothing
 
 currentKey :: Mesh -> T.Text -> IO (Maybe T.Text)
 currentKey mesh peer =

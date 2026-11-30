@@ -137,6 +137,13 @@ prop_a_peer_whose_candidates_change_is_named = withTests 1 $ property do
   Candidate.shifted before after === ["laptop"]
   Candidate.shifted Map.empty after === []
 
+prop_a_peer_that_starts_again_is_named :: Property
+prop_a_peer_that_starts_again_is_named = withTests 1 $ property do
+  let before = Map.fromList [("laptop", "one"), ("phone", "two"), ("server", ""), ("mac", "three"), ("pad", "four")]
+      after = Map.fromList [("laptop", "one"), ("phone", "five"), ("server", "six"), ("mac", ""), ("tablet", "seven")]
+  Candidate.restarted before after === ["phone", "server"]
+  Candidate.restarted Map.empty after === []
+
 prop_a_failed_pairing_waits_longer_each_time :: Property
 prop_a_failed_pairing_waits_longer_each_time = withTests 1 $ property do
   fmap Candidate.retryAfter [1 .. 7] === [5, 10, 20, 40, 60, 60, 60]

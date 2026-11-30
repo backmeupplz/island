@@ -295,6 +295,19 @@ final pairing = Store<String?>.accum((ctx) {
         }
       }
     }, concurrency: Concurrency.drop)
+    ..on(fellowStartedAgain, (peer) async* {
+      final own = ctx.read(ownKey);
+      final fellow = ctx
+          .read(plan)
+          ?.neighbours
+          .firstWhereOrNull((fellow) => fellow.publicKey == peer);
+      if (own != null &&
+          fellow != null &&
+          (fellow.machine || own.compareTo(peer) < 0)) {
+        retries.remove(peer)?.cancel();
+        fellowPairingDue(ctx, peer);
+      }
+    })
     ..on(fellowPairingDue, (peer) async* {
       retries.remove(peer);
       final made = pairer();
