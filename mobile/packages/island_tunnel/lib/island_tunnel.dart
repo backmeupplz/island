@@ -91,6 +91,20 @@ abstract interface class TunnelNetwork {
   Stream<List<String>> networkChanges();
 }
 
+/// A tunnel that follows home itself (iOS: inside its packet tunnel
+/// extension), so the app only starts it and reads its status.
+abstract interface class TunnelFollowing {
+  Future<bool> follow();
+
+  Future<Object?> status();
+
+  Future<String?> secretRead(String key);
+
+  Future<void> secretWrite(String key, String value);
+
+  Future<void> secretDelete(String key);
+}
+
 abstract interface class TunnelSystem {
   Future<bool> applyChosen(String config, {String? edge});
 
@@ -154,7 +168,7 @@ abstract interface class TunnelPlatform {
 final class IslandTunnel {
   const IslandTunnel();
 
-  static TunnelPlatform platform = const ChannelTunnel();
+  static TunnelPlatform platform = ChannelTunnel.platform;
 
   Future<KeyPair> keyPair() => platform.keyPair();
 
@@ -209,6 +223,19 @@ final class IslandTunnel {
   };
 
   Future<void> down() => platform.down();
+
+  /// Whether the tunnel follows home itself rather than the app.
+  bool get follows => platform is TunnelFollowing;
+
+  Future<bool> follow() => (platform as TunnelFollowing).follow();
+
+  Future<Object?> status() async => switch (platform) {
+    final TunnelFollowing tunnel => await tunnel.status().timeout(
+      answerWithin,
+      onTimeout: () => null,
+    ),
+    _ => null,
+  };
 
   Future<String?> running() =>
       platform.running().timeout(answerWithin, onTimeout: () => null);

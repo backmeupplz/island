@@ -40,10 +40,25 @@ class _IslandAppState extends State<IslandApp> {
       title: "island",
       theme: lightTheme,
       darkTheme: darkTheme,
+      builder: readable,
       home: const _Root(),
     ),
   );
 }
+
+/// Wide windows (iPad, an unfolded phone, a desktop) keep one readable
+/// column in the middle instead of stretching every row across.
+const readableWidth = 640.0;
+
+Widget readable(BuildContext context, Widget? child) => ColoredBox(
+  color: Theme.of(context).scaffoldBackgroundColor,
+  child: Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: readableWidth),
+      child: child,
+    ),
+  ),
+);
 
 class _Root extends StatelessWidget {
   const _Root();
