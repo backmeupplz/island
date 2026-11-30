@@ -12,27 +12,26 @@ class ScreenBody extends StatelessWidget {
   static const double maxWidth = 600;
 
   @override
-  Widget build(BuildContext context) {
-    final side = max<double>(
-      24,
-      (MediaQuery.sizeOf(context).width - maxWidth) / 2,
-    );
-    return SafeArea(
-      child: CustomScrollView(
-        slivers: [
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(side, 8, side, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: spacing,
-                children: children,
+  Widget build(BuildContext context) => SafeArea(
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final side = max<double>(24, (constraints.maxWidth - maxWidth) / 2);
+        return CustomScrollView(
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(side, 8, side, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: spacing,
+                  children: children,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
+          ],
+        );
+      },
+    ),
+  );
 }
