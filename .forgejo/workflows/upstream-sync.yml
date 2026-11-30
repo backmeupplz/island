@@ -1,0 +1,64 @@
+# Hourly: fast-forward `upstream` to purplenoodlesoop/island main, then bring it
+# into `main` through the `upstream-sync` branch (main + a merge of upstream).
+# The PR head is that branch, not `upstream`: a head without .forgejo/ would
+# make Forgejo run upstream's .github workflows on our runners.
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The job's own token starts no workflows: right for `upstream`, which has no .forgejo/.
+      # The sync branch and PR need a user token so our checks run on them.
+      JOB_TOKEN: ${{ github.token }}
+      TOKEN: ${{ secrets.FJ_PUSH_TOKEN }}
+      API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          git init -q work && cd work
+          git config user.name 'Upstream sync'
+          git config user.email 'backmeupplz@noreply.git.borodutch.com'
+          git remote add origin "https://backmeupplz:${TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --no-tags origin main upstream
+          git fetch -q --no-tags https://github.com/purplenoodlesoop/island.git main
+          theirs=$(git rev-parse FETCH_HEAD)
+          # No --force: anything but a fast-forward is refused and fails the job.
+          git push -q "https://x:${JOB_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git" "$theirs:refs/heads/upstream"
+          if git merge-base --is-ancestor "$theirs" origin/main; then
+            echo "main already has upstream $theirs"
+            exit 0
+          fi
+          if git ls-remote --exit-code -q origin refs/heads/upstream-sync > /dev/null; then
+            git fetch -q --no-tags origin upstream-sync
+            git checkout -q -B upstream-sync FETCH_HEAD
+          else
+            git checkout -q -B upstream-sync origin/main
+          fi
+          # main first: a kept or open sync branch must not fall behind it, or its PR conflicts unseen.
+          if ! git merge -q --no-edit origin/main || ! git merge --no-edit -m "Merge upstream ${theirs:0:7}" "$theirs"; then
+            git merge --abort
+            echo "::error::upstream ${theirs:0:7} or main conflicts with upstream-sync; merge them there by hand (FORK.md)"
+            exit 1
+          fi
+          git push -q origin upstream-sync
+          # 409: the sync PR is already open.
+          code=$(jq -n '{head: "upstream-sync", base: "main", title: "Merge upstream",
+            body: "Brings purplenoodlesoop/island `main` (our `upstream` branch) into `main`. Merge it with a merge commit, never squash, so the next sync starts from it."}' |
+            curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' -d @- "$API/pulls")
+          case "$code" in
+            201) echo "opened the sync PR" ;;
+            409) echo "the sync PR is already open" ;;
+            *) echo "::error::creating the sync PR returned HTTP $code"; exit 1 ;;
+          esac
