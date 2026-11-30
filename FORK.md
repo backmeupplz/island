@@ -48,7 +48,8 @@ runs ahead of it.
   `set -a; . .forgejo/app.env; set +a; ISLAND_DEVELOPMENT_TEAM=ACWP4F58HZ nix run .#macos-release`,
   then attach `mobile/build/macos/island-macos.dmg` to the same release as
   `private-island-macos.dmg` and replace the release's `SHA256SUMS` with one
-  that has its line too. Developer ID signing needs an Account Holder's Apple
+  that has its line too (a re-run of the tag workflow rewrites `SHA256SUMS`
+  without it, so add it again after one). Developer ID signing needs an Account Holder's Apple
   ID in Xcode (the team's App Store Connect key is refused cloud Developer ID
   signing).
 - **Android key:** Vaultwarden "Private Island: Android release keystore"
