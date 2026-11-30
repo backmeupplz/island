@@ -62,13 +62,39 @@ final system = Store<TunnelState?>.accum((ctx) {
 
 final following = Store<Status>.accum((ctx) {
   void received(Object data) => statusReceived(ctx, data);
-  final inProcess = !Platform.isAndroid;
-  if (!inProcess) {
+  final inExtension = tunnel(ctx).follows;
+  final inProcess = !Platform.isAndroid && !inExtension;
+  if (Platform.isAndroid) {
     FlutterForegroundTask.addTaskDataCallback(received);
   }
   Timer? ticking;
   var none = false;
   var on = false;
+  var attempts = 0;
+  var retryAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<void> look() async {
+    final read = await tunnel(ctx).status();
+    if (read != null) {
+      attempts = 0;
+      statusReceived(ctx, read);
+      return;
+    }
+    final state = await tunnel(ctx).state();
+    final now = DateTime.now();
+    if (!on || (state?.up ?? false) || now.isBefore(retryAt)) {
+      return;
+    }
+    attempts++;
+    retryAt = now.add(restartBackoff(attempts));
+    note(
+      ctx,
+      "follow",
+      "the tunnel stopped while island is on (the system shows it "
+          "${state?.name ?? "unknown"}): starting it again, attempt $attempts",
+    );
+    await tunnel(ctx).follow();
+  }
+
   Future<void> tick() async {
     switch (await tunnel(ctx).handshakes()) {
       case final Map<String, int> read:
@@ -93,7 +119,7 @@ final following = Store<Status>.accum((ctx) {
   ctx
     ..on(ctx.dispose, (_) async* {
       ticking?.cancel();
-      if (!inProcess) {
+      if (Platform.isAndroid) {
         FlutterForegroundTask.removeTaskDataCallback(received);
       }
     })
@@ -114,7 +140,9 @@ final following = Store<Status>.accum((ctx) {
       if (!on) {
         return;
       }
-      if (inProcess) {
+      if (inExtension) {
+        await look();
+      } else if (inProcess) {
         await tick();
       } else {
         FlutterForegroundTask.sendDataToTask(Status.asked);
@@ -129,7 +157,7 @@ final following = Store<Status>.accum((ctx) {
       if (ctx.current is! StatusRunning) {
         yield const Status.working("Connecting…");
       }
-      if (!inProcess) {
+      if (Platform.isAndroid) {
         await FlutterForegroundTask.requestNotificationPermission();
       }
       if (!await tunnel(ctx).prepare()) {
@@ -139,7 +167,18 @@ final following = Store<Status>.accum((ctx) {
       }
       await tunnel(ctx).setWanted(on: true);
       on = true;
-      if (inProcess) {
+      if (inExtension) {
+        attempts = 0;
+        if (!await tunnel(ctx).follow()) {
+          note(ctx, "follow", "the tunnel did not start");
+        }
+        ticking?.cancel();
+        ticking = Timer.periodic(
+          const Duration(seconds: 5),
+          (_) => unawaited(look()),
+        );
+        unawaited(look());
+      } else if (inProcess) {
         ctx.read(active);
         activeSet(ctx, true);
         ctx
@@ -181,7 +220,7 @@ final following = Store<Status>.accum((ctx) {
       await tunnel(ctx).setWanted(on: false);
       activeSet(ctx, false);
       ticking?.cancel();
-      if (!inProcess) {
+      if (Platform.isAndroid) {
         await FlutterForegroundTask.stopService();
       }
       await tunnel(ctx).down();
@@ -193,7 +232,7 @@ final following = Store<Status>.accum((ctx) {
     await tunnel(ctx).setWanted(on: false);
     activeSet(ctx, false);
     ticking?.cancel();
-    if (!inProcess) {
+    if (Platform.isAndroid) {
       await FlutterForegroundTask.stopService();
     }
     await tunnel(ctx).down();

@@ -24,12 +24,14 @@ enum IslandLog {
         return formatter
     }()
     static let folder: URL? = {
+        #if os(macOS)
         if let task = SecTaskCreateFromSelf(nil),
            let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
            let group = groups.first,
            let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
             return shared
         }
+        #endif
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }

@@ -56,11 +56,35 @@ final class HelperStore implements SecretStore {
   Future<void> delete({required String key}) => _helper.secretDelete(key);
 }
 
+/// Keeps the app's entries where the tunnel that follows home itself reads
+/// them (iOS: the keychain group the app and its extension share).
+final class TunnelStore implements SecretStore {
+  const TunnelStore();
+
+  static const _tunnel = IslandTunnel();
+
+  TunnelFollowing get _following => IslandTunnel.platform as TunnelFollowing;
+
+  @override
+  Future<String?> read({required String key}) => _following.secretRead(key);
+
+  @override
+  Future<void> write({required String key, required String value}) =>
+      _following.secretWrite(key, value);
+
+  @override
+  Future<void> delete({required String key}) => _following.secretDelete(key);
+
+  static bool get used => _tunnel.follows;
+}
+
 class Keeper {
   const Keeper();
 
   static SecretStore store = Platform.isLinux
       ? const HelperStore()
+      : TunnelStore.used
+      ? const TunnelStore()
       : const DeviceStore();
   static const _privateKey = "island.private-key";
   static const _membership = "island.membership";

@@ -35,6 +35,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var agesLogged = Date.distantPast
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        #if os(iOS)
+        Following.shared.start(self, completionHandler)
+        #else
         let given = options?["config"] as? String
         if let given {
             TunnelKeychain.keep(given, account: "config")
@@ -54,6 +57,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(IslandError.badEdge)
             return
         }
+        begin(configuration, text: text, edge: edge, completionHandler)
+        #endif
+    }
+
+    func begin(_ configuration: TunnelConfiguration, text: String, edge: String, _ completionHandler: @escaping (Error?) -> Void) {
         adapter.start(tunnelConfiguration: configuration) { error in
             DispatchQueue.main.async {
                 self.running = error == nil ? configuration : nil
@@ -67,7 +75,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 completionHandler(error)
                 if error == nil {
+                    #if os(macOS)
                     self.watch()
+                    #endif
                     self.look()
                 }
                 if error == nil, let waiting = self.pending {
@@ -80,6 +90,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         IslandLog.record(.tunnel, "stop: \(WgQuick.reason(reason))")
+        #if os(iOS)
+        Following.shared.stop()
+        #endif
         watchdog?.cancel()
         looking?.cancel()
         adapter.stop { _ in completionHandler() }
@@ -88,6 +101,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         lastHeard = Date()
         let message = String(decoding: messageData, as: UTF8.self)
+        #if os(iOS)
+        if Following.shared.answer(message, completionHandler) {
+            return
+        }
+        #endif
         if message == "running" {
             let digest = SHA256.hash(data: Data(runningText.utf8)).map { String(format: "%02x", $0) }.joined()
             completionHandler?(runningText.isEmpty ? nil : Data(digest.utf8))
@@ -117,6 +135,26 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 }
+
+#if os(iOS)
+extension PacketTunnelProvider {
+    override func wake() {
+        IslandLog.record(.tunnel, "the device woke")
+        Following.shared.wake()
+    }
+
+    /// Takes a configuration the follower made, in place when it can.
+    func follow(_ configuration: TunnelConfiguration, text: String) {
+        apply(configuration, text: text) {}
+    }
+
+    /// Sets the whole tunnel again for the follower's watchdog.
+    func restart(why: String) {
+        guard let running else { return }
+        update(running, text: runningText, why: "restarted: \(why)") {}
+    }
+}
+#endif
 
 extension PacketTunnelProvider {
     private func watch() {
@@ -207,7 +245,7 @@ extension PacketTunnelProvider {
         }
     }
 
-    private func apply(_ configuration: TunnelConfiguration, text: String, done: @escaping () -> Void) {
+    fileprivate func apply(_ configuration: TunnelConfiguration, text: String, done: @escaping () -> Void) {
         guard running != nil else {
             IslandLog.record(.tunnel, "apply waits for the tunnel to start")
             pending = configuration
@@ -235,7 +273,7 @@ extension PacketTunnelProvider {
         }
     }
 
-    private func update(_ configuration: TunnelConfiguration, text: String, why: String, done: @escaping () -> Void) {
+    fileprivate func update(_ configuration: TunnelConfiguration, text: String, why: String, done: @escaping () -> Void) {
         adapter.update(tunnelConfiguration: configuration) { error in
             DispatchQueue.main.async {
                 if let error {
@@ -318,6 +356,9 @@ enum TunnelKeychain {
     }
 
     private static func shared(_ account: String) -> Kept {
+        #if os(iOS)
+        return .found(nil)
+        #else
         guard let task = SecTaskCreateFromSelf(nil),
               let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String],
               let group = groups.first(where: { $0.hasSuffix(".org.purplenoodlesoop.island.shared") })
@@ -342,6 +383,7 @@ enum TunnelKeychain {
             return .unreadable
         }
         return .found(text)
+        #endif
     }
 }
 
@@ -608,12 +650,14 @@ enum IslandLog {
         return formatter
     }()
     static let folder: URL? = {
+        #if os(macOS)
         if let task = SecTaskCreateFromSelf(nil),
            let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
            let group = groups.first,
            let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
             return shared
         }
+        #endif
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }

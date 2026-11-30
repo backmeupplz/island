@@ -1,0 +1,5 @@
+// The app's name and identifiers. A deployment that ships its own signed
+// build changes these; the extension's identifier and the shared keychain
+// group follow from ISLAND_BUNDLE_ID.
+ISLAND_DISPLAY_NAME = island
+ISLAND_BUNDLE_ID = org.purplenoodlesoop.island
