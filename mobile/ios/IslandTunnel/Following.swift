@@ -18,8 +18,26 @@ final class Following {
     private var starts = 0
     private var monitor: NWPathMonitor?
     private let sites = NetworkSites()
+    // One configuration reaches the tunnel at a time, each worked out from
+    // the one before: the newest waits here while another is applied.
+    private var applying = false
+    private var queued: (text: String, edge: String)?
 
+    // Network Extension calls start and stop on its own queue; every other
+    // touch of this state is on main.
     func start(_ provider: PacketTunnelProvider, _ completion: @escaping (Error?) -> Void) {
+        DispatchQueue.main.async { self.follow(provider, completion) }
+    }
+
+    func stop() {
+        if Thread.isMainThread {
+            halt()
+        } else {
+            DispatchQueue.main.sync { halt() }
+        }
+    }
+
+    private func follow(_ provider: PacketTunnelProvider, _ completion: @escaping (Error?) -> Void) {
         self.provider = provider
         whenStarted = completion
         starts += 1
@@ -47,8 +65,10 @@ final class Following {
         watching.start(queue: .main)
     }
 
-    func stop() {
+    private func halt() {
         whenStarted = nil
+        applying = false
+        queued = nil
         monitor?.cancel()
         monitor = nil
         sites.reset()
@@ -101,7 +121,7 @@ final class Following {
         case IslandHostApply:
             DispatchQueue.main.async { self.applied(first, edge: second ?? "") }
         case IslandHostRestart:
-            DispatchQueue.main.async { self.provider?.restart(why: first) }
+            DispatchQueue.main.async { self.restart(first) }
         case IslandHostLogError:
             IslandLog.record(IslandLog.Category(rawValue: first) ?? .follow, second ?? "", error: true)
         default:
@@ -111,17 +131,47 @@ final class Following {
     }
 
     private func applied(_ text: String, edge: String) {
+        guard !applying else {
+            queued = (text, edge)
+            return
+        }
         guard let provider, let configuration = WgQuick.configuration(text) else {
             IslandLog.record(.follow, "the follower made a configuration the tunnel cannot read", error: true)
             return
         }
+        applying = true
+        let start = starts
         TunnelKeychain.keep(edge.isEmpty ? nil : edge, account: "edge")
         _ = WireGuardAdapter.filterEdge(edge)
         if let waiting = whenStarted {
             whenStarted = nil
-            provider.begin(configuration, text: text, edge: edge, waiting)
+            provider.begin(configuration, text: text, edge: edge) { error in
+                waiting(error)
+                self.next(took: true, start)
+            }
         } else {
-            provider.follow(configuration, text: text)
+            provider.follow(configuration, text: text) { self.next(took: $0, start) }
+        }
+    }
+
+    private func restart(_ why: String) {
+        guard !applying, let provider else { return }
+        applying = true
+        let start = starts
+        provider.restart(why: why) { self.next(took: true, start) }
+    }
+
+    /// Applies the configuration that waited, or, when none did, tells the
+    /// follower the tunnel did not take the last one. A tunnel stopped and
+    /// started since has nothing to wait for.
+    private func next(took: Bool, _ start: Int) {
+        guard start == starts else { return }
+        applying = false
+        if let (text, edge) = queued {
+            queued = nil
+            applied(text, edge: edge)
+        } else if !took {
+            applyFailed("the system did not take the tunnel's new configuration")
         }
     }
 

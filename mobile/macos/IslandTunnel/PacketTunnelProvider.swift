@@ -82,12 +82,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 if error == nil, let waiting = self.pending {
                     self.pending = nil
-                    let text = self.pendingText
-                    self.apply(waiting, text: text) {
-                        #if os(iOS)
-                        self.taken(text)
-                        #endif
-                    }
+                    self.apply(waiting, text: self.pendingText) {}
                 }
             }
         }
@@ -148,22 +143,16 @@ extension PacketTunnelProvider {
         Following.shared.wake()
     }
 
-    /// Takes a configuration the follower made, in place when it can.
-    func follow(_ configuration: TunnelConfiguration, text: String) {
-        apply(configuration, text: text) { self.taken(text) }
-    }
-
-    /// Tells the follower when the running tunnel is not the one it handed over.
-    fileprivate func taken(_ text: String) {
-        if running != nil, runningText != text {
-            Following.shared.applyFailed("the system did not take the tunnel's new configuration")
-        }
+    /// Takes a configuration the follower made, in place when it can, and
+    /// tells `done` whether the tunnel runs it (or keeps it for its start).
+    func follow(_ configuration: TunnelConfiguration, text: String, done: @escaping (Bool) -> Void) {
+        apply(configuration, text: text) { done(self.running == nil || self.runningText == text) }
     }
 
     /// Sets the whole tunnel again for the follower's watchdog.
-    func restart(why: String) {
-        guard let running else { return }
-        update(running, text: runningText, why: "restarted: \(why)") {}
+    func restart(why: String, done: @escaping () -> Void) {
+        guard let running else { return done() }
+        update(running, text: runningText, why: "restarted: \(why)", done: done)
     }
 }
 #endif
