@@ -27,3 +27,5 @@ Two kinds of change:
 
 Our builds ship as **Private Island** (working name). Our island's hub and edge run on
 hetzner-main; MagicDNS names are `<name>.i.bdut.ch`.
+
+Upstream intro issue for all our planned PRs: https://github.com/purplenoodlesoop/island/issues/1
