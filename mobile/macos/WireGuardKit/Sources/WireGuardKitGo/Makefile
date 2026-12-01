@@ -20,6 +20,7 @@ GOARCH_arm64 := arm64
 GOARCH_x86_64 := amd64
 GOOS_macosx := darwin
 GOOS_iphoneos := ios
+GOOS_iphonesimulator := ios
 
 build: $(DESTDIR)/libwg-go.a
 version-header: $(DESTDIR)/wireguard-go-version.h
@@ -29,6 +30,7 @@ export GOROOT := $(BUILDDIR)/goroot
 export TMPDIR := $(BUILDDIR)/tmp
 export GOCACHE := $(BUILDDIR)/gocache
 export GOPATH := $(BUILDDIR)/gopath
+export GOFLAGS := -modcacherw
 $(GOROOT)/.prepared:
 	[ -n "$(REAL_GOROOT)" ]
 	mkdir -p "$(GOROOT)" "$(TMPDIR)" "$(GOCACHE)" "$(GOPATH)"
@@ -42,7 +44,7 @@ $(BUILDDIR)/libwg-go-$(1).a: export CGO_CFLAGS := $(CFLAGS_PREFIX) $(ARCH)
 $(BUILDDIR)/libwg-go-$(1).a: export CGO_LDFLAGS := $(CFLAGS_PREFIX) $(ARCH)
 $(BUILDDIR)/libwg-go-$(1).a: export GOOS := $(GOOS_$(PLATFORM_NAME))
 $(BUILDDIR)/libwg-go-$(1).a: export GOARCH := $(GOARCH_$(1))
-$(BUILDDIR)/libwg-go-$(1).a: $(GOROOT)/.prepared go.mod $(wildcard *.go *.c *.h)
+$(BUILDDIR)/libwg-go-$(1).a: $(GOROOT)/.prepared go.mod $(wildcard *.go *.c *.h */*.go */*/*.go)
 	go build -ldflags=-w -trimpath -v -o "$(BUILDDIR)/libwg-go-$(1).a" -buildmode c-archive
 	rm -f "$(BUILDDIR)/libwg-go-$(1).h"
 endef

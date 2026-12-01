@@ -44,7 +44,7 @@ There are three roles:
   new devices and relays signed rosters, key offers and the hub's directory.
   Devices reach it over a WireGuard peer limited to the edge's own address,
   so no member traffic can flow through it.
-- **Members** are your devices: the app on Android, macOS and Linux, or the
+- **Members** are your devices: the app on Android, iOS, macOS and Linux, or the
   `island` command on any Linux machine. Each keeps one WireGuard interface
   with the hub as its main peer. Two members that have agreed a key talk
   directly; otherwise their traffic goes through the hub.
@@ -209,7 +209,7 @@ approve (or the recovery phrase) approve it on Your devices, or with
 
 ## Building the apps
 
-The app is one Flutter project for Android, macOS and Linux, in `mobile/`.
+The app is one Flutter project for Android, iOS, macOS and Linux, in `mobile/`.
 Built as it is, it is the public app: it knows no island, and joins one from
 an invitation, whose digest pins the network descriptor it fetches from the
 edge. The edge serves that descriptor from a file in the same form as
@@ -245,6 +245,14 @@ offered for approval rather than taken.
   from Nix. Set `ISLAND_KEYSTORE`, `ISLAND_KEYSTORE_PASSWORD`,
   `ISLAND_KEY_ALIAS` and `ISLAND_KEY_PASSWORD` to sign with your own key;
   without them it signs with the debug key.
+- **iOS and iPadOS:** on a Mac with Xcode, `xcodegen` and CocoaPods. From
+  `mobile/`: `flutter pub get`, then in `ios/` `xcodegen generate` and
+  `pod install`, then open `ios/Runner.xcworkspace` (or `flutter build ios`).
+  The VPN runs as a packet tunnel app extension that also follows home
+  itself, since iOS suspends the app. Set `ISLAND_DEVELOPMENT_TEAM`, and
+  `ISLAND_BUNDLE_ID` and `ISLAND_DISPLAY_NAME` in
+  `ios/Runner/Configs/AppInfo.xcconfig` for your own build; the extension is
+  `<bundle id>.tunnel`. The tunnel does not run in the Simulator.
 - **macOS:** `nix run .#macos-app` on a Mac with Xcode. The VPN runs as a
   Network Extension system extension, which must be signed by an Apple
   developer team: set `ISLAND_DEVELOPMENT_TEAM` to your team ID. This build
@@ -318,7 +326,7 @@ CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-st
 | --- | --- |
 | `proto/` | The gRPC contract |
 | `backend/` | Haskell: the coordinator, the hub agent and the `island` CLI |
-| `mobile/` | Flutter: the app for Android, macOS and Linux |
+| `mobile/` | Flutter: the app for Android, iOS, macOS and Linux |
 | `nix/` | Builds, checks and tasks, one file per concern |
 | `nixos/module.nix` | The NixOS modules: coordinator, agent and the app's tunnel helper |
 
@@ -326,7 +334,6 @@ CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-st
 
 island is young. Expect rough edges and breaking changes. Not done yet:
 
-- no iOS app;
 - the Linux app is built for x86_64 only;
 - a fixed machine behind the hub's router is reached through the hub, and
   only from the local network while the hub is down;
