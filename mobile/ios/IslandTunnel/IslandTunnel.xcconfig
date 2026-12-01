@@ -1,0 +1,4 @@
+// The extension takes the app's version and identifiers, but none of the app's
+// plugins: no Flutter engine runs in it.
+#include "../Flutter/Generated.xcconfig"
+#include "../Runner/Configs/AppInfo.xcconfig"

@@ -1,42 +1,26 @@
-import FlutterMacOS
 import Foundation
 import Network
 
-final class Sites: NSObject, FlutterStreamHandler {
+/// The device's addresses, each with its interface and a count of how often
+/// that interface changed network ("address name#generation"), published once
+/// they settle. The app's network watcher and the iOS extension share it.
+final class NetworkSites {
     static let settle: TimeInterval = 0.3
-    private var monitor: NWPathMonitor?
-    private var sink: FlutterEventSink?
     private var reported: [String]?
     private var pending: DispatchWorkItem?
     private var present: [String: String] = [:]
     private var generations: [String: Int] = [:]
 
-    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
-        stop()
-        sink = events
-        let watching = NWPathMonitor()
-        watching.pathUpdateHandler = { [weak self] path in self?.followed(path) }
-        monitor = watching
-        watching.start(queue: .main)
-        return nil
-    }
-
-    func onCancel(withArguments arguments: Any?) -> FlutterError? {
-        stop()
-        return nil
-    }
-
-    private func stop() {
+    func reset() {
         pending?.cancel()
         pending = nil
-        monitor?.cancel()
-        monitor = nil
-        sink = nil
         reported = nil
         present = [:]
     }
 
-    private func followed(_ path: NWPath) {
+    /// Takes a path update on the main queue and calls publish with the new
+    /// list once it settles and differs from the last one.
+    func followed(_ path: NWPath, publish: @escaping ([String]) -> Void) {
         let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
         let now: [String: String] = path.status == .satisfied
             ? Dictionary(path.availableInterfaces.map { ($0.name, gateways) }, uniquingKeysWith: { first, _ in first })
@@ -45,24 +29,19 @@ final class Sites: NSObject, FlutterStreamHandler {
             generations[name, default: 0] += 1
         }
         present = now
-        changed()
-    }
-
-    private func changed() {
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.publish() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let sites = Self.addresses().map { site in
+                let name = site.split(separator: " ").last.map(String.init) ?? ""
+                return "\(site)#\(self.generations[name, default: 0])"
+            }
+            guard sites != self.reported else { return }
+            self.reported = sites
+            publish(sites)
+        }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle, execute: work)
-    }
-
-    private func publish() {
-        let now = Self.addresses().map { site in
-            let name = site.split(separator: " ").last.map(String.init) ?? ""
-            return "\(site)#\(generations[name, default: 0])"
-        }
-        guard now != reported else { return }
-        reported = now
-        sink?(now)
     }
 
     static func addresses() -> [String] {

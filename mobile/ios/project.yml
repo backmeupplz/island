@@ -1,0 +1,118 @@
+# The iOS project: `xcodegen generate` in mobile/ios writes Runner.xcodeproj.
+name: Runner
+options:
+  bundleIdPrefix: org.purplenoodlesoop
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  # CocoaPods (for flutter_foreground_task) cannot read an empty package list
+  # on a legacy target.
+  postGenCommand: perl -0pi -e 's/\t+packageProductDependencies = \(\n\t+\);\n//g' Runner.xcodeproj/project.pbxproj
+configs:
+  Debug: debug
+  Profile: release
+  Release: release
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: $(ISLAND_DEVELOPMENT_TEAM)
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    ENABLE_BITCODE: NO
+    CURRENT_PROJECT_VERSION: $(FLUTTER_BUILD_NUMBER)
+    MARKETING_VERSION: $(FLUTTER_BUILD_NAME)
+    VERSIONING_SYSTEM: apple-generic
+packages:
+  FlutterGeneratedPluginSwiftPackage:
+    path: Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage
+  WireGuardKit:
+    path: ../macos/WireGuardKit
+targets:
+  Runner:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Flutter/Debug.xcconfig
+      Profile: Flutter/Release.xcconfig
+      Release: Flutter/Release.xcconfig
+    sources:
+      - path: Runner
+        excludes: [Configs]
+      - path: Flutter/AppFrameworkInfo.plist
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ISLAND_BUNDLE_ID)
+        PRODUCT_NAME: Runner
+        INFOPLIST_FILE: Runner/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Runner/Runner.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: Runner/Runner-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
+    dependencies:
+      - package: FlutterGeneratedPluginSwiftPackage
+      - target: IslandTunnel
+        embed: true
+    preBuildScripts:
+      - name: Run Script
+        script: /bin/sh "$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh" build
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Thin Binary
+        script: /bin/sh "$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh" embed_and_thin
+        inputFiles: ["${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"]
+        basedOnDependencyAnalysis: false
+  IslandTunnel:
+    type: app-extension
+    platform: iOS
+    configFiles:
+      Debug: IslandTunnel/IslandTunnel.xcconfig
+      Profile: IslandTunnel/IslandTunnel.xcconfig
+      Release: IslandTunnel/IslandTunnel.xcconfig
+    sources:
+      - path: IslandTunnel
+        excludes: ["*.xcconfig"]
+      - path: ../macos/IslandTunnel/PacketTunnelProvider.swift
+        group: IslandTunnel
+      - path: ../packages/island_tunnel/darwin/island_tunnel/Sources/island_tunnel/NetworkSites.swift
+        group: IslandTunnel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ISLAND_BUNDLE_ID).tunnel
+        PRODUCT_NAME: IslandTunnel
+        INFOPLIST_FILE: IslandTunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: IslandTunnel/IslandTunnel.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: IslandTunnel/IslandFollow.h
+        OTHER_LDFLAGS: ["$(inherited)", "-lresolv"]
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]
+    dependencies:
+      - target: WireGuardGoBridgeiOS
+      - package: WireGuardKit
+  WireGuardGoBridgeiOS:
+    type: ""
+    platform: iOS
+    legacy:
+      toolPath: /bin/sh
+      arguments: -c "make $(ACTION)"
+      workingDirectory: $(PROJECT_DIR)/WireGuardGo
+      passSettings: true
+schemes:
+  Runner:
+    build:
+      targets:
+        Runner: all
+      preActions:
+        - name: Run Prepare Flutter Framework Script
+          script: /bin/sh "$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh" prepare
+          settingsTarget: Runner
+    run:
+      config: Debug
+      customLLDBInit: $(SRCROOT)/Flutter/ephemeral/flutter_lldbinit
+    test:
+      config: Debug
+      customLLDBInit: $(SRCROOT)/Flutter/ephemeral/flutter_lldbinit
+    profile:
+      config: Profile
+    archive:
+      config: Release
