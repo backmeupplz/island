@@ -1,0 +1,7 @@
+// The app's name and identifiers. A deployment that ships its own signed
+// build changes these; the extension's identifier and the shared keychain
+// group follow from ISLAND_BUNDLE_ID.
+// Fork-only: our build ships as Private Island.
+ISLAND_DISPLAY_NAME = Private Island
+ISLAND_BUNDLE_ID = app.privateisland
+ISLAND_DEVELOPMENT_TEAM = ACWP4F58HZ

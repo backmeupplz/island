@@ -55,6 +55,8 @@ final joining = Store<Joining>.accum((ctx) {
           yield Joining.failed(
             Platform.isMacOS
                 ? "macOS didn't add $appName's network extension. Try again."
+                : Platform.isIOS
+                ? "iOS didn't allow the VPN. Try again to allow it."
                 : "Android didn't allow the VPN. Try again to allow it.",
           );
           return;
@@ -66,7 +68,11 @@ final joining = Store<Joining>.accum((ctx) {
           );
           return;
         }
-        await device.apply(planned.config, edge: at.edgeAddress);
+        if (device.follows) {
+          await device.follow();
+        } else {
+          await device.apply(planned.config, edge: at.edgeAddress);
+        }
         heldChanged(
           ctx,
           Held.member(

@@ -1,9 +1,16 @@
+import "dart:convert";
+import "dart:io";
+
 import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 final class ChannelTunnel
     implements TunnelPlatform, TunnelSystem, TunnelExtension, TunnelNetwork {
   const ChannelTunnel();
+
+  /// The channel on iOS, where the extension follows home itself.
+  static TunnelPlatform get platform =>
+      Platform.isIOS ? const FollowingChannelTunnel() : const ChannelTunnel();
 
   static const _channel = MethodChannel("island/tunnel");
   static const _network = EventChannel("island/network");
@@ -235,4 +242,33 @@ final class ChannelTunnel
       return "";
     }
   }
+}
+
+final class FollowingChannelTunnel extends ChannelTunnel
+    implements TunnelFollowing {
+  const FollowingChannelTunnel();
+
+  static const _channel = MethodChannel("island/tunnel");
+
+  @override
+  Future<bool> follow() async =>
+      await _channel.invokeMethod<bool>("follow") ?? false;
+
+  @override
+  Future<Object?> status() async {
+    final text = await _channel.invokeMethod<String>("status");
+    return text == null ? null : jsonDecode(text);
+  }
+
+  @override
+  Future<String?> secretRead(String key) =>
+      _channel.invokeMethod<String>("secretRead", key);
+
+  @override
+  Future<void> secretWrite(String key, String value) => _channel
+      .invokeMethod<void>("secretWrite", {"key": key, "value": value});
+
+  @override
+  Future<void> secretDelete(String key) =>
+      _channel.invokeMethod<void>("secretDelete", key);
 }

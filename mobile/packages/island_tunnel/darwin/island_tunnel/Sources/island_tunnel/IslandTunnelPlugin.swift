@@ -1,6 +1,11 @@
+#if os(macOS)
 import AppKit
-import CryptoKit
 import FlutterMacOS
+#else
+import Flutter
+import UIKit
+#endif
+import CryptoKit
 import Foundation
 import LocalAuthentication
 import NetworkExtension
@@ -9,7 +14,11 @@ import Security
 public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     static let appIdentifier = Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island"
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "island"
+    #if os(macOS)
     static let extensionIdentifier = "\(appIdentifier).tunnel.system"
+    #else
+    static let extensionIdentifier = "\(appIdentifier).tunnel"
+    #endif
     static let kemLifetime: TimeInterval = 120
     static let lockQueue = DispatchQueue(label: "org.purplenoodlesoop.island.lock", qos: .userInitiated)
     static let wantedKey = "island.wanted"
@@ -19,9 +28,14 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     private var migrated = false
 
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: registrar.messenger)
+        #if os(macOS)
+        let messenger = registrar.messenger
+        #else
+        let messenger = registrar.messenger()
+        #endif
+        let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: messenger)
         registrar.addMethodCallDelegate(IslandTunnelPlugin(), channel: channel)
-        FlutterEventChannel(name: "island/network", binaryMessenger: registrar.messenger).setStreamHandler(Sites())
+        FlutterEventChannel(name: "island/network", binaryMessenger: messenger).setStreamHandler(Sites())
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -71,7 +85,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         case "lockVerify":
             let arguments = call.arguments as? [String: Any]
             let bytes = { (name: String) in (arguments?[name] as? FlutterStandardTypedData)?.data }
-            guard #available(macOS 26.0, *) else {
+            guard #available(macOS 26.0, iOS 26.0, *) else {
                 result(false)
                 return
             }
@@ -84,7 +98,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             ))
         case "lockPublicFromSeeds":
             let seeds = (call.arguments as? FlutterStandardTypedData)?.data
-            guard #available(macOS 26.0, *) else {
+            guard #available(macOS 26.0, iOS 26.0, *) else {
                 Self.wipe(seeds)
                 result(FlutterError(code: "lock", message: "the lock key needs macOS 26", details: nil))
                 return
@@ -93,7 +107,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         case "lockSignWithSeeds":
             let arguments = call.arguments as? [String: Any]
             let seeds = (arguments?["seeds"] as? FlutterStandardTypedData)?.data
-            guard #available(macOS 26.0, *), let message = (arguments?["message"] as? FlutterStandardTypedData)?.data else {
+            guard #available(macOS 26.0, iOS 26.0, *), let message = (arguments?["message"] as? FlutterStandardTypedData)?.data else {
                 Self.wipe(seeds)
                 result(FlutterError(code: "lock", message: "signing with seeds needs macOS 26 and a message", details: nil))
                 return
@@ -147,11 +161,27 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                     DispatchQueue.main.async { result(text) }
                 }
             }
+        #if os(macOS)
         case "extension":
             result(Activation.shared.shown)
         case "openApproval":
             Activation.openApproval()
             result(nil)
+        #else
+        case "follow":
+            Task { result(await self.follow()) }
+        case "status":
+            Task { result(await self.message("status")) }
+        case "secretRead":
+            result(Keeper.read(call.arguments as? String ?? ""))
+        case "secretWrite":
+            let arguments = call.arguments as? [String: Any]
+            result(Keeper.write(arguments?["key"] as? String ?? "", arguments?["value"] as? String))
+            reloadSoon()
+        case "secretDelete":
+            result(Keeper.write(call.arguments as? String ?? "", nil))
+            reloadSoon()
+        #endif
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -177,7 +207,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
 
     private func kemKeyPair() -> Any {
         dropStaleKem()
-        guard #available(macOS 26.0, *) else {
+        guard #available(macOS 26.0, iOS 26.0, *) else {
             return FlutterError(code: "kem", message: "ML-KEM needs macOS 26", details: nil)
         }
         do {
@@ -193,7 +223,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
 
     private func kemDecapsulate(handle: Int?, ciphertext: Data?) -> Any {
         let stored = handle.flatMap { kemKeys.removeValue(forKey: $0) }
-        guard #available(macOS 26.0, *), let key = stored?.key as? MLKEM768.PrivateKey, let ciphertext else {
+        guard #available(macOS 26.0, iOS 26.0, *), let key = stored?.key as? MLKEM768.PrivateKey, let ciphertext else {
             dropStaleKem()
             return FlutterError(code: "kem", message: "no such ML-KEM key", details: nil)
         }
@@ -207,7 +237,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func kemEncapsulate(_ key: Data?) -> Any {
-        guard #available(macOS 26.0, *) else {
+        guard #available(macOS 26.0, iOS 26.0, *) else {
             return FlutterError(code: "kem", message: "ML-KEM needs macOS 26", details: nil)
         }
         guard let key, key.count == 1184 else {
@@ -225,14 +255,14 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func lockPublic() -> Any? {
-        guard #available(macOS 26.0, *), case .success(let keys?) = Lock.publicKeys() else {
+        guard #available(macOS 26.0, iOS 26.0, *), case .success(let keys?) = Lock.publicKeys() else {
             return nil
         }
         return keys
     }
 
     private func lockCreate(result: @escaping FlutterResult) {
-        guard #available(macOS 26.0, *) else {
+        guard #available(macOS 26.0, iOS 26.0, *) else {
             result(FlutterError(code: "lock", message: "the lock key needs macOS 26", details: nil))
             return
         }
@@ -249,7 +279,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func lockSign(message: Data?, reason: String?, result: @escaping FlutterResult) {
-        guard #available(macOS 26.0, *) else {
+        guard #available(macOS 26.0, iOS 26.0, *) else {
             result(FlutterError(code: "lock", message: "the lock key needs macOS 26", details: nil))
             return
         }
@@ -273,7 +303,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
-    @available(macOS 26.0, *)
+    @available(macOS 26.0, iOS 26.0, *)
     private static func fromSeeds(_ seeds: Data?, use: (Lock) -> Any) -> Any {
         defer { wipe(seeds) }
         guard let seeds, seeds.count == 64, let lock = Lock.decoded(seeds) else {
@@ -305,6 +335,14 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
+    #if os(iOS)
+    private func copySecret(_ text: String, after seconds: Int) {
+        UIPasteboard.general.setItems(
+            [[UIPasteboard.typeAutomatic: text]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(TimeInterval(seconds))]
+        )
+    }
+    #else
     private func copySecret(_ text: String, after seconds: Int) {
         let pasteboard = NSPasteboard.general
         let item = NSPasteboardItem()
@@ -320,8 +358,9 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             }
         }
     }
+    #endif
 
-    @available(macOS 26.0, *)
+    @available(macOS 26.0, iOS 26.0, *)
     private static func signed(_ message: Data, by lock: Lock) -> Any {
         do {
             return [
@@ -382,9 +421,11 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func manager(save: Bool) async -> NETunnelProviderManager? {
+        #if os(macOS)
         guard await Activation.shared.ready() else {
             return nil
         }
+        #endif
         await migrate()
         if let found = await existing(), !save {
             return found
@@ -422,9 +463,11 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         guard let manager = await manager(save: true),
               let session = manager.connection as? NETunnelProviderSession
         else {
+            #if os(macOS)
             if case .failed(let reason, let detail) = Activation.shared.phase {
                 return FlutterError(code: "tunnel", message: "\(reason) \(detail)", details: nil)
             }
+            #endif
             return FlutterError(code: "tunnel", message: "the VPN configuration could not be saved", details: nil)
         }
         for _ in 0..<50 where session.status == .disconnecting {
@@ -470,7 +513,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func lastError() async -> String? {
-        guard #available(macOS 13.0, *), let connection = await existing()?.connection else {
+        guard #available(macOS 13.0, iOS 16.0, *), let connection = await existing()?.connection else {
             return nil
         }
         return await withCheckedContinuation { continuation in
@@ -517,12 +560,16 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
 
 enum Entitled {
     static func group(_ suffix: String) -> String? {
+        #if os(iOS)
+        return nil
+        #else
         guard let task = SecTaskCreateFromSelf(nil),
               let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
         else {
             return nil
         }
         return groups.first { $0.hasSuffix(suffix) }
+        #endif
     }
 }
 
@@ -578,7 +625,7 @@ enum LockFailure: Error, CustomStringConvertible {
     }
 }
 
-@available(macOS 26.0, *)
+@available(macOS 26.0, iOS 26.0, *)
 struct Lock {
     static let legacyAccount = "lock"
     static let securedAccount = "lock-v2"
@@ -846,3 +893,113 @@ struct Lock {
             && mlDsa.isValidSignature(mlDsaSignature, for: message)
     }
 }
+
+#if os(iOS)
+extension IslandTunnelPlugin {
+    /// Starts the tunnel, which follows home itself from the extension, or has
+    /// a running one read the kept entries again.
+    func follow() async -> Any? {
+        if let found = await existing(), let session = found.connection as? NETunnelProviderSession,
+           [.connected, .connecting, .reasserting].contains(session.status) {
+            _ = await message("reload")
+            return true
+        }
+        guard Self.wanted else {
+            IslandLog.record(.follow, "not starting the tunnel: the owner turned island off")
+            return false
+        }
+        guard let manager = await manager(save: true), let session = manager.connection as? NETunnelProviderSession else {
+            return FlutterError(code: "tunnel", message: "the VPN configuration could not be saved", details: nil)
+        }
+        for _ in 0..<50 where session.status == .disconnecting {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        do {
+            try session.startVPNTunnel(options: nil)
+            IslandLog.record(.tunnel, "start asked while the system showed \(Self.named(session.status))")
+            return true
+        } catch {
+            IslandLog.record(.tunnel, "starting the tunnel failed: \(error.localizedDescription)", error: true)
+            return FlutterError(code: "tunnel", message: error.localizedDescription, details: nil)
+        }
+    }
+
+    /// Sends the running extension a message and returns its answer as text.
+    func message(_ text: String) async -> String? {
+        guard let session = await existing()?.connection as? NETunnelProviderSession,
+              [.connected, .reasserting].contains(session.status)
+        else {
+            return nil
+        }
+        return await withCheckedContinuation { continuation in
+            do {
+                try session.sendProviderMessage(Data(text.utf8)) { data in
+                    continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) })
+                }
+            } catch {
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    /// The extension reads the kept entries again once the app's writes settle.
+    func reloadSoon() {
+        Self.reload?.cancel()
+        let work = DispatchWorkItem { Task { _ = await self.message("reload") } }
+        Self.reload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private static var reload: DispatchWorkItem?
+}
+
+/// The app's kept entries (lib/island/keeper.dart) on iOS: the keychain group
+/// both the app and the extension list first, readable after the first unlock
+/// so the extension can follow home while the device is locked.
+enum Keeper {
+    static let service = "org.purplenoodlesoop.island.keeper"
+
+    static func item(_ name: String) -> [CFString: Any] {
+        [
+            kSecClass: kSecClassGenericPassword,
+            kSecUseDataProtectionKeychain: true,
+            kSecAttrService: service,
+            kSecAttrAccount: name,
+            kSecAttrSynchronizable: false,
+        ]
+    }
+
+    static func read(_ name: String) -> Any? {
+        var query = item(name)
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound {
+            return nil
+        }
+        guard status == errSecSuccess, let data = found as? Data else {
+            return FlutterError(code: "keeper", message: "the keychain could not be read: \(status)", details: nil)
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func write(_ name: String, _ value: String?) -> Any? {
+        guard let value else {
+            let status = SecItemDelete(item(name) as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+                ? nil
+                : FlutterError(code: "keeper", message: "the keychain could not delete: \(status)", details: nil)
+        }
+        let update: [CFString: Any] = [
+            kSecValueData: Data(value.utf8),
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(item(name) as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(item(name).merging(update) { $1 } as CFDictionary, nil)
+        }
+        return status == errSecSuccess ? nil : FlutterError(code: "keeper", message: "the keychain could not keep: \(status)", details: nil)
+    }
+}
+#endif
