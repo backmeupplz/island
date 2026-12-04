@@ -388,10 +388,12 @@ prop_sealing_matches_the_reference = withTests 1 $ property do
   let shared = ByteString.pack [0 .. 31]
       plain = TE.encodeUtf8 "island sealed enrolment test, longer than one block of thirty-two bytes"
       sealed = seal shared "island/v1 enrol request" plain
-  TE.decodeUtf8 (Base64.encode sealed) === "4zuRLDBCTVEVYxPSkDM9uxjxcGr5MHYLy6PbC+HfyuvXcrVP+c5a5wbixTm/+g7HMso1JrjCn7eSaR+np9zGAirZXP3bhmNhwnXUfo83wRpj9z/NJEK0mwe/yb1jvR+RNHVwhIYs3g=="
+  TE.decodeUtf8 (Base64.encode sealed) === "S+8GoAL0CseGAUqPxt/lcdrziKelFQMMTee01rGX/wJr681J1ceEPa8mXByR88FM9/F3FZBmuYLkxNWZfWe/5LmhuT9eWhH7gAuGBZxFOO3k2Fljgn/Z"
   unseal shared "island/v1 enrol request" sealed === Just plain
   unseal shared "island/v1 enrol reply" sealed === Nothing
   unseal shared "island/v1 enrol request" (ByteString.map (+ 1) sealed) === Nothing
+  unseal shared "island/v1 enrol request" (ByteString.take 15 sealed) === Nothing
+  TE.decodeUtf8 (Base64.encode (seal shared "island/v1 enrol request" mempty)) === "cWrYyMeyV69xzsL00HWroQ=="
 
 prop_sealing_roundtrips :: Property
 prop_sealing_roundtrips = property do

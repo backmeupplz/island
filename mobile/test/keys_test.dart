@@ -15,7 +15,7 @@ void main() {
     final sealed = shared.sealed("island/v1 enrol request", plain);
     expect(
       base64Encode(sealed),
-      "4zuRLDBCTVEVYxPSkDM9uxjxcGr5MHYLy6PbC+HfyuvXcrVP+c5a5wbixTm/+g7HMso1JrjCn7eSaR+np9zGAirZXP3bhmNhwnXUfo83wRpj9z/NJEK0mwe/yb1jvR+RNHVwhIYs3g==",
+      "S+8GoAL0CseGAUqPxt/lcdrziKelFQMMTee01rGX/wJr681J1ceEPa8mXByR88FM9/F3FZBmuYLkxNWZfWe/5LmhuT9eWhH7gAuGBZxFOO3k2Fljgn/Z",
     );
     expect(shared.opened("island/v1 enrol request", sealed), plain);
     expect(shared.opened("island/v1 enrol reply", sealed), isNull);
@@ -26,6 +26,13 @@ void main() {
       ),
       isNull,
     );
+    expect(
+      shared.opened("island/v1 enrol request", sealed.sublist(0, 15)),
+      isNull,
+    );
+    final empty = shared.sealed("island/v1 enrol request", const []);
+    expect(base64Encode(empty), "cWrYyMeyV69xzsL00HWroQ==");
+    expect(shared.opened("island/v1 enrol request", empty), isEmpty);
   });
 
   test("an offer's proof matches the hub's", () {
