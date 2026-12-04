@@ -82,7 +82,6 @@ test-suite island-core-test
     hs-source-dirs:   test
     main-is:          Main.hs
     ghc-options:      -threaded
-    default-extensions: TemplateHaskell
     build-depends:
         base,
         base16-bytestring,
@@ -101,7 +100,6 @@ test-suite island-core-netlink-test
     hs-source-dirs:   test
     main-is:          Netlink.hs
     ghc-options:      -threaded
-    default-extensions: TemplateHaskell
     build-depends:
         base,
         bytestring,
@@ -114,7 +112,6 @@ test-suite island-core-candidate-test
     hs-source-dirs:   test
     main-is:          Candidates.hs
     ghc-options:      -threaded
-    default-extensions: TemplateHaskell
     build-depends:
         base,
         bytestring,
