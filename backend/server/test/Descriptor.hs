@@ -5,7 +5,7 @@ module Descriptor
   ) where
 
 import Control.Monad (foldM)
-import Data.Bits (complement)
+import Data.Bits (complement, shiftR)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
 import Data.ByteString.Base64 qualified as Base64
@@ -31,6 +31,12 @@ networkTests = $$discover
 sequenceOf :: Int -> (Int -> Int) -> ByteString.ByteString
 sequenceOf size step = ByteString.pack [fromIntegral (step at `mod` 256) :: Word8 | at <- [0 .. size - 1]]
 
+-- Gen.bytes draws every byte through the generator, which is slow for keys
+-- as long as ML-DSA's and ML-KEM's; a seeded stream is enough for
+-- properties about the encoding.
+genBlob :: Int -> Gen ByteString.ByteString
+genBlob size = fst . ByteString.unfoldrN size (\state -> Just (fromIntegral (state `shiftR` 56), state * 6364136223846793005 + 1442695040888963407)) <$> Gen.word64 Range.constantBounded
+
 genText :: Gen T.Text
 genText = Gen.text (Range.linear 0 24) Gen.unicode
 
@@ -41,7 +47,7 @@ genAddress :: Gen T.Text
 genAddress = T.intercalate "." . fmap (T.pack . show) <$> Gen.list (Range.singleton 4) (Gen.int (Range.linear 0 255))
 
 genLockKey :: Gen LockKey
-genLockKey = LockKey <$> Gen.bytes (Range.singleton 32) <*> Gen.bytes (Range.singleton 1952) <*> genText <*> Gen.bool
+genLockKey = LockKey <$> Gen.bytes (Range.singleton 32) <*> genBlob 1952 <*> genText <*> Gen.bool
 
 genMachine :: Gen NetworkMachine
 genMachine = NetworkMachine <$> genText <*> genAddress <*> genKey
@@ -59,8 +65,8 @@ genNetwork = do
   edgePort <- Gen.word32 Range.linearBounded
   prefix <- Gen.word32 (Range.linear 0 32)
   coordinatorPort <- Gen.word32 Range.linearBounded
-  edgeKem <- Gen.bytes (Range.singleton 1184)
-  hubSigning <- LockPublic <$> Gen.bytes (Range.singleton 32) <*> Gen.bytes (Range.singleton 1952)
+  edgeKem <- genBlob 1184
+  hubSigning <- LockPublic <$> Gen.bytes (Range.singleton 32) <*> genBlob 1952
   poolFirst <- genAddress
   poolLast <- genAddress
   machines <- Gen.list (Range.linear 0 3) genMachine
