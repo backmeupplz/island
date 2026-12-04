@@ -387,19 +387,22 @@ prop_sealing_matches_the_reference :: Property
 prop_sealing_matches_the_reference = withTests 1 $ property do
   let shared = ByteString.pack [0 .. 31]
       plain = TE.encodeUtf8 "island sealed enrolment test, longer than one block of thirty-two bytes"
-      sealed = seal shared "island/v1 enrol request" plain
-  TE.decodeUtf8 (Base64.encode sealed) === "S+8GoAL0CseGAUqPxt/lcdrziKelFQMMTee01rGX/wJr681J1ceEPa8mXByR88FM9/F3FZBmuYLkxNWZfWe/5LmhuT9eWhH7gAuGBZxFOO3k2Fljgn/Z"
-  unseal shared "island/v1 enrol request" sealed === Just plain
-  unseal shared "island/v1 enrol reply" sealed === Nothing
-  unseal shared "island/v1 enrol request" (ByteString.map (+ 1) sealed) === Nothing
-  unseal shared "island/v1 enrol request" (ByteString.take 15 sealed) === Nothing
-  TE.decodeUtf8 (Base64.encode (seal shared "island/v1 enrol request" mempty)) === "cWrYyMeyV69xzsL00HWroQ=="
+  reference <- evalEither (Base64.decode "oKGio6SlpqeoqaqrhhOJpex7T+6sGTJST0njpGQEOSl5SBjLQLah+EuYyHFtGO1fqK4GelKttpyWRUduYotUEfNm+75sk4XKRQJjsiKVlq9rCYNE6dncw54RhWjqH8m16uUh")
+  empty <- evalEither (Base64.decode "oKGio6SlpqeoqaqrSuEhEOy615u5CZ3KPA0vKQ==")
+  unseal shared "island/v1 enrol request" reference === Just plain
+  unseal shared "island/v1 enrol request" empty === Just mempty
+  unseal shared "island/v1 enrol reply" reference === Nothing
+  unseal shared "island/v1 enrol request" (ByteString.map (+ 1) reference) === Nothing
+  unseal shared "island/v1 enrol request" (ByteString.take 27 reference) === Nothing
 
 prop_sealing_roundtrips :: Property
 prop_sealing_roundtrips = property do
   shared <- forAll (Gen.bytes (Range.singleton 32))
   plain <- forAll (Gen.bytes (Range.linear 0 300))
-  unseal shared "label" (seal shared "label" plain) === Just plain
+  sealed <- evalIO (seal shared "label" plain)
+  again <- evalIO (seal shared "label" plain)
+  unseal shared "label" sealed === Just plain
+  sealed /== again
 
 prop_call_tag_matches_the_reference :: Property
 prop_call_tag_matches_the_reference = withTests 1 $ property do

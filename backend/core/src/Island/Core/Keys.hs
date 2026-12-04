@@ -24,6 +24,7 @@ import Crypto.Hash.Algorithms (SHA256)
 import Crypto.KDF.HKDF qualified as Hkdf
 import Crypto.MAC.HMAC (HMAC, hmac)
 import Crypto.PubKey.Curve25519 qualified as X25519
+import Crypto.Random (getRandomBytes)
 import Data.ByteArray (constEq, convert)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
@@ -64,26 +65,27 @@ secretOf secret = if ByteString.length secret == 32 then Right secret else Left 
 derive :: ByteString.ByteString -> ByteString.ByteString -> ByteString.ByteString -> T.Text
 derive salt secret info = TE.decodeUtf8 (Base64.encode (Hkdf.expand (Hkdf.extract @SHA256 salt secret) info 32 :: ByteString.ByteString))
 
--- ChaCha20-Poly1305 under a key of its own per label; each key seals one
--- message (one KEM secret per enrolment), so the nonce is fixed.
-sealing :: ByteString.ByteString -> T.Text -> ChaCha.State
-sealing shared label = ChaCha.finalizeAAD (throwCryptoError (ChaCha.initialize key =<< ChaCha.nonce12 (ByteString.replicate 12 0)))
+-- ChaCha20-Poly1305 under a key of its own per label, a random nonce first.
+sealing :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> ChaCha.State
+sealing shared label nonce = ChaCha.finalizeAAD (throwCryptoError (ChaCha.initialize key =<< ChaCha.nonce12 nonce))
  where
   key = Hkdf.expand (Hkdf.extract @SHA256 ByteString.empty shared) (TE.encodeUtf8 label) 32 :: ByteString.ByteString
 
-seal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> ByteString.ByteString
-seal shared label plain = cipher <> convert (ChaCha.finalize state)
- where
-  (cipher, state) = ChaCha.encrypt plain (sealing shared label)
+seal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> IO ByteString.ByteString
+seal shared label plain = do
+  nonce <- getRandomBytes 12
+  let (cipher, state) = ChaCha.encrypt plain (sealing shared label nonce)
+  pure (nonce <> cipher <> convert (ChaCha.finalize state))
 
 unseal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> Maybe ByteString.ByteString
 unseal shared label sealed
-  | ByteString.length sealed < 16 = Nothing
+  | ByteString.length sealed < 28 = Nothing
   | constEq (convert (ChaCha.finalize state) :: ByteString.ByteString) tag = Just plain
   | otherwise = Nothing
  where
-  (cipher, tag) = ByteString.splitAt (ByteString.length sealed - 16) sealed
-  (plain, state) = ChaCha.decrypt cipher (sealing shared label)
+  (nonce, rest) = ByteString.splitAt 12 sealed
+  (cipher, tag) = ByteString.splitAt (ByteString.length rest - 16) rest
+  (plain, state) = ChaCha.decrypt cipher (sealing shared label nonce)
 
 callTag :: T.Text -> ByteString.ByteString -> Integer -> Either KeyError ByteString.ByteString
 callTag base path unix = do

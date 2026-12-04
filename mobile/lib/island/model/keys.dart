@@ -4,7 +4,7 @@ import "dart:typed_data";
 
 import "package:crypto/crypto.dart";
 import "package:cryptography/cryptography.dart"
-    show Mac, SecretBox, SecretBoxAuthenticationError, SecretKeyData;
+    show SecretBox, SecretBoxAuthenticationError, SecretKeyData;
 import "package:cryptography/dart.dart";
 
 extension SharedSecret on Uint8List {
@@ -43,24 +43,18 @@ extension SharedSecret on Uint8List {
     return left.length < right.length;
   }
 
-  // ChaCha20-Poly1305 under a key of its own per label; each key seals one
-  // message (one KEM secret per enrolment), so the nonce is fixed.
-  Uint8List sealed(String label, List<int> plain) => _aead
-      .encryptSync(plain, secretKey: _sealKey(label), nonce: _nonce)
-      .concatenation(nonce: false);
+  // ChaCha20-Poly1305 under a key of its own per label, a random nonce first.
+  Uint8List sealed(String label, List<int> plain) =>
+      _aead.encryptSync(plain, secretKey: _sealKey(label)).concatenation();
 
   Uint8List? opened(String label, List<int> sealed) {
-    if (sealed.length < 16) {
+    if (sealed.length < 28) {
       return null;
     }
     try {
       return Uint8List.fromList(
         _aead.decryptSync(
-          SecretBox(
-            sealed.sublist(0, sealed.length - 16),
-            nonce: _nonce,
-            mac: Mac(sealed.sublist(sealed.length - 16)),
-          ),
+          SecretBox.fromConcatenation(sealed, nonceLength: 12, macLength: 16),
           secretKey: _sealKey(label),
         ),
       );
@@ -70,7 +64,6 @@ extension SharedSecret on Uint8List {
   }
 
   static const _aead = DartChacha20.poly1305Aead();
-  static final _nonce = Uint8List(12);
 
   SecretKeyData _sealKey(String label) =>
       SecretKeyData(_expand(const [], label));

@@ -221,9 +221,8 @@ reach the coordinator at all.
    network descriptor, and seals the invitation, name, public key and a fresh
    ML-KEM-768 encapsulation key with ChaCha20-Poly1305 under a key derived from
    the shared secret (HKDF-SHA256, `island/v1 enrol request`). The answer is
-   sealed the same way (`island/v1 enrol reply`). Each key seals one message,
-   since every enrolment encapsulates afresh and an invitation is redeemed
-   before the answer is sealed, so the nonce is all zeros. A recording of the TLS
+   sealed the same way (`island/v1 enrol reply`). Each seal starts with its own
+   random 12-byte nonce and ends with the 16-byte tag. A recording of the TLS
    session, which is TLS 1.3 only, reveals nothing to a quantum computer later.
 5. The coordinator allocates an address, encapsulates to the device's key and
    adds the peer to the edge. Its link key is derived from that secret
