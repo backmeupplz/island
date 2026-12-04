@@ -15,5 +15,18 @@ Thanks for taking an interest in island.
   filled-in `mobile/assets/deployment.json`. Tests and examples use private or
   documentation address ranges and invented names.
 
+## Building the Haskell packages
+
+island-core, island-proto and island-server build without shared libraries,
+so GHC compiles each module once instead of also as a `.dyn_o`. GHC's
+interpreter still needs dynamic code for whatever a splice runs or imports, so
+the build fails unless:
+
+- a module with splices imports no module of its own component (the
+  `*Service` modules, the test modules that call `discover`),
+- a splice runs no code from island-core or island-proto, and
+- `TemplateHaskell` is turned on by a `LANGUAGE` pragma, never in a `.cabal`
+  file, where Cabal would compile the whole component dynamically again.
+
 By contributing you agree that your work is released under the
 [MIT License](LICENSE).
