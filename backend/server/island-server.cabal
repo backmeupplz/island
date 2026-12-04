@@ -159,7 +159,7 @@ test-suite island-server-test
     hs-source-dirs:   test
     main-is:          Main.hs
     other-modules:    Candidates, Descriptor, Server
-    ghc-options:      -threaded
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         base16-bytestring,
@@ -183,7 +183,7 @@ test-suite island-server-tunneld-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Tunneld.hs
-    ghc-options:      -threaded
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         bytestring,

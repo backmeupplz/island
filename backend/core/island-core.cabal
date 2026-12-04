@@ -81,7 +81,7 @@ test-suite island-core-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    ghc-options:      -threaded
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         base16-bytestring,
@@ -99,7 +99,7 @@ test-suite island-core-netlink-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Netlink.hs
-    ghc-options:      -threaded
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         bytestring,
@@ -111,7 +111,7 @@ test-suite island-core-candidate-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Candidates.hs
-    ghc-options:      -threaded
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         bytestring,
