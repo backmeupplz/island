@@ -1,0 +1,73 @@
+# The two x86_64-linux-only checks from upstream's ci.yml. Their results
+# depend only on the files below (scanner sources, pubspec locks, nixpkgs via
+# the flake), so they run whenever one of those changes and are skipped
+# otherwise: a skipped run would have rebuilt main's exact result.
+name: Linux checks
+
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - mobile/pubspec.lock
+      - mobile/pubspec.lock.json
+      - mobile/packages/island_tunnel/linux/scanner*
+      - .forgejo/workflows/linux-checks.yml
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - mobile/pubspec.lock
+      - mobile/pubspec.lock.json
+      - mobile/packages/island_tunnel/linux/scanner*
+      - .forgejo/workflows/linux-checks.yml
+
+concurrency:
+  group: linux-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: scanner, pubspec lock
+    # hetzner-main: no GHC compiles there, so this job only substitutes from
+    # cache.nixos.org and island-vpn and builds the check derivations themselves.
+    runs-on: ubuntu-24.04
+    container: nixos/nix:2.24.10
+    env:
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        extra-substituters = https://island-vpn.cachix.org
+        extra-trusted-public-keys = island-vpn.cachix.org-1:95AtTS0sfmAGoQaQLqrbPvq4NuV6roCu0z1d8jbZ24Q=
+        max-jobs = auto
+        allow-import-from-derivation = false
+      CHECKS: scanner-check pubspec-lock-check
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        run: |
+          git init -q . && git fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Fetch flake inputs
+        run: nix flake archive
+      - name: Refuse anything but the checks themselves
+        shell: bash
+        run: |
+          set -euo pipefail
+          targets=$(printf ' .#checks.x86_64-linux.%s' ${CHECKS:?})
+          echo "TARGETS=$targets" >> "$GITHUB_ENV"
+          plan=$(nix build --dry-run --no-link $targets 2>&1) ||
+            { echo "$plan"; exit 1; }
+          # The store paths listed under "will be built" are local builds.
+          heavy=$(printf '%s\n' "$plan" |
+            { b=; while read -r l; do case $l in *'will be built'*) b=1 ;; *'will be fetched'*) b= ;; /nix/store/*) [ -z "$b" ] || echo "$l" ;; esac; done; } |
+            grep -vE "^/nix/store/[0-9a-z]{32}-(${CHECKS// /|}|(fourmolu|ai-hlint)\.yaml)\.drv$" || true)
+          if [ -n "$heavy" ]; then
+            echo "::error::not in the caches yet, would compile here (re-run once upstream's CI has pushed them):"
+            echo "$heavy"
+            exit 1
+          fi
+      - name: Build the checks
+        run: nix build -L --no-link ${TARGETS:?}

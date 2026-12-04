@@ -1,6 +1,9 @@
-# The checks from upstream's ci.yml that need no GHC build: fmt, lint, proto,
-# scanner, pubspec lock. No NixOS VM tests (Nikita, 2026-11-30: no KVM runner
-# for now; upstream's GitHub CI runs them on everything we send there).
+# Upstream's ci.yml minus the NixOS VM tests (Nikita, 2026-11-30: no KVM
+# runner for now; upstream's GitHub CI runs them on everything we send there)
+# and minus "linux app": it bundles the Haskell server for x86_64-linux, which
+# the Mac can't build and hetzner must not compile. The Mac job builds the
+# Haskell packages (their test suites run in the build) plus fmt, lint, proto;
+# linux-checks.yml has the two x86_64-linux-only checks.
 # Not named ci.yml: upstream's ci.yml is disabled by filename in the repo's
 # Actions settings, and that would hit this file too.
 name: Checks
@@ -14,21 +17,47 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  NIX_CONFIG: |
-    experimental-features = nix-command flakes
-    extra-substituters = https://island-vpn.cachix.org
-    extra-trusted-public-keys = island-vpn.cachix.org-1:95AtTS0sfmAGoQaQLqrbPvq4NuV6roCu0z1d8jbZ24Q=
-    max-jobs = auto
-    allow-import-from-derivation = false
-
 jobs:
+  mac:
+    name: core tests, server tests, fmt, lint, proto
+    # Host-mode Mac runners (user forgejo-ci) with the system Nix and its
+    # persistent store, so anything unchanged since main is already there.
+    # Outsiders' PRs (bridged by the `github` bot) skip it. Not a security
+    # boundary: a PR can edit this file.
+    if: github.event_name != 'pull_request' || contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login)
+    runs-on: macos-latest
+    # The Mac's /etc/nix already has flakes and the island-vpn substituter.
+    env:
+      NIX_CONFIG: allow-import-from-derivation = false
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        run: |
+          git init -q . && git fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -qf FETCH_HEAD && git clean -qfdx
+      - name: Build and test
+        run: |
+          c=.#checks.aarch64-darwin
+          /nix/var/nix/profiles/default/bin/nix build -L --no-link \
+            .#island-core .#island $c.fmt-check $c.lint-check $c.proto-check
+
   linux:
-    name: fmt, lint, proto, scanner, pubspec lock
+    name: fmt, lint, proto, scanner, pubspec lock (outsiders)
+    # Outsiders' PRs skip the Mac job, so they get every check hetzner can run.
+    # Same steps as linux-checks.yml.
+    if: github.event_name == 'pull_request' && !contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login)
     # hetzner-main: no GHC compiles there, so this job only substitutes from
     # cache.nixos.org and island-vpn and builds the check derivations themselves.
     runs-on: ubuntu-24.04
     container: nixos/nix:2.24.10
+    env:
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        extra-substituters = https://island-vpn.cachix.org
+        extra-trusted-public-keys = island-vpn.cachix.org-1:95AtTS0sfmAGoQaQLqrbPvq4NuV6roCu0z1d8jbZ24Q=
+        max-jobs = auto
+        allow-import-from-derivation = false
+      CHECKS: fmt-check lint-check proto-check scanner-check pubspec-lock-check
     timeout-minutes: 5
     steps:
       - name: Check out
@@ -41,15 +70,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          t=.#checks.x86_64-linux
-          targets="$t.fmt-check $t.lint-check $t.proto-check $t.scanner-check $t.pubspec-lock-check"
+          targets=$(printf ' .#checks.x86_64-linux.%s' ${CHECKS:?})
           echo "TARGETS=$targets" >> "$GITHUB_ENV"
           plan=$(nix build --dry-run --no-link $targets 2>&1) ||
             { echo "$plan"; exit 1; }
           # The store paths listed under "will be built" are local builds.
           heavy=$(printf '%s\n' "$plan" |
             { b=; while read -r l; do case $l in *'will be built'*) b=1 ;; *'will be fetched'*) b= ;; /nix/store/*) [ -z "$b" ] || echo "$l" ;; esac; done; } |
-            grep -vE '^/nix/store/[0-9a-z]{32}-((fmt|lint|proto|scanner|pubspec-lock)-check|(fourmolu|ai-hlint)\.yaml)\.drv$' || true)
+            grep -vE "^/nix/store/[0-9a-z]{32}-(${CHECKS// /|}|(fourmolu|ai-hlint)\.yaml)\.drv$" || true)
           if [ -n "$heavy" ]; then
             echo "::error::not in the caches yet, would compile here (re-run once upstream's CI has pushed them):"
             echo "$heavy"
