@@ -16,7 +16,7 @@ import (
 	"unicode/utf16"
 )
 
-// The derivations and the sealed stream of lib/island/model/keys.dart.
+// The derivations of lib/island/model/keys.dart.
 
 var errDecode = errors.New("not base64")
 
@@ -107,45 +107,6 @@ func allZero(data []byte) bool {
 		}
 	}
 	return true
-}
-
-func sealKeys(secret []byte, label string) (enc, mac []byte) {
-	return expandBytes(secret, nil, []byte(label+" enc")), expandBytes(secret, nil, []byte(label+" mac"))
-}
-
-func sealStream(key []byte, size int) []byte {
-	out := make([]byte, 0, size+32)
-	for counter := uint32(0); len(out) < size; counter++ {
-		out = append(out, hmacSHA256(key, []byte{byte(counter >> 24), byte(counter >> 16), byte(counter >> 8), byte(counter)})...)
-	}
-	return out[:size]
-}
-
-func sealXor(left, right []byte) []byte {
-	out := make([]byte, len(left))
-	for at := range left {
-		out[at] = left[at] ^ right[at]
-	}
-	return out
-}
-
-func Sealed(secret []byte, label string, plain []byte) []byte {
-	enc, mac := sealKeys(secret, label)
-	cipher := sealXor(plain, sealStream(enc, len(plain)))
-	return append(cipher, hmacSHA256(mac, cipher)...)
-}
-
-// Opened reports false where Dart returns null; a valid empty plain is ok.
-func Opened(secret []byte, label string, sealed []byte) ([]byte, bool) {
-	if len(sealed) < 32 {
-		return nil, false
-	}
-	enc, mac := sealKeys(secret, label)
-	cipher, tag := sealed[:len(sealed)-32], sealed[len(sealed)-32:]
-	if !hmac.Equal(hmacSHA256(mac, cipher), tag) {
-		return nil, false
-	}
-	return sealXor(cipher, sealStream(enc, len(cipher))), true
 }
 
 func pairBytes(label string, parts ...[]byte) []byte {

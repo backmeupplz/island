@@ -1,0 +1,61 @@
+# The app checks upstream has no CI job for: Flutter analyze and tests, and the
+# iOS follower's Go tests. Upstream's "linux app" (.#linux-app-bundle) only
+# compiles the Dart, and it bundles the Haskell server for x86_64-linux, which
+# the Mac can't build and hetzner must not compile. This runs on the Mac
+# runners with the Flutter and Go of the flake's nixpkgs, in well under a
+# minute once they are in the store.
+name: App checks
+
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/proto.nix
+      - proto/**
+      - mobile/**
+      - .forgejo/workflows/app-checks.yml
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/proto.nix
+      - proto/**
+      - mobile/**
+      - .forgejo/workflows/app-checks.yml
+
+concurrency:
+  group: app-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: flutter analyze, flutter test, go test
+    # Same trust gate as checks.yml: the host-mode runner executes the PR's code.
+    # Outsiders' PRs therefore get no Dart or Go check here.
+    if: github.event_name != 'pull_request' || contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login)
+    runs-on: macos-latest
+    env:
+      NIX_CONFIG: allow-import-from-derivation = false
+      NIX: /nix/var/nix/profiles/default/bin/nix
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        run: |
+          git init -q . && git fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -qf FETCH_HEAD && git clean -qfdx
+      - name: Generate the protobuf code
+        run: |
+          gen=$($NIX build --no-link --print-out-paths .#proto-dart)
+          mkdir -p mobile/lib/gen && cp -r "$gen"/. mobile/lib/gen/ && chmod -R u+w mobile/lib/gen
+      - name: Flutter analyze and test
+        run: |
+          cd mobile
+          $NIX shell --inputs-from .. nixpkgs#flutter -c sh -euc \
+            'flutter pub get --enforce-lockfile && flutter analyze --no-pub && flutter test --no-pub'
+      - name: Go test (iOS follower)
+        run: |
+          cd mobile/ios/WireGuardGo
+          # go vet on follow/ only: the vendored wireguard-go api-apple.go trips it.
+          $NIX shell --inputs-from ../../.. nixpkgs#go -c sh -euc 'go vet ./follow/... && go test ./...'

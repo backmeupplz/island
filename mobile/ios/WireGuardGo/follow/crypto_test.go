@@ -26,54 +26,6 @@ const (
 	cryptoKey   = "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
 )
 
-func TestCryptoSealedMatchesTheEdge(t *testing.T) {
-	shared := cryptoShared()
-	plain := []byte("island sealed enrolment test, longer than one block of thirty-two bytes")
-	sealed := Sealed(shared, "island/v1 enrol request", plain)
-	if got := base64.StdEncoding.EncodeToString(sealed); got != "4zuRLDBCTVEVYxPSkDM9uxjxcGr5MHYLy6PbC+HfyuvXcrVP+c5a5wbixTm/+g7HMso1JrjCn7eSaR+np9zGAirZXP3bhmNhwnXUfo83wRpj9z/NJEK0mwe/yb1jvR+RNHVwhIYs3g==" {
-		t.Fatalf("sealed %s", got)
-	}
-	if opened, ok := Opened(shared, "island/v1 enrol request", sealed); !ok || !bytes.Equal(opened, plain) {
-		t.Fatal("does not open")
-	}
-	if _, ok := Opened(shared, "island/v1 enrol reply", sealed); ok {
-		t.Fatal("opens under another label")
-	}
-	bumped := make([]byte, len(sealed))
-	for at, b := range sealed {
-		bumped[at] = b + 1
-	}
-	if _, ok := Opened(shared, "island/v1 enrol request", bumped); ok {
-		t.Fatal("opens tampered bytes")
-	}
-	if _, ok := Opened(shared, "island/v1 enrol request", sealed[:31]); ok {
-		t.Fatal("opens a short tag")
-	}
-}
-
-func TestCryptoSealedLengthsMatchDart(t *testing.T) {
-	for size, want := range map[int]string{
-		0:   "bVCoTjgNEqxDCZ56m5dKf95xmOv3MFBIARuFw0WD1oc=",
-		1:   "qZOsEmWyt3kkfe4ibt/zGPl0tbqlNWiOKg1EmX+Zo/Zu",
-		31:  "qXy/VJwXQqxWmCEcDftLL7ew9IflvaJ99cccj+4ok9ungEaYAn3usjKSMaT/hhkbV0e7PC/AimabsG366ap7",
-		32:  "qXy/VJwXQqxWmCEcDftLL7ew9IflvaJ99cccj+4ok5qtsq8HqiP7bjZJ0oylltyz7VwWs5AvZcMeeK4hFkaNfw==",
-		33:  "qXy/VJwXQqxWmCEcDftLL7ew9IflvaJ99cccj+4ok5p5+VUJ0HIe7fpf+g/wv05m0t3LJAo/dOwnW+aklWtgSk0=",
-		100: "qXy/VJwXQqxWmCEcDftLL7ew9IflvaJ99cccj+4ok5p5YHTu+Djkf3+FWAfYJcRN74faBZBnkYNXCFdksEKDJFK3mkkis6VFpTw2PVyHvGC95ZPkjhcTY/ozwSfyOqofwx/7Y0eKeb8J1uFPc3jUChMg7JSmLiIBEa2SHBpHyjwsMmvi",
-	} {
-		plain := make([]byte, size)
-		for at := range plain {
-			plain[at] = byte(at * 3)
-		}
-		sealed := Sealed(cryptoShared(), "island/v1 test", plain)
-		if got := base64.StdEncoding.EncodeToString(sealed); got != want {
-			t.Errorf("%d: sealed %s", size, got)
-		}
-		if opened, ok := Opened(cryptoShared(), "island/v1 test", sealed); !ok || !bytes.Equal(opened, plain) {
-			t.Errorf("%d: does not open", size)
-		}
-	}
-}
-
 func TestCryptoDerivationsMatchDart(t *testing.T) {
 	shared := cryptoShared()
 	rotated, err := RotatedFrom(shared, cryptoAlice)
