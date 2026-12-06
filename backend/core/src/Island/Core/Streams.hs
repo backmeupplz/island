@@ -43,7 +43,7 @@ watched streams = Map.size streams.latest
 nothingSent :: Sent
 nothingSent = Sent Nothing
 
-sending :: ByteString.ByteString -> Sent -> Maybe Sent
-sending bytes (Sent previous)
-  | previous == Just bytes = Nothing
+sending :: Bool -> ByteString.ByteString -> Sent -> Maybe Sent
+sending due bytes (Sent previous)
+  | not due && previous == Just bytes = Nothing
   | otherwise = Just (Sent (Just bytes))

@@ -70,18 +70,18 @@ following :: (Eq a, Message message) => Edge -> T.Text -> STM a -> (a -> IO (May
 following edge key observed compose send = do
   ticket <- atomically (stateTVar edge.streams (entered key))
   let current = isCurrent key ticket <$> readTVar edge.streams
-      offer seen sent =
+      offer due seen sent =
         compose seen >>= \case
           Nothing -> pure sent
-          Just message -> maybe (pure sent) (\next -> next <$ send message) (sending (encodeMessage message) sent)
+          Just message -> maybe (pure sent) (\next -> next <$ send message) (sending due (encodeMessage message) sent)
       loop previous sent =
-        waitFor current observed previous >>= traverse_ \seen -> offer seen sent >>= loop seen
+        waitFor current observed previous >>= traverse_ \(seen, due) -> offer due seen sent >>= loop seen
       begin = do
         seen <- atomically observed
-        offer seen nothingSent >>= loop seen
+        offer True seen nothingSent >>= loop seen
   begin `finally` atomically (modifyTVar' edge.streams (departed key ticket))
 
-waitFor :: (Eq a) => STM Bool -> STM a -> a -> IO (Maybe a)
+waitFor :: (Eq a) => STM Bool -> STM a -> a -> IO (Maybe (a, Bool))
 waitFor live observed previous = do
   timer <- registerDelay heartbeat
   atomically do
@@ -92,7 +92,7 @@ waitFor live observed previous = do
         current <- observed
         expired <- readTVar timer
         unless (current /= previous || expired) retry
-        pure (Just current)
+        pure (Just (current, expired))
 
 admittedOf :: Edge -> Maybe Verified -> [Stored] -> [Stored]
 admittedOf edge current everyone

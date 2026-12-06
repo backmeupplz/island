@@ -54,12 +54,30 @@ prop_stream_sends_each_change_once = property do
   messages <- forAll (Gen.list (Range.linear 0 5000) (Gen.element pool))
   let run sent delivered = \case
         [] -> reverse delivered
-        bytes : rest -> case sending bytes sent of
+        bytes : rest -> case sending False bytes sent of
           Nothing -> run sent delivered rest
           Just next -> run next (bytes : delivered) rest
       delivered = run nothingSent [] messages
   assert (changing delivered)
   delivered === collapsed messages
+
+prop_stream_sends_whenever_due :: Property
+prop_stream_sends_whenever_due = property do
+  pool <- forAll (Gen.list (Range.linear 1 6) (Gen.bytes (Range.linear 0 64)))
+  messages <- forAll (Gen.list (Range.linear 0 2000) ((,) <$> Gen.bool <*> Gen.element pool))
+  let run sent delivered = \case
+        [] -> reverse delivered
+        (due, bytes) : rest -> case sending due bytes sent of
+          Nothing -> run sent delivered rest
+          Just next -> run next ((due, bytes) : delivered) rest
+      delivered = run nothingSent [] messages
+  length (filter fst delivered) === length (filter fst messages)
+  assert (steady delivered)
+
+steady :: [(Bool, ByteString.ByteString)] -> Bool
+steady = \case
+  (_, before) : rest@((due, bytes) : _) -> (due || before /= bytes) && steady rest
+  _ -> True
 
 collapsed :: [ByteString.ByteString] -> [ByteString.ByteString]
 collapsed = \case
