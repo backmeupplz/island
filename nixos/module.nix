@@ -652,8 +652,14 @@ in
           StateDirectory = "island-ssh";
           StateDirectoryMode = "0755";
           MemoryMax = "128M";
-          AmbientCapabilities = [ "CAP_CHOWN" ];
-          CapabilityBoundingSet = [ "CAP_CHOWN" ];
+          AmbientCapabilities = [
+            "CAP_CHOWN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          CapabilityBoundingSet = [
+            "CAP_CHOWN"
+            "CAP_NET_BIND_SERVICE"
+          ];
           Restart = "always";
           RestartSec = 5;
         };

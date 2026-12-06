@@ -5,12 +5,13 @@ module Island.Server.SshHub
   ) where
 
 import Control.Concurrent.STM (readTVarIO)
+import Control.Monad (when)
 import Data.List (nubBy)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Island.Core.Roster (Admitted (..))
 import Island.Core.Ssh (Certificate (..), Fleet (..), Holder (..), Kind (..), hostsOf, identify, parsePublicKey, renderPublicKey)
-import Island.Server.Caller (addressOf)
+import Island.Server.Caller (addressOf, privileged)
 import Island.Server.Config (Agent (..), Machine (..))
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.Hub (Hub (..))
@@ -38,6 +39,7 @@ certifyWith :: Hub -> Rpc.Context -> Wire.CertifyRequest -> IO Wire.CertifyRespo
 certifyWith hub context request = do
   fleet <- fleetOf hub
   holder <- maybe refused pure (addressOf context >>= identify fleet)
+  when (holder.machine && not (privileged context)) refused
   kind <- case request ^. #kind of
     Wire.CERTIFICATE_KIND_USER -> pure User
     Wire.CERTIFICATE_KIND_HOST -> pure Host

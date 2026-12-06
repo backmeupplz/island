@@ -20,7 +20,7 @@ import Data.Text.IO qualified as TIO
 import Island.Core.Principals (Access, knownHostsLine, machineConfig, renderPrincipals, safeUser)
 import Island.Core.Ssh (Certificate (..), Kind (..), certifies, parseCertificate, parsePublicKey, renderPublicKey, renewDue)
 import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
-import Island.Server.HubService (HubClient (..), withHub)
+import Island.Server.HubService (HubClient (..), withHubAsRoot)
 import Island.Server.SshKeygen (keygen, makeKey, placeFile, readPublicKey)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
@@ -45,7 +45,7 @@ keepCertified journal keeping = do
   setFileMode keeping.state 0o755
   setFileMode (keeping.state </> "users") 0o755
   forever do
-    trySync (withHub keeping.hub keeping.port (keepRound journal keeping)) >>= either (\failure -> journal.write ("the hub did not answer for SSH: " <> T.pack (show failure))) pure
+    trySync (withHubAsRoot keeping.hub keeping.port (keepRound journal keeping)) >>= either (\failure -> journal.write ("the hub did not answer for SSH: " <> T.pack (show failure))) pure
     threadDelay (keeping.every * 1_000_000)
 
 data Round = Round

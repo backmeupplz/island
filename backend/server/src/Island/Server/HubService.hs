@@ -4,6 +4,7 @@ module Island.Server.HubService
   ( HubServer (..)
   , HubClient (..)
   , withHub
+  , withHubAsRoot
   ) where
 
 import Data.Text qualified as T
@@ -14,3 +15,7 @@ Rpc.deriveService ''Wire.Hub
 
 withHub :: T.Text -> Int -> (HubClient -> IO a) -> IO a
 withHub host port call = Rpc.withNativeClient Rpc.Plaintext host port (call . Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)})
+
+withHubAsRoot :: T.Text -> Int -> (HubClient -> IO a) -> IO a
+withHubAsRoot host port call =
+  Rpc.connect Rpc.defaultDialing{Rpc.source = Rpc.PrivilegedPort} (Rpc.Tcp host port) (call . Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} . (`Rpc.Http2` Rpc.Grpc))

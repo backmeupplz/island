@@ -828,6 +828,17 @@ nothing.
 
   A member whose label is a machine's name is not certified at all, so no
   roster name can take a machine's principal.
+- **Only root speaks for a machine.** A device is one person's, so any
+  process on it may ask for its member's certificate. A machine is shared
+  by its users and services, so the hub issues a machine's certificates,
+  host and user alike, only to a call from a privileged source port, below
+  1024, which only root (or a process holding `CAP_NET_BIND_SERVICE`) can
+  bind. `island ssh run` dials the hub with peculiar-rpc's
+  `PrivilegedPort` source, which binds a free port from 1023 down to 512
+  before it connects and never falls back to an ephemeral one. Any other
+  process on the machine reaches the hub from an ephemeral port and gets
+  nothing. This holds while the machine keeps Linux's default
+  `net.ipv4.ip_unprivileged_port_start` of 1024, as NixOS does.
 - **What it signs.** A user certificate names one principal, the holder's
   name, with key id `<name>/<serial>`. A host certificate, for machines
   alone, names the machine's name, `<name>.<domain>` and its island
@@ -855,7 +866,8 @@ nothing.
 ### Machines (`services.island.ssh`, `island ssh run`)
 
 `island ssh run` runs as root on every machine that takes part, the hub
-included, and every ten seconds:
+included, dials the hub from a privileged source port, and every ten
+seconds:
 
 - reads `Hub.Revoked` and keeps, in `/var/lib/island-ssh`, the KRL
   (`revoked.krl`), the authority (`authority.pub`), a known-hosts file
@@ -949,15 +961,16 @@ member logging in where it was not meant to. Whatever they do:
 6. A client cannot be pointed at an impostor host: host certificates
    come only from the hub, for the names and address of a machine the
    hub's configuration declares, and a revoked one is refused.
+7. Only root on a machine gets that machine's certificates: the hub
+   issues them only to a call from a source port below 1024, so an
+   unprivileged user or service on the machine cannot become the machine
+   anywhere it is trusted.
 
 What they can do: a machine that cannot reach the hub keeps its last KRL,
 so a removal reaches it only when it does, and certificates it holds lapse
 after seven days; the edge sees nothing of this. Settled, so reviews do not
 reopen them:
 
-- **A machine is one identity.** Any process on a machine that reaches the
-  hub's port speaks for the machine, as it already does for its other
-  `Hub` calls; local users of a machine are as trusted as the machine.
 - **Days, not hours.** Seven-day certificates renewed at half let a device
   work through a long absence of the hub; revocation, not expiry, is what
   cuts a removed device.
@@ -1127,9 +1140,13 @@ Settled trade-offs, so reviews do not reopen them:
   user that grants its principal; the hub's own root logs in as a user
   whose principal forces a command, and gets only that command; a key
   without a certificate is refused even from `authorized_keys`; a caller
-  the hub does not know gets no certificate; and a member the roster
-  removes is refused within seconds through the KRL, wherever its
-  certificate is carried, while the machines' own logins keep working.
+  the hub does not know gets no certificate; a user on the machine who is
+  not root is refused the machine's certificates and cannot bind a
+  privileged port, while root through a privileged source port is
+  certified, and a member's own user still gets the member's; and a
+  member the roster removes is refused within seconds through the KRL,
+  wherever its certificate is carried, while the machines' own logins
+  keep working.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the

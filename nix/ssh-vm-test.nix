@@ -199,6 +199,8 @@ in
     };
 
     testScript = ''
+      import json
+      import shlex
       import time
 
       start_all()
@@ -267,6 +269,22 @@ in
               "${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto"
               " -d '{\"publicKey\": \"" + bare + "\", \"kind\": \"CERTIFICATE_KIND_USER\"}' 10.66.0.1:740 island.v1.Hub/Certify"
           )
+
+      def certify(key, kind, to="10.66.0.1:740"):
+          body = json.dumps({"publicKey": key, "kind": kind})
+          return "${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d " + shlex.quote(body) + " " + to + " island.v1.Hub/Certify"
+
+      with subtest("only root on a machine speaks for the machine; a member's device is the member"):
+          host = builder.succeed("cat /etc/ssh/ssh_host_ed25519_key.pub").strip()
+          builder.fail("runuser -u alice -- " + certify(host, "CERTIFICATE_KIND_HOST"))
+          builder.fail("runuser -u alice -- " + certify(host, "CERTIFICATE_KIND_USER"))
+          builder.fail("runuser -u alice -- ${pkgs.socat}/bin/socat -T1 STDIO TCP:10.66.0.1:740,sourceport=1001 < /dev/null")
+          builder.succeed("systemd-run --unit privileged-hub ${pkgs.socat}/bin/socat TCP-LISTEN:7740,bind=127.0.0.1,reuseaddr,fork TCP:10.66.0.1:740,sourceport=1000,reuseaddr")
+          builder.wait_for_open_port(7740)
+          answer = json.loads(builder.succeed(certify(host, "CERTIFICATE_KIND_HOST", to="127.0.0.1:7740")))
+          assert answer["certificate"].startswith("ssh-ed25519-cert-v01@openssh.com "), answer
+          member.succeed("runuser -u alice -- " + certify(bare, "CERTIFICATE_KIND_USER"))
+          member.fail("runuser -u alice -- " + certify(bare, "CERTIFICATE_KIND_HOST"))
 
       with subtest("a member the roster removes is refused at once, wherever its certificate goes"):
           builder.succeed("install -d -m 700 /root/carried")

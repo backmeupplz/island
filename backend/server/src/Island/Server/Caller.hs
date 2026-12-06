@@ -3,6 +3,7 @@ module Island.Server.Caller
   , standingOf
   , require
   , addressOf
+  , privileged
   , isLimited
   , limitedAddresses
   , limitedKeys
@@ -81,6 +82,11 @@ addressOf :: Rpc.Context -> Maybe T.Text
 addressOf context = case context.peer of
   Just (SockAddrInet _ host) -> Just (dottedAddress host)
   _ -> Nothing
+
+privileged :: Rpc.Context -> Bool
+privileged context = case context.peer of
+  Just (SockAddrInet port _) -> port < 1024
+  _ -> False
 
 limitedAddresses :: Edge -> Set.Set Address
 limitedAddresses edge = Set.fromList (mapMaybe parseAddress (foldMap Map.elems edge.config.limited))
