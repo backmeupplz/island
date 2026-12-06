@@ -129,8 +129,8 @@ install flags = do
       config =
         Coordinator
           { interface = flags.interface
-          , hub = Machine{address = hubAddress, publicKey = hubKey}
-          , edge = Machine{address = edgeAddress, publicKey = edgeKey}
+          , hub = Machine{address = hubAddress, publicKey = hubKey, name = Nothing}
+          , edge = Machine{address = edgeAddress, publicKey = edgeKey, name = Nothing}
           , edgeHost
           , edgePort = flags.edgePort
           , machines

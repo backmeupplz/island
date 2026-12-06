@@ -26,6 +26,7 @@ import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Pairs (durably)
 import Island.Server.Roster (Verified (..), lockdown, verifySigned)
 import Island.Server.Sightings (directoryWith)
+import Island.Server.SshHub (certifyWith, revokedWith)
 import Island.Server.Tagged (briefly, calling)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -40,6 +41,8 @@ delivery hub current =
     , history = \_ request -> (\rosters -> defMessage & #rosters .~ rosters) <$> historyAfter hub (request ^. #after)
     , pair = pairDirect hub current
     , directory = directoryWith hub current
+    , certify = certifyWith hub
+    , revoked = revokedWith hub
     }
 
 pairDirect :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubPairRequest -> IO Wire.HubPairResponse

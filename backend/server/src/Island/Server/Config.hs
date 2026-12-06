@@ -24,6 +24,7 @@ import GHC.Generics (Generic, Generically (..))
 data Machine = Machine
   { address :: T.Text
   , publicKey :: T.Text
+  , name :: Maybe T.Text
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Machine

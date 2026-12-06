@@ -157,7 +157,7 @@ lockKeyFrom directory = do
 
 parseMachine :: T.Text -> Either InstallError Machine
 parseMachine text = case T.breakOn "=" text of
-  (address, key) | not (T.null address), Just publicKey <- T.stripPrefix "=" key, not (T.null publicKey) -> Right Machine{address, publicKey}
+  (address, key) | not (T.null address), Just publicKey <- T.stripPrefix "=" key, not (T.null publicKey) -> Right Machine{address, publicKey, name = Nothing}
   _ -> Left (Malformed "machine" text)
 
 parsePeer :: T.Text -> Either InstallError TunnelPeer

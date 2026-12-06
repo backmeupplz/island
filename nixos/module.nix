@@ -24,8 +24,44 @@ let
         type = types.str;
         description = "The machine's WireGuard public key.";
       };
+      name = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "forge";
+        description = "The machine's name, lower-case letters, digits and hyphens. The hub's agent certifies SSH keys only for named machines: user certificates name this principal, host certificates this name, `<name>.<domain>` and the address.";
+      };
     };
   };
+
+  access = types.submodule {
+    options = {
+      principal = mkOption {
+        type = types.str;
+        example = "mac-yakov";
+        description = "A principal a certificate must name: a member's roster name as a DNS label, or a machine's name.";
+      };
+      command = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "nix-daemon --stdio";
+        description = "Forces this command for logins by this principal (`command=` in the principals file).";
+      };
+      from = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "10.66.0.1" ];
+        description = "Source address patterns this principal may log in from (`from=` in the principals file); empty for any.";
+      };
+    };
+  };
+
+  sshState = "/var/lib/island-ssh";
+
+  principalsFor =
+    user: entries:
+    pkgs.runCommand "island-principals-${user}" { } ''
+      ${cfg.ssh.package}/bin/island ssh principals ${pkgs.writeText "island-access-${user}.json" (builtins.toJSON entries)} > $out
+    '';
 
   service = types.submodule {
     options = {
@@ -346,6 +382,46 @@ in
       };
     };
 
+    ssh = {
+      enable = mkEnableOption "SSH by island identity: this machine's sshd trusts only the island's certificate authority on the hub, and `island ssh` keeps its host certificate, the revocation list and the chosen users' certificates current";
+      inherit package;
+      hub = mkOption {
+        type = types.str;
+        example = "10.66.0.1";
+        description = "The hub's island address, where its agent certifies keys.";
+      };
+      port = mkOption {
+        type = types.port;
+        default = 740;
+        description = "The hub's port for `Hub`.";
+      };
+      hostKey = mkOption {
+        type = types.str;
+        default = "/etc/ssh/ssh_host_ed25519_key";
+        description = "The ed25519 host key whose public half the hub certifies, when sshd runs here.";
+      };
+      users = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "root" ];
+        description = "Local users given a key and a user certificate as this machine, whose principal is this machine's name, so services such as nix-daemon's remote builds or a backup puller SSH by certificate. Their ssh reads the key, the certificate, the island's `@cert-authority` line and the revocation list from ${sshState} for island hosts alone.";
+      };
+      access = mkOption {
+        type = types.attrsOf (types.listOf access);
+        default = { };
+        example = {
+          yakov = [ { principal = "mac-yakov"; } ];
+          builder = [
+            {
+              principal = "home";
+              command = "nix-daemon --stdio";
+            }
+          ];
+        };
+        description = "For each local user, the principals that may log in as it, each with an optional forced command and source patterns. A user not listed accepts no certificate, and no user accepts a key without one: sshd reads no authorized_keys.";
+      };
+    };
+
     agent = {
       enable = mkEnableOption "the island's agent, on the hub";
       inherit package interface;
@@ -555,10 +631,75 @@ in
       networking.firewall.interfaces.${cfg.machine.interface}.allowedTCPPorts = [ cfg.machine.port ];
     })
 
+    (mkIf cfg.ssh.enable {
+      systemd.services.island-ssh = {
+        description = "SSH certificates for this machine from the island's authority";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        path = [ config.programs.ssh.package ];
+        serviceConfig = hardening // {
+          ExecStart = lib.concatStringsSep " " (
+            [
+              "${cfg.ssh.package}/bin/island ssh run"
+              "--hub ${cfg.ssh.hub}"
+              "--port ${toString cfg.ssh.port}"
+              "--state ${sshState}"
+            ]
+            ++ lib.optional config.services.openssh.enable "--host-key ${cfg.ssh.hostKey}"
+            ++ map (user: "--user ${user}") cfg.ssh.users
+          );
+          StateDirectory = "island-ssh";
+          StateDirectoryMode = "0755";
+          MemoryMax = "128M";
+          AmbientCapabilities = [ "CAP_CHOWN" ];
+          CapabilityBoundingSet = [ "CAP_CHOWN" ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+
+      programs.ssh.extraConfig = ''
+        Include ${sshState}/ssh_config
+      '';
+
+      environment.etc = lib.mapAttrs' (
+        user: entries:
+        lib.nameValuePair "ssh/island-principals/${user}" {
+          mode = "0444";
+          source = principalsFor user entries;
+        }
+      ) cfg.ssh.access;
+
+      services.openssh = mkIf config.services.openssh.enable {
+        authorizedKeysFiles = lib.mkForce [ "none" ];
+        settings = {
+          TrustedUserCAKeys = "${sshState}/authority.pub";
+          HostCertificate = "${sshState}/host-cert.pub";
+          AuthorizedPrincipalsFile = "/etc/ssh/island-principals/%u";
+          RevokedKeys = "${sshState}/revoked.krl";
+        };
+      };
+
+      systemd.paths.island-ssh-host-certificate = mkIf config.services.openssh.enable {
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathChanged = "${sshState}/host-cert.pub";
+      };
+
+      systemd.services.island-ssh-host-certificate = mkIf config.services.openssh.enable {
+        description = "Reload sshd with its renewed host certificate";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${config.systemd.package}/bin/systemctl try-reload-or-restart sshd.service";
+        };
+      };
+    })
+
     (mkIf cfg.agent.enable {
       systemd.services.island-agent = {
         description = "Keep the hub's island peers equal to the members";
         wantedBy = [ "multi-user.target" ];
+        path = [ config.programs.ssh.package ];
         after = [ "wireguard-${cfg.agent.interface}.service" ];
         wants = [ "wireguard-${cfg.agent.interface}.service" ];
         serviceConfig = hardening // {

@@ -195,6 +195,9 @@ No traffic but the coordinator's messages ever reaches the edge.
 - **`Machine`**, served on a machine taking part in direct links (below), on
   its island address: members agree a pair key with it there.
 
+`Hub` also certifies SSH keys (`Certify`) and serves the revocation list
+(`Revoked`), below.
+
 Every call to `Island` carries `island-call: <unix time>.<tag>`, an
 HMAC-SHA256 over `island/v1 call`, the method's path and the time, under a key
 derived from the caller's link base (`island/v1 calls`). The edge takes the
@@ -786,6 +789,190 @@ firewall in the operator's hands could see. The hub's agent, given the same
 names and addresses, signs into a limited member's directory only the
 services that name it, so its app lists none it cannot open.
 
+## SSH by identity
+
+A device or machine logs in over SSH by its island identity, never by a key
+someone copied into a file. Every machine's sshd trusts one certificate
+authority, the island's, and reads no `authorized_keys` at all
+(`AuthorizedKeysFile none`); a key without a certificate from it opens
+nothing.
+
+### The authority
+
+- **It lives on the hub.** The hub's agent makes an ed25519 key with
+  `ssh-keygen` on its first start, in `/var/lib/island-agent/ssh/ca`,
+  readable by root alone in a directory only root may enter. It never
+  leaves the hub except as the encrypted backup the deployment makes of
+  that directory, and nothing prints it. One key signs both kinds of
+  certificate; the certificate's own type keeps them apart, since sshd
+  takes only user certificates from `TrustedUserCAKeys` and ssh only host
+  certificates from `@cert-authority`.
+- **OpenSSH's own tool signs.** The agent runs `ssh-keygen -s` for every
+  certificate and `ssh-keygen -k` for the revocation list, so the
+  certificate and KRL formats are OpenSSH's and nothing of them is
+  reimplemented; no Haskell library for them is maintained and audited
+  as OpenSSH is. The core only reads a certificate's fields (its key,
+  serial, type, principals, validity and signer) to check what the hub
+  handed back and when to renew it.
+- **Who asks.** `Hub.Certify` takes an OpenSSH ed25519 public key the
+  caller made itself; the private key never leaves the caller. Like every
+  `Hub` call it is served on the hub's island address, so the caller is
+  known only by the island address its tunnel authenticated:
+  - a member by the roster, its principal the DNS label of its roster
+    name (`Mac Yakov` signs as `mac-yakov`);
+  - a machine by the hub's configuration: the hub itself by
+    `services.island.agent.name`, the edge and each declared machine by
+    the `name` its entry gives (`services.island.agent.machines`,
+    `services.island.agent.edge`). A machine without a name, or whose
+    name is not a DNS label, is not certified.
+
+  A member whose label is a machine's name is not certified at all, so no
+  roster name can take a machine's principal.
+- **What it signs.** A user certificate names one principal, the holder's
+  name, with key id `<name>/<serial>`. A host certificate, for machines
+  alone, names the machine's name, `<name>.<domain>` and its island
+  address. Serials count up from one and are never reused. Certificates
+  carry OpenSSH's default extensions and no critical options; what a
+  login may do is the target machine's decision (below).
+- **Lifetimes.** Both kinds are valid for seven days, from five minutes
+  before issue to allow for clocks. Clients renew at half the lifetime, so
+  three and a half days of the hub being away cost nothing, and renew at
+  once when the key changed, the authority changed or the certificate is
+  on the revocation list. No one is asked anything.
+- **Revocation.** The hub keeps a ledger of every certificate it issued
+  (serial, holder's WireGuard key, type, principals, expiry), dropping
+  each once expired. `Hub.Revoked` answers with a KRL of every unexpired
+  certificate whose holder is no longer what it was certified as: a
+  member the roster removed or renamed, a machine taken out of the
+  configuration or renamed. It is answered only to members and named
+  machines, with the authority's public key and the hosts the island's
+  host certificates name. Removing a device from the roster therefore
+  cuts its SSH everywhere at once: the hub no longer identifies it, so it
+  gets no new certificate, and every machine's `island ssh` reads the new
+  KRL within ten seconds and sshd refuses its certificates from the next
+  login (`RevokedKeys`).
+
+### Machines (`services.island.ssh`, `island ssh run`)
+
+`island ssh run` runs as root on every machine that takes part, the hub
+included, and every ten seconds:
+
+- reads `Hub.Revoked` and keeps, in `/var/lib/island-ssh`, the KRL
+  (`revoked.krl`), the authority (`authority.pub`), a known-hosts file
+  with the island's `@cert-authority` line (`known_hosts`) and an ssh
+  client configuration (`ssh_config`), each replaced only when it
+  changes. sshd refuses every login while the KRL is missing, so a
+  machine that never reached the hub lets nobody in by certificate;
+- when sshd runs here, has the host's ed25519 key certified
+  (`host-cert.pub`) and renews it as above; a path unit reloads sshd when
+  it changes;
+- for each chosen local user, makes an ed25519 key in
+  `/var/lib/island-ssh/users/<user>`, a root-owned directory the user
+  cannot write in, the private key owned by the user and readable by them
+  alone, and keeps a user certificate for it with the machine's name as
+  principal. The system's ssh configuration includes `ssh_config`, which
+  applies to the island's hosts alone (`Match host`): the user's key and
+  certificate, the island's known hosts beside the system's, and the KRL
+  as `RevokedHostKeys`. So `nix-daemon`'s remote builds and backup pullers
+  SSH by certificate with nothing configured per host.
+
+The module sets sshd's `TrustedUserCAKeys`, `HostCertificate`,
+`RevokedKeys`, `AuthorizedPrincipalsFile` and `AuthorizedKeysFile none`.
+
+### Who may log in where
+
+Authorization stays in each machine's own NixOS configuration. For every
+local user, `services.island.ssh.access.<user>` lists the principals that
+may log in as it, each with an optional forced command and source
+patterns:
+
+```nix
+services.island.ssh.access.yakov = [ { principal = "mac-yakov"; } ];
+services.island.ssh.access.builder = [
+  { principal = "home"; command = "nix-daemon --stdio"; }
+];
+```
+
+They become `/etc/ssh/island-principals/<user>`, one line per entry,
+`command="…",from="…" <principal>`, rendered at build time by the core
+(`island ssh principals`), which refuses a principal outside
+`[A-Za-z0-9._@-]`, a command with a control character or ending in a
+backslash, and a pattern with a quote or comma, so a line always reads
+back as written. A user with no entry accepts no certificate.
+
+All options:
+
+| Option | Default | |
+|---|---|---|
+| `services.island.ssh.enable` | `false` | run `island ssh` and, with sshd on, set its certificate options |
+| `services.island.ssh.hub` | — | the hub's island address |
+| `services.island.ssh.port` | `740` | the hub's port for `Hub` |
+| `services.island.ssh.hostKey` | `/etc/ssh/ssh_host_ed25519_key` | the host key certified, when sshd runs |
+| `services.island.ssh.users` | `[]` | local users given a certificate as this machine |
+| `services.island.ssh.access.<user>` | `{}` | list of `{ principal; command ? null; from ? []; }` |
+| `services.island.agent.name` | `null` | the hub's name, and so its principal |
+| `services.island.agent.machines.*.name`, `services.island.agent.edge.name` | `null` | each machine's name, and so its principal |
+
+### The Mac
+
+The app keeps a key and its certificate in `~/.ssh/island/`, made with the
+system's `ssh-keygen`, so the private key never passes through the app.
+While island is on and the device approved, every two minutes it reads
+`Hub.Revoked` and renews the certificate as above, and keeps
+`~/.ssh/island/config`: for the island's hosts (`Match host`), the key, the
+certificate, `~/.ssh/known_hosts` with the island's `@cert-authority`
+file beside it, and the KRL as `RevokedHostKeys`. It puts one line,
+`Include ~/.ssh/island/config`, at the top of `~/.ssh/config`; a
+configuration that is a link, as home-manager makes, is left alone and
+the log says to add the line there. Then `ssh forge` just works, with no
+host key to confirm. The sandbox reaches `~/.ssh` through a home-relative
+read-write exception, which a Developer ID build may carry. Android does
+nothing for SSH.
+
+### Against SSH
+
+Hostile here: the edge, the network, a device after its removal, and any
+member logging in where it was not meant to. Whatever they do:
+
+1. No key logs in without the island's certificate: sshd reads no
+   `authorized_keys` and trusts only the island's authority.
+2. Nobody but the hub signs: the authority's private key exists only on
+   the hub, and the edge never carries a `Hub` call.
+3. Nobody is certified as someone else: the hub names the principal from
+   the address the tunnel authenticated and from the roster or its own
+   configuration, never from the request; a member cannot take a
+   machine's name.
+4. A removed or renamed holder's certificates stop working everywhere
+   within one KRL round, about ten seconds, and it gets no new one.
+5. A principal reaches only the users, commands and sources the target
+   machine's own configuration grants it.
+6. A client cannot be pointed at an impostor host: host certificates
+   come only from the hub, for the names and address of a machine the
+   hub's configuration declares, and a revoked one is refused.
+
+What they can do: a machine that cannot reach the hub keeps its last KRL,
+so a removal reaches it only when it does, and certificates it holds lapse
+after seven days; the edge sees nothing of this. Settled, so reviews do not
+reopen them:
+
+- **A machine is one identity.** Any process on a machine that reaches the
+  hub's port speaks for the machine, as it already does for its other
+  `Hub` calls; local users of a machine are as trusted as the machine.
+- **Days, not hours.** Seven-day certificates renewed at half let a device
+  work through a long absence of the hub; revocation, not expiry, is what
+  cuts a removed device.
+- **No prompts, no recording, no extra limits.** Certificates are renewed
+  without asking anyone, sessions are not recorded, and nothing limits a
+  login beyond what the target's configuration grants.
+
+### Break-glass
+
+Island builds nothing for the case where the hub, the KRL or the
+certificates fail: the machines' own consoles are the way in, the
+provider's VNC console for a rented machine and the physical console for
+the owner's own. They do not go through sshd, so no island state can lock
+them.
+
 ## Against the edge
 
 The edge is usually a rented machine, so the island assumes it may be hostile. These
@@ -924,6 +1111,25 @@ Settled trade-offs, so reviews do not reopen them:
 - **Dart, the chain:** a fresh device whose pins predate a change to the
   lock keys refuses the roster that admits it when heard alone, and is
   approved once it hears the chain from its pins.
+- **Haskell, SSH:** hedgehog properties that public keys and certificates
+  read back exactly and nothing but a whole ed25519 key is taken, that a
+  member never takes a machine's name and only machines get host
+  certificates, that removing or renaming a holder revokes exactly its
+  unexpired certificates, that renewal falls due at half the lifetime,
+  and that a principals line reads back as sshd reads it while unsafe ones
+  are refused. Dart: the Include goes first and once, and the Mac's
+  configuration applies to island hosts alone.
+- **The SSH VM test** (`island-ssh-vm`: edge, hub, a member and a machine
+  with sshd): the hub makes the authority, root's alone; the machine
+  takes its host certificate, with its name, `<name>.<domain>` and
+  address, and sshd reloads with it; a member logs in by its roster name
+  with strict host key checking and nothing to confirm, and only as the
+  user that grants its principal; the hub's own root logs in as a user
+  whose principal forces a command, and gets only that command; a key
+  without a certificate is refused even from `authorized_keys`; a caller
+  the hub does not know gets no certificate; and a member the roster
+  removes is refused within seconds through the KRL, wherever its
+  certificate is carried, while the machines' own logins keep working.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the

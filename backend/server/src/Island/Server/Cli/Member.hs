@@ -6,6 +6,7 @@ import Data.Aeson (encode)
 import Data.ByteString.Lazy.Char8 qualified as Lazy
 import Data.Text qualified as T
 import Island.Server.Admin (lockKeygen)
+import Island.Server.Cli.Ssh (Ssh, runSsh, sshParser)
 import Island.Server.Cli.Tunneld (Tunneld, runTunneldCommand, tunneldParser)
 import Island.Server.Env (stderrJournal)
 import Island.Server.Join (Joining (..), Reach (..), join)
@@ -23,6 +24,7 @@ data Command
   | Changing NetworkChange
   | LockKeygen FilePath T.Text
   | Helper Tunneld
+  | Certified Ssh
 
 main :: IO ()
 main = execParser (info (commands <**> helper) (progDesc "island: join the island, follow its hub, sign its roster, and serve the desktop app")) >>= run
@@ -37,6 +39,7 @@ commands =
         <> command "network" (info (Changing <$> changing) (progDesc "Read the roster from the hub, verified from the pinned lock keys, and propose or approve a new network descriptor, which takes effect once two trusted lock keys or the recovery key sign it"))
         <> command "lock-keygen" (info (LockKeygen <$> strOption (long "out") <*> strOption (long "name")) (progDesc "Make a lock key in a directory and print its fingerprint"))
         <> command "tunneld" (info (Helper <$> tunneldParser) (progDesc "The desktop app's root helper: its tunnel, keys and lock key"))
+        <> command "ssh" (info (Certified <$> sshParser) (progDesc "SSH by island identity: certificates from the hub's authority, and the principals files sshd reads"))
     )
  where
   secret = Left <$> strOption (long "code") <|> Right <$> strOption (long "pin")
@@ -105,3 +108,4 @@ run = \case
   Changing request -> networkChange request
   LockKeygen directory name -> lockKeygen directory name
   Helper daemon -> runTunneldCommand daemon
+  Certified ssh -> runSsh ssh
