@@ -17,7 +17,7 @@ module Island.Server.Caller
   ) where
 
 import Control.Concurrent.STM (readTVarIO)
-import Control.Exception (SomeException, catch, displayException, throwIO)
+import Control.Exception (SomeException, catch, displayException, fromException, throwIO)
 import Control.Monad (unless, when)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (fold)
@@ -118,8 +118,13 @@ logged :: Edge -> T.Text -> (Rpc.Context -> request -> IO response) -> Rpc.Conte
 logged edge name handler context request = do
   edge.journal.write (name <> " from " <> callerName context)
   handler context request `catch` \(failure :: SomeException) -> do
-    edge.journal.write (name <> " from " <> callerName context <> " failed: " <> T.pack (displayException failure))
+    edge.journal.write (name <> " from " <> callerName context <> " failed: " <> described failure)
     throwIO failure
+
+described :: SomeException -> T.Text
+described failure = case fromException failure of
+  Just (refusal :: Rpc.RpcError) -> T.pack (show refusal.status.code) <> ": " <> refusal.status.message
+  Nothing -> T.pack (displayException failure)
 
 type Streaming request send = Rpc.Context -> request -> send -> IO ()
 

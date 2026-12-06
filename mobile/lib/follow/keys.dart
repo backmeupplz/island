@@ -148,6 +148,7 @@ final pairing = Store<String?>.accum((ctx) {
 
   final failures = <String, int>{};
   final retries = <String, Timer>{};
+  final refused = <String>{};
 
   void adopted(String peer, String previous, String key) {
     waiting[peer] = (
@@ -177,6 +178,20 @@ final pairing = Store<String?>.accum((ctx) {
       failures.remove(peer);
       retries.remove(peer)?.cancel();
     } on Object catch (error) {
+      if (error is GrpcError && error.code == StatusCode.permissionDenied) {
+        failures.remove(peer);
+        retries.remove(peer)?.cancel();
+        fellowUnconfirmed(ctx, peer);
+        if (refused.add(peer)) {
+          note(
+            ctx,
+            "follow",
+            "the edge refuses pairing with ${fellow.name}: "
+                "${described(error)}; not offering again until it lists it",
+          );
+        }
+        return;
+      }
       final failed = failures[peer] = (failures[peer] ?? 0) + 1;
       final wait = Rotation.retryAfter(failed);
       retries[peer]?.cancel();
@@ -290,7 +305,9 @@ final pairing = Store<String?>.accum((ctx) {
         yield "Pairing with home failed: $reason";
       }
       for (final fellow in current.neighbours) {
-        if (fellow.machine || made.own.compareTo(fellow.publicKey) < 0) {
+        if ((fellow.machine || made.own.compareTo(fellow.publicKey) < 0) &&
+            !refused.contains(fellow.publicKey) &&
+            !retries.containsKey(fellow.publicKey)) {
           await pairWith(made, fellow);
         }
       }
@@ -303,6 +320,7 @@ final pairing = Store<String?>.accum((ctx) {
           .firstWhereOrNull((fellow) => fellow.publicKey == peer);
       if (own != null &&
           fellow != null &&
+          !refused.contains(peer) &&
           (fellow.machine || own.compareTo(peer) < 0)) {
         retries.remove(peer)?.cancel();
         fellowPairingDue(ctx, peer);
@@ -318,12 +336,16 @@ final pairing = Store<String?>.accum((ctx) {
       if (!ctx.read(active) ||
           !ctx.read(approved) ||
           made == null ||
-          fellow == null) {
+          fellow == null ||
+          refused.contains(peer)) {
         failures.remove(peer);
         return;
       }
       await pairWith(made, fellow);
     }, concurrency: Concurrency.queue)
+    ..on(neighboursMet, (listed) async* {
+      refused.removeAll(listed.map((neighbour) => neighbour.publicKey));
+    })
     ..on(pairsOffered, (offers) async* {
       final known = ctx
           .read(plan)

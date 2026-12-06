@@ -4,14 +4,17 @@ module Island.Server.Coordinator
   ) where
 
 import Control.Concurrent.STM
+import Control.Exception (finally)
 import Control.Monad.Extra (unless, when, whenMaybe)
 import Data.Foldable (find, fold, traverse_)
 import Data.Map.Strict qualified as Map
-import Data.ProtoLens (defMessage)
+import Data.ProtoLens (Message, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
+import Data.Text qualified as T
 import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
+import Island.Core.Streams (departed, entered, isCurrent, nothingSent, sending)
 import Island.Server.Caller (addressOf, invitationAddress, isLimited, logged, loggedStream, partnersOf, replacedFor, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..))
@@ -61,22 +64,38 @@ enrolment edge = EnrolmentServer{enrol = enrolWith edge, network = networkWith e
 watchHubWith :: Edge -> Rpc.Context -> Wire.WatchHubRequest -> (Wire.WatchHubResponse -> IO ()) -> IO ()
 watchHubWith edge context _ send = do
   require edge ApprovedOnly context
-  let loop previous = do
-        current <- waitFor (readTVar edge.sighting) previous
-        traverse_ (send . hubMessage) current
-        loop current
-  current <- readTVarIO edge.sighting
-  traverse_ (send . hubMessage) current
-  loop current
+  following edge ("hub " <> fold (addressOf context)) (readTVar edge.sighting) (pure . fmap hubMessage) send
 
-waitFor :: (Eq a) => STM a -> a -> IO a
-waitFor observed previous = do
-  timer <- registerDelay heartbeat
+following :: (Eq a, Message message) => Edge -> T.Text -> STM a -> (a -> IO (Maybe message)) -> (message -> IO ()) -> IO ()
+following edge key observed compose send = do
+  ticket <- atomically (stateTVar edge.streams (entered key))
+  let current = isCurrent key ticket <$> readTVar edge.streams
+      offer due seen sent =
+        compose seen >>= \case
+          Nothing -> pure (sent, False)
+          Just message -> maybe (pure (sent, False)) (\next -> (next, True) <$ send message) (sending due (encodeMessage message) sent)
+      renewed due wasSent timer = if due || wasSent then registerDelay heartbeat else pure timer
+      loop previous sent timer =
+        waitFor current observed previous timer >>= traverse_ \(seen, due) -> do
+          (next, wasSent) <- offer due seen sent
+          renewed due wasSent timer >>= loop seen next
+      begin = do
+        seen <- atomically observed
+        (sent, _) <- offer True seen nothingSent
+        registerDelay heartbeat >>= loop seen sent
+  begin `finally` atomically (modifyTVar' edge.streams (departed key ticket))
+
+waitFor :: (Eq a) => STM Bool -> STM a -> a -> TVar Bool -> IO (Maybe (a, Bool))
+waitFor live observed previous timer =
   atomically do
-    current <- observed
-    expired <- readTVar timer
-    unless (current /= previous || expired) retry
-    pure current
+    still <- live
+    if not still
+      then pure Nothing
+      else do
+        current <- observed
+        expired <- readTVar timer
+        unless (current /= previous || expired) retry
+        pure (Just (current, expired))
 
 admittedOf :: Edge -> Maybe Verified -> [Stored] -> [Stored]
 admittedOf edge current everyone
@@ -87,18 +106,13 @@ watchPeersWith :: Edge -> Rpc.Context -> Wire.WatchPeersRequest -> (Wire.WatchPe
 watchPeersWith edge context _ send = do
   require edge HubOnly context
   let observed = (,) <$> readTVar edge.generation <*> (Map.keys <$> readTVar edge.offers)
-      tell = do
+      tell _ = do
         everyone <- edge.store.everyone
         current <- readTVarIO edge.roster
         offers <- atomically (offersFor edge edge.config.hub.publicKey)
         earliest <- edge.store.earliestRoster
-        send (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest)
-      loop previous = do
-        next <- waitFor observed previous
-        tell
-        loop next
-  tell
-  atomically observed >>= loop
+        pure (Just (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest))
+  following edge "peers" observed tell send
 
 publishWith :: Edge -> Rpc.Context -> Wire.PublishRequest -> IO Wire.PublishResponse
 publishWith edge context request = do
@@ -141,7 +155,7 @@ watchMembersWith edge context _ send = do
   everyone <- edge.store.everyone
   me <- maybe (Rpc.throwRpc Rpc.PermissionDenied "direct traffic is between enrolled devices") pure (find (\stored -> Just stored.address == addressOf context) everyone)
   let observed = (,) <$> readTVar edge.neighbourhood <*> (Map.keys <$> readTVar edge.offers)
-      tell = do
+      tell _ = do
         caller <- standingOf edge context
         stored <- edge.store.everyone
         current <- readTVarIO edge.roster
@@ -149,10 +163,5 @@ watchMembersWith edge context _ send = do
         offers <- atomically (offersFor edge me.publicKey)
         let others = if caller == Approved && not (isLimited edge me.address) then partnersOf edge stored me.publicKey (admittedOf edge current stored) else []
         published <- readTVarIO edge.directory
-        send (neighboursMessage me.publicKey (if caller == Approved then others else []) seen & #maybe'roster .~ (if caller == Approved then fmap (.signed) current else Nothing) & #offers .~ offers & #maybe'directory .~ (if caller == Approved then published else Nothing))
-      loop previous = do
-        next <- waitFor observed previous
-        tell
-        loop next
-  tell
-  atomically observed >>= loop
+        pure (Just (neighboursMessage me.publicKey (if caller == Approved then others else []) seen & #maybe'roster .~ (if caller == Approved then fmap (.signed) current else Nothing) & #offers .~ offers & #maybe'directory .~ (if caller == Approved then published else Nothing)))
+  following edge ("members " <> me.publicKey) observed tell send

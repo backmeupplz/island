@@ -58,11 +58,13 @@ library
         Island.Core.Links
         Island.Core.Mesh
         Island.Core.Netlink
+        Island.Core.Offers
         Island.Core.Peers
         Island.Core.Phrase
         Island.Core.Quick
         Island.Core.Roster
         Island.Core.Route
+        Island.Core.Streams
         Island.Core.WireGuard
         Island.Core.Words
     build-depends:
@@ -121,3 +123,18 @@ test-suite island-core-candidate-test
         containers,
         hedgehog,
         island-core
+
+test-suite island-core-bounds-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Bounds.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        bytestring,
+        containers,
+        hedgehog,
+        island-core,
+        text

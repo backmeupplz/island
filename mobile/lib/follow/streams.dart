@@ -13,14 +13,17 @@ import "package:island/island/model/held.dart";
 final streams = Store<void>.accum((ctx) {
   final subscriptions = <StreamSubscription<Object>>[];
   ClientChannel? channel;
+  ResponseStream<WatchMembersResponse>? call;
   Timer? retry;
   void close() {
     retry?.cancel();
+    unawaited(call?.cancel());
+    call = null;
     for (final subscription in subscriptions) {
       unawaited(subscription.cancel());
     }
     subscriptions.clear();
-    unawaited(channel?.shutdown());
+    unawaited(channel?.terminate());
     channel = null;
   }
 
@@ -38,26 +41,35 @@ final streams = Store<void>.accum((ctx) {
       retry = Timer(const Duration(seconds: 3), () => open(at));
     }
 
-    subscriptions.add(
-      client
-          .watchMembers(WatchMembersRequest())
-          .listen(
-            (response) {
-              if (response.hasDirectory()) {
-                directoryHeard(ctx, response.directory);
-              }
-              if (response.hasRoster()) {
-                edgeRosterHeard(ctx, response.roster);
-              }
-              neighboursMet(ctx, response.neighbours.toIList());
-              if (response.offers.isNotEmpty) {
-                pairsOffered(ctx, response.offers.toIList());
-              }
-            },
-            onError: again,
-            onDone: () => again(0),
-          ),
-    );
+    final watching = client.watchMembers(WatchMembersRequest());
+    call = watching;
+    subscriptions
+      ..add(
+        opened.onConnectionStateChanged.listen((state) {
+          if (state == ConnectionState.idle ||
+              state == ConnectionState.transientFailure) {
+            again(state);
+          }
+        }),
+      )
+      ..add(
+        watching.listen(
+          (response) {
+            if (response.hasDirectory()) {
+              directoryHeard(ctx, response.directory);
+            }
+            if (response.hasRoster()) {
+              edgeRosterHeard(ctx, response.roster);
+            }
+            neighboursMet(ctx, response.neighbours.toIList());
+            if (response.offers.isNotEmpty) {
+              pairsOffered(ctx, response.offers.toIList());
+            }
+          },
+          onError: again,
+          onDone: () => again(0),
+        ),
+      );
   }
 
   void reopen() {
