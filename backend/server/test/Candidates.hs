@@ -13,9 +13,12 @@ import Hedgehog.Range qualified as Range
 import Island.Core.Candidate (islandWith)
 import Island.Core.Dump (Endpoint (..))
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
+import Island.Core.Roster (Admitted (..))
 import Island.Server.Config (Service (..))
 import Island.Server.Lock (lockKeyPair)
-import Island.Server.Sightings (Sighting (..), View (..), reachable, sightingsOf, signView, verifyDirectory)
+import Island.Server.Neighbours (neighboursOf)
+import Island.Server.Sightings (Sighting (..), View (..), reachable, shownTo, sightingsOf, signView, verifyDirectory)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
 
@@ -99,3 +102,27 @@ prop_a_limited_member_is_told_only_of_the_services_it_may_reach = withTests 1 $ 
   named "10.66.0.11" === ["notes", "wiki"]
   named "10.66.0.18" === ["wiki"]
   named "10.66.0.19" === []
+
+prop_the_hub_shows_a_limited_member_only_itself_and_no_one_a_limited_member :: Property
+prop_the_hub_shows_a_limited_member_only_itself_and_no_one_a_limited_member = withTests 1 $ property do
+  let member name key address = Admitted{name, publicKey = key, address, approvedBy = mempty}
+      members = [member "laptop" "laptop-key" "10.66.0.11", member "phone" "phone-key" "10.66.0.12", member "guest" "guest-key" "10.66.0.18"]
+      sighting key = Sighting{publicKey = key, endpoint = Endpoint "198.51.100.7" 51820, candidates = [], start = mempty}
+      seen = fmap sighting ["laptop-key", "phone-key", "guest-key", "machine-key"]
+      limited = Map.fromList [("guest", "10.66.0.18")]
+      shown reporter = fmap (.publicKey) (shownTo "hub-key" limited members reporter seen)
+  shown "laptop-key" === ["laptop-key", "phone-key", "machine-key"]
+  shown "machine-key" === ["laptop-key", "phone-key", "machine-key"]
+  shown "guest-key" === ["guest-key"]
+  shown "hub-key" === ["laptop-key", "phone-key", "guest-key", "machine-key"]
+
+prop_a_machine_never_takes_a_limited_member_as_a_neighbour :: Property
+prop_a_machine_never_takes_a_limited_member_as_a_neighbour = property do
+  let key = Gen.text (Range.singleton 8) Gen.alphaNum
+  keys <- forAll (Gen.set (Range.linear 1 10) key)
+  limitedKeys <- forAll (Gen.subset keys)
+  let members = [Admitted{name = key', publicKey = key', address = "10.66.0." <> T.pack (show index), approvedBy = mempty} | (index, key') <- zip [10 :: Int ..] (Set.toList keys)]
+      limited = Set.fromList [member.address | member <- members, Set.member member.publicKey limitedKeys]
+      wanted = neighboursOf [] limited members Map.empty
+  Map.keysSet wanted === keys `Set.difference` limitedKeys
+  Map.keysSet (neighboursOf [] Set.empty members Map.empty) === keys

@@ -95,6 +95,21 @@ prop_limited_pairs_only_with_the_hub = property do
   pairAllowed hub limited a b === not (limitedA || limitedB)
   pairAllowed hub limited b a === not (limitedA || limitedB)
 
+prop_a_limited_member_is_told_of_no_partner_but_the_hub :: Property
+prop_a_limited_member_is_told_of_no_partner_but_the_hub = property do
+  let key = Gen.text (Range.singleton 8) Gen.alphaNum
+  hub <- forAll key
+  others <- forAll (Gen.set (Range.linear 1 8) (Gen.filter (/= hub) key))
+  limited <- forAll (Gen.subset others)
+  me <- forAll (Gen.element (Set.toList others))
+  let everyone = hub : Set.toList others
+      told = Set.fromList (partners hub limited me id everyone)
+  assert (Set.member hub told)
+  assert (Set.member me told)
+  if Set.member me limited
+    then told === Set.fromList [hub, me]
+    else told === Set.insert hub (others `Set.difference` Set.delete me limited)
+
 prop_invitation_keeps_its_address :: Property
 prop_invitation_keeps_its_address = withTests 1 $ property do
   let fixed = snd (open 0 "fixed" Nothing (Just "10.66.0.40") Map.empty)

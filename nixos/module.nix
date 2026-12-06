@@ -271,7 +271,7 @@ in
         example = {
           guest-laptop = "10.66.0.40";
         };
-        description = "Limited members by name, each with its island address. The apps offer each name not yet enrolled when adding a device, and the coordinator gives its address out only to an invitation for that name (or to `island-coordinator invite --address` on the edge), relays its pair keys with the hub alone, never with another member, shows it no neighbours and lets it invite nobody. What they may reach through the hub and on each machine is the hosts' firewalls to decide.";
+        description = "Limited members by name, each with its island address. The apps offer each name not yet enrolled when adding a device, and the coordinator gives its address out only to an invitation for that name (or to `island-coordinator invite --address` on the edge), relays its pair keys with the hub alone, never with another member, shows it no neighbours, shows it to no member as a neighbour and lets it invite nobody; the hub's directory shows it no other member or machine and shows it to none, and a machine told of it (`services.island.machine.limited`) never links with it. What they may reach through the hub and on each machine is the hosts' firewalls to decide.";
       };
       hubPresharedKeyFile = mkOption {
         type = types.nullOr types.str;
@@ -337,6 +337,12 @@ in
         );
         defaultText = lib.literalExpression "the public keys of networking.wireguard.interfaces.<interface>.peers";
         description = "Peers the host configures on the interface, which the service never touches. Every other peer on the interface is a neighbour it added, and it removes those when it starts and stops.";
+      };
+      limited = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "10.66.0.18" ];
+        description = "The island addresses of the limited members (`services.island.coordinator.limited`). A limited member pairs only with the hub: the machine never takes one as a neighbour, so never sends it anything straight, and refuses its pair offers; it reaches the machine through the hub alone.";
       };
     };
 
@@ -416,7 +422,7 @@ in
         example = {
           guest-laptop = "10.66.0.40";
         };
-        description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services that name it.";
+        description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services that name it, and the directory the agent serves shows it no other member or machine and shows it to no one, since it pairs only with the hub.";
       };
       directoryKey = mkOption {
         type = types.nullOr types.str;
@@ -531,6 +537,7 @@ in
               "--interface ${cfg.machine.interface}"
             ]
             ++ map (key: "--keep ${key}") cfg.machine.keep
+            ++ map (address: "--limited ${address}") cfg.machine.limited
           );
           MemoryMax = "256M";
           AmbientCapabilities = [

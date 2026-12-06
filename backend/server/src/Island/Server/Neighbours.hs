@@ -14,6 +14,7 @@ module Island.Server.Neighbours
   , identityKey
   , offers
   , neighbours
+  , neighboursOf
   , publicOf
   , handshakes
   , report
@@ -62,6 +63,7 @@ data Mesh = Mesh
   , fixed :: [T.Text]
   , island :: Allowed
   , machines :: Map.Map T.Text T.Text
+  , limited :: Set.Set T.Text
   , tables :: Tables
   }
 
@@ -110,8 +112,11 @@ neighbours :: Mesh -> IO (Map.Map T.Text T.Text)
 neighbours mesh = do
   held <- readTVarIO mesh.tables.roster
   taking <- readTVarIO mesh.tables.taking
-  let members = Map.fromList [(member.publicKey, member.address) | member <- foldMap (.roster.members) held]
-  pure (Map.filterWithKey (\key _ -> key `notElem` (mesh.own : mesh.fixed)) (members <> Map.restrictKeys mesh.machines (Map.keysSet taking)))
+  pure (neighboursOf (mesh.own : mesh.fixed) mesh.limited (foldMap (.roster.members) held) (Map.restrictKeys mesh.machines (Map.keysSet taking)))
+
+neighboursOf :: [T.Text] -> Set.Set T.Text -> [Admitted] -> Map.Map T.Text T.Text -> Map.Map T.Text T.Text
+neighboursOf kept limited members machines =
+  Map.filterWithKey (\key _ -> key `notElem` kept) (Map.fromList [(member.publicKey, member.address) | member <- members, Set.notMember member.address limited] <> machines)
 
 publicOf :: Mesh -> T.Text -> IO (Maybe Endpoint)
 publicOf mesh peer = do

@@ -27,6 +27,9 @@ answer :: Mesh -> Rpc.Context -> Wire.MachinePairRequest -> IO Wire.MachinePairR
 answer mesh context request = do
   held <- readTVarIO mesh.tables.roster
   member <- maybe (Rpc.throwRpc Rpc.PermissionDenied "this call is for island members") pure (find (\admitted -> Just admitted.address == addressOf context) (foldMap (.roster.members) held))
+  when (Set.member member.address mesh.limited) do
+    mesh.journal.write ("a pair offer from " <> member.publicKey <> " was refused: a limited member pairs only with the hub")
+    Rpc.throwRpc Rpc.PermissionDenied "a limited member pairs only with the hub"
   now <- systemClock.now
   let offer = request ^. #offer
       kem = offer ^. #kemPublicKey
