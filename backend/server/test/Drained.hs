@@ -23,6 +23,7 @@ import Island.Server.Ship (DrainKeys, Shipping (..), drainKeys, shipWith)
 import Island.Server.DrainFiles (drainPublic)
 import Island.Server.Env (Journal (..))
 import Island.Server.Kem (Encapsulated (..), encapsulate)
+import Island.Server.Random (Random (..), systemRandom)
 import Lens.Family2 ((&), (.~), (^.))
 import Proto.Island.V1.Island qualified as Wire
 import System.IO.Temp (withSystemTempDirectory)
@@ -33,6 +34,7 @@ drainTests =
     "drain"
     [ ("a member's sealed batch reaches the log store under its name", shipped)
     , ("a stranger's, a changed or another member's batch is refused", refused)
+    , ("every seal draws a new nonce", drawn)
     ]
 
 at :: UTCTime
@@ -52,8 +54,8 @@ sealedBy device (agreementPublic, kemPublic) plain = do
   Encapsulated{ciphertext, secret} <- either (const (fail "the encapsulation failed")) pure =<< encapsulate kemPublic
   drain <- maybe (fail "the drain's key does not parse") pure (maybeCryptoError (X25519.publicKey agreementPublic))
   let agreed = convert (X25519.dh drain device) :: ByteString.ByteString
-  sealed <- seal (drainSecret secret agreed) (drainLabel (keyText device)) plain
-  pure (defMessage & #kemCiphertext .~ ciphertext & #sealed .~ sealed)
+  nonce <- systemRandom.nonce
+  pure (defMessage & #kemCiphertext .~ ciphertext & #sealed .~ seal (drainSecret secret agreed) (drainLabel (keyText device)) nonce plain)
 
 withDrain :: (DrainKeys -> (ByteString.ByteString, ByteString.ByteString) -> IO a) -> IO a
 withDrain continue = withSystemTempDirectory "drain" \directory -> do
@@ -92,3 +94,8 @@ refused = withTests 1 $ property do
       posing <- ship (Map.singleton (keyText other) "pixel-yakov") good
       pure (isRight accepted, all isLeft [stranger, changed, posing])
   outcomes === (True, True)
+
+drawn :: Property
+drawn = withTests 1 $ property do
+  (first, second) <- evalIO ((,) <$> systemRandom.nonce <*> systemRandom.nonce)
+  first /== second
