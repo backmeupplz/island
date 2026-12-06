@@ -29,6 +29,7 @@ import Island.Core.Hub (Sighting, hubEndpoint, observe)
 import Island.Core.Invite (Invitations)
 import Island.Core.Peers (Plan (..), Wanted (..), plan)
 import Island.Core.Roster (Policy (..))
+import Island.Core.Streams (Streams, noStreams)
 import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Kem (Decapsulation)
@@ -59,25 +60,26 @@ data Edge = Edge
   , offeredNetworks :: TVar [ByteString.ByteString]
   , directory :: TVar (Maybe Wire.SignedDirectory)
   , attempts :: TVar (Map.Map T.Text (Integer, Int))
+  , streams :: TVar Streams
   , writing :: MVar ()
   , hubBase :: Maybe T.Text
   , kem :: Decapsulation
   }
 
 data Pending = Pending
-  { rotation :: Word64
-  , key :: T.Text
-  , expires :: Integer
+  { rotation :: !Word64
+  , key :: !T.Text
+  , expires :: !Integer
   }
 
 data Offer = Offer
-  { offer :: Word64
-  , from :: T.Text
-  , to :: T.Text
-  , kemPublic :: ByteString.ByteString
-  , proof :: ByteString.ByteString
-  , issued :: Int64
-  , answer :: TMVar Wire.AnswerRequest
+  { offer :: !Word64
+  , from :: !T.Text
+  , to :: !T.Text
+  , kemPublic :: !ByteString.ByteString
+  , proof :: !ByteString.ByteString
+  , issued :: !Int64
+  , answer :: !(TMVar Wire.AnswerRequest)
   }
 
 data Party
@@ -126,6 +128,7 @@ newEdge config Capabilities{..} = do
   offeredNetworks <- newTVarIO []
   directory <- newTVarIO Nothing
   attempts <- newTVarIO Map.empty
+  streams <- newTVarIO noStreams
   writing <- newMVar ()
   let trust = trustOf config
   pure Edge{..}
