@@ -129,15 +129,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795763224,
-        "narHash": "sha256-HieuSx6zBWPE6FETLzcDbVO/WsXsH3HyrzIlJAOci4A=",
+        "lastModified": 1796595016,
+        "narHash": "sha256-hvNAFgudT9Y35+Wow3crJW63FuDeQpzLM2hv7G4TVcM=",
         "owner": "peculiar-systems",
         "repo": "peculiar-rpc",
-        "rev": "641f71be2220ebf7f019c846b4b0eb67afcf513a",
+        "rev": "78484ff0635e47b77ce3930768dbee0475f0aea2",
         "type": "github"
       },
       "original": {
         "owner": "peculiar-systems",
+        "ref": "stream-backpressure",
         "repo": "peculiar-rpc",
         "type": "github"
       }

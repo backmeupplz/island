@@ -12,7 +12,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     peculiar-rpc = {
-      url = "github:peculiar-systems/peculiar-rpc";
+      url = "github:peculiar-systems/peculiar-rpc/stream-backpressure";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.core-flake.follows = "core-flake";
       inputs.ai-haskell-linter.follows = "ai-haskell-linter";
