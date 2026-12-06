@@ -12,7 +12,7 @@ import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Server.Caller (addressOf, invitationAddress, isLimited, logged, loggedStream, replacedFor, require, standingOf)
+import Island.Server.Caller (addressOf, invitationAddress, isLimited, logged, loggedStream, partnersOf, replacedFor, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..))
 import Island.Server.Enrol (enrolWith)
@@ -147,7 +147,7 @@ watchMembersWith edge context _ send = do
         current <- readTVarIO edge.roster
         seen <- readTVarIO edge.endpoints
         offers <- atomically (offersFor edge me.publicKey)
-        let others = if caller == Approved && not (isLimited edge me.address) then admittedOf edge current stored else []
+        let others = if caller == Approved && not (isLimited edge me.address) then partnersOf edge stored me.publicKey (admittedOf edge current stored) else []
         published <- readTVarIO edge.directory
         send (neighboursMessage me.publicKey (if caller == Approved then others else []) seen & #maybe'roster .~ (if caller == Approved then fmap (.signed) current else Nothing) & #offers .~ offers & #maybe'directory .~ (if caller == Approved then published else Nothing))
       loop previous = do

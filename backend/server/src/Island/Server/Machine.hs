@@ -10,6 +10,7 @@ import Data.ByteString qualified as ByteString
 import Data.Foldable (find, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Candidate (islandWith)
 import Island.Server.Catchup (catchUp, movedFrom)
@@ -30,6 +31,7 @@ data Serving = Serving
   { network :: FilePath
   , interface :: T.Text
   , keep :: [T.Text]
+  , limited :: [T.Text]
   }
 
 serveMachine :: Journal -> Serving -> IO ()
@@ -66,6 +68,7 @@ takePart journal serving stop network = do
           , fixed = network.hubKey : network.edgeKey : fmap (.publicKey) network.machines <> serving.keep
           , island = islandWith network.hubAddress (fromIntegral network.prefix)
           , machines = Map.empty
+          , limited = Set.fromList serving.limited
           , tables
           }
       every seconds action = forever (trySync action >>= either (journal.write . T.pack . show) pure >> threadDelay (seconds * 1_000_000))

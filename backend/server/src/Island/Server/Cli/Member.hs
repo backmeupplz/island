@@ -84,6 +84,7 @@ commands =
       <$> strOption (long "network" <> help "The network descriptor, as `island join --invite` saves it or in the app's deployment.json form")
       <*> strOption (long "interface" <> help "The machine's own WireGuard interface, set up by the host")
       <*> many (strOption (long "keep" <> help "A peer the host configures, which is never removed; the hub, the edge and the network's machines always are kept"))
+      <*> many (strOption (long "limited" <> help "The island address of a limited member, which pairs only with the hub: never a neighbour here, and its pair offers are refused"))
   following =
     fmap Follow $
       Following
