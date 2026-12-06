@@ -6,6 +6,7 @@ module Island.Server.Caller
   , isLimited
   , limitedAddresses
   , limitedKeys
+  , partnersOf
   , poolOf
   , takenBy
   , invitationAddress
@@ -28,6 +29,7 @@ import Island.Core.Address (Address, FixedError (..), Pool (..), fixedAt, parseA
 import Island.Core.Authority (Caller (..), Need, authorize)
 import Island.Core.Invite (Invitation (..), Invitations, sweep)
 import Island.Core.Keys (callHeader, callMatches)
+import Island.Core.Mesh (partners)
 import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
 import Island.Server.Edge (Edge (..))
 import Island.Server.Env (Clock (..), Journal (..))
@@ -88,6 +90,9 @@ isLimited edge text = any (`Set.member` limitedAddresses edge) (parseAddress tex
 
 limitedKeys :: Edge -> [Stored] -> Set.Set T.Text
 limitedKeys edge everyone = Set.fromList [stored.publicKey | stored <- everyone, isLimited edge stored.address]
+
+partnersOf :: Edge -> [Stored] -> T.Text -> [Stored] -> [Stored]
+partnersOf edge everyone me = partners edge.config.hub.publicKey (limitedKeys edge everyone) me (.publicKey)
 
 poolOf :: Edge -> Maybe Pool
 poolOf edge = Pool <$> parseAddress edge.config.pool.first <*> parseAddress edge.config.pool.last

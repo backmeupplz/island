@@ -19,8 +19,8 @@ import Island.Core.Candidate (islandWith)
 import Island.Core.Keys (answerBytes, offerProof, paired)
 import Island.Server.Catchup (catchUp, movedFrom, pairDirectly)
 import Island.Server.Config (Trusting (..), readConfig)
-import Island.Server.Coordinator (IslandClient (..))
 import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
+import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.Link (Link (..), keepRotating)
@@ -111,7 +111,7 @@ followOnce journal Following{..} = do
       link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
-      mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, tables}
+      mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}
   either Just (const Nothing)
     <$> race
       (maybe (forever (threadDelay maxBound)) (movedFrom tables.roster) descriptor)

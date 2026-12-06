@@ -5,6 +5,7 @@ module Island.Core.Mesh
   , direct
   , pairOf
   , pairAllowed
+  , partners
   ) where
 
 import Data.Char (isAsciiLower, isDigit, toLower)
@@ -33,3 +34,6 @@ pairOf a b = (min a b, max a b)
 pairAllowed :: T.Text -> Set.Set T.Text -> T.Text -> T.Text -> Bool
 pairAllowed hub limited from to =
   from == hub || to == hub || not (Set.member from limited || Set.member to limited)
+
+partners :: T.Text -> Set.Set T.Text -> T.Text -> (a -> T.Text) -> [a] -> [a]
+partners hub limited me keyOf = filter \other -> keyOf other == me || pairAllowed hub limited me (keyOf other)

@@ -20,7 +20,7 @@ import Data.Text.Encoding qualified as TE
 import GHC.Generics (Generic, Generically (..))
 import Island.Core.Dump (Endpoint (..), renderEndpoint)
 import Island.Core.Keys (Enrolled (..), enrolled, seal, unseal)
-import Island.Server.Coordinator (EnrolmentClient (..))
+import Island.Server.IslandService (EnrolmentClient (..))
 import Island.Server.Kem (Encapsulated (..), decapsulate, encapsulate, keyPair)
 import Island.Server.Network (Invite (..), Network (..), decodeNetwork, describeNetworkError, networkDigest, parseInvite, requestToken)
 import Island.Server.Pinned (Edgeward (..), edgewardOf, withEdge)
@@ -112,7 +112,8 @@ enrol Joining{name, publicKey} Target{..} =
             & #kemPublicKey .~ kemPublic
             & either (#code .~) (#pin .~) invitation
             :: Wire.EnrolSecrets
-    reply <- remote.enrol (defMessage & #edgeKemCiphertext .~ sealing.ciphertext & #sealed .~ seal sealing.secret "island/v1 enrol request" (encodeMessage secrets))
+    sealed <- seal sealing.secret "island/v1 enrol request" (encodeMessage secrets)
+    reply <- remote.enrol (defMessage & #edgeKemCiphertext .~ sealing.ciphertext & #sealed .~ sealed)
     membership <- maybe (throwIO (userError "the edge's reply did not open")) pure (unseal sealing.secret "island/v1 enrol reply" (reply ^. #sealed) >>= eitherToMaybe . decodeMessage)
     secret <- decapsulate kemPrivate (membership ^. #kemCiphertext) >>= either (throwIO . userError . show) pure
     keys <- either (throwIO . userError . show) pure (enrolled secret)

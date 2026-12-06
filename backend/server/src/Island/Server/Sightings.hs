@@ -7,6 +7,7 @@ module Island.Server.Sightings
   , viewOf
   , directoryWith
   , reachable
+  , shownTo
   , islandOf
   ) where
 
@@ -25,6 +26,7 @@ import Data.Text qualified as T
 import Data.Word (Word64)
 import Island.Core.Candidate (accepted, candidatesOf, islandWith)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
+import Island.Core.Mesh (partners)
 import Island.Core.Roster (Admitted (..), Roster (..), directoryBytes, rosterDigest)
 import Island.Core.WireGuard (Allowed)
 import Island.Server.Caller (addressOf)
@@ -150,7 +152,8 @@ directoryWith hub current context request = do
   let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- request ^. #candidates, candidate ^. #port <= 65535]
   atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, request ^. #start, now) . Map.filter (\(_, _, at) -> now - at < 300)))
   view <- readTVarIO current >>= \held -> viewOf hub held True (reachable (fromMaybe [] hub.config.services) (fromMaybe Map.empty hub.config.limited) caller)
-  signed <- signView hub.signing view >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
+  let shown = view{seen = shownTo hub.own (fromMaybe Map.empty hub.config.limited) members reporter view.seen}
+  signed <- signView hub.signing shown >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
   pure (defMessage & #directory .~ signed)
 
 reachable :: [Service] -> Map.Map T.Text T.Text -> Maybe T.Text -> [Service]
@@ -161,6 +164,11 @@ reachable services limited caller =
   ]
  where
   limits = [name | (name, address) <- Map.toList limited, Just address == caller]
+
+shownTo :: T.Text -> Map.Map T.Text T.Text -> [Admitted] -> T.Text -> [Sighting] -> [Sighting]
+shownTo hub limited members reporter = partners hub keys reporter (.publicKey)
+ where
+  keys = Set.fromList [member.publicKey | member <- members, member.address `elem` Map.elems limited]
 
 verifyDirectory :: LockPublic -> Integer -> Wire.SignedDirectory -> IO (Maybe Wire.Directory)
 verifyDirectory public now signed = do
