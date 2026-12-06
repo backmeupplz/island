@@ -72,18 +72,21 @@ following edge key observed compose send = do
   let current = isCurrent key ticket <$> readTVar edge.streams
       offer due seen sent =
         compose seen >>= \case
-          Nothing -> pure sent
-          Just message -> maybe (pure sent) (\next -> next <$ send message) (sending due (encodeMessage message) sent)
-      loop previous sent =
-        waitFor current observed previous >>= traverse_ \(seen, due) -> offer due seen sent >>= loop seen
+          Nothing -> pure (sent, False)
+          Just message -> maybe (pure (sent, False)) (\next -> (next, True) <$ send message) (sending due (encodeMessage message) sent)
+      renewed due wasSent timer = if due || wasSent then registerDelay heartbeat else pure timer
+      loop previous sent timer =
+        waitFor current observed previous timer >>= traverse_ \(seen, due) -> do
+          (next, wasSent) <- offer due seen sent
+          renewed due wasSent timer >>= loop seen next
       begin = do
         seen <- atomically observed
-        offer True seen nothingSent >>= loop seen
+        (sent, _) <- offer True seen nothingSent
+        registerDelay heartbeat >>= loop seen sent
   begin `finally` atomically (modifyTVar' edge.streams (departed key ticket))
 
-waitFor :: (Eq a) => STM Bool -> STM a -> a -> IO (Maybe (a, Bool))
-waitFor live observed previous = do
-  timer <- registerDelay heartbeat
+waitFor :: (Eq a) => STM Bool -> STM a -> a -> TVar Bool -> IO (Maybe (a, Bool))
+waitFor live observed previous timer =
   atomically do
     still <- live
     if not still
