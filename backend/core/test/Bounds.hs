@@ -1,8 +1,6 @@
 module Main (main) where
 
-import Control.Monad (when)
 import Data.ByteString qualified as ByteString
-import Data.Either (fromRight)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
@@ -50,23 +48,24 @@ prop_streams_newest_supersedes = property do
       watched (departed key newest streams) === 0
     [] -> failure
 
-prop_stream_sending_is_bounded :: Property
-prop_stream_sending_is_bounded = property do
-  budget <- forAll (Gen.int (Range.linear 0 8192))
-  pool <- forAll (Gen.list (Range.linear 1 6) (Gen.bytes (Range.linear 0 512)))
+prop_stream_sends_each_change_once :: Property
+prop_stream_sends_each_change_once = property do
+  pool <- forAll (Gen.list (Range.linear 1 6) (Gen.bytes (Range.linear 0 64)))
   messages <- forAll (Gen.list (Range.linear 0 5000) (Gen.element pool))
-  let run sent sentSoFar = \case
-        [] -> (sent, reverse sentSoFar, False)
-        bytes : rest -> case sending budget bytes sent of
-          Unchanged -> run sent sentSoFar rest
-          Spent -> (sent, reverse sentSoFar, True)
-          Send next -> run next (bytes : sentSoFar) rest
-      (final, delivered, stopped) = run nothingSent [] messages
-      largest = foldr (max . ByteString.length) 0 pool
-  assert (spent final <= budget + largest)
-  spent final === sum (fmap ByteString.length delivered)
+  let run sent delivered = \case
+        [] -> reverse delivered
+        bytes : rest -> case sending bytes sent of
+          Nothing -> run sent delivered rest
+          Just next -> run next (bytes : delivered) rest
+      delivered = run nothingSent [] messages
   assert (changing delivered)
-  when stopped (assert (spent final >= budget))
+  delivered === collapsed messages
+
+collapsed :: [ByteString.ByteString] -> [ByteString.ByteString]
+collapsed = \case
+  first : rest@(second : _) | first == second -> collapsed rest
+  first : rest -> first : collapsed rest
+  [] -> []
 
 changing :: [ByteString.ByteString] -> Bool
 changing = \case
@@ -76,25 +75,19 @@ changing = \case
 data Relaying = Offered Int Word64 | Withdrawn Word64
   deriving stock (Show)
 
-prop_offers_stay_bounded :: Property
-prop_offers_stay_bounded = property do
-  senders <- forAll (Gen.int (Range.linear 1 6))
-  events <- forAll (Gen.list (Range.linear 0 3000) (Gen.frequency [(3, Offered <$> Gen.int (Range.constant 0 (senders - 1)) <*> Gen.word64 (Range.constant 0 400)), (1, Withdrawn <$> Gen.word64 (Range.constant 0 400))]))
-  let step table = \case
-        Offered sender number -> fromRight table (place id number (T.pack (show sender)) table)
-        Withdrawn number -> Map.delete number table
-      tables = scanl step Map.empty events
-  for_ tables \table -> do
-    assert (Map.size table <= offerLimit * senders)
-    for_ [0 .. senders - 1] \sender -> assert (Map.size (Map.filter (== T.pack (show sender)) table) <= offerLimit)
-  let final = foldl' step Map.empty events
-  Map.foldrWithKey (\number _ -> Map.delete number) final final === Map.empty
+prop_offers_leave_no_trace :: Property
+prop_offers_leave_no_trace = property do
+  events <- forAll (Gen.list (Range.linear 0 3000) (Gen.frequency [(3, Offered <$> Gen.int (Range.constant 0 5) <*> Gen.word64 (Range.constant 0 400)), (1, Withdrawn <$> Gen.word64 (Range.constant 0 400))]))
+  let step (table, placed) = \case
+        Offered sender number -> maybe (table, placed) (,number : placed) (place number sender table)
+        Withdrawn number -> (Map.delete number table, placed)
+      (final, placed) = foldl' step (Map.empty, []) events
+  assert (all (`elem` placed) (Map.keys final))
+  foldr Map.delete final placed === Map.empty
 
-prop_offers_refuse_a_crowd :: Property
-prop_offers_refuse_a_crowd = property do
-  extra <- forAll (Gen.int (Range.linear 1 50))
-  let table = foldl' (\held number -> fromRight held (place id number "member" held)) Map.empty [1 .. fromIntegral (offerLimit + extra)]
-  Map.size table === offerLimit
-  place id 0 "member" table === Left Crowded
-  place id 1 "other" table === Left Taken
-  fmap Map.size (place id 0 "other" table) === Right (offerLimit + 1)
+prop_offers_keep_their_number :: Property
+prop_offers_keep_their_number = property do
+  number <- forAll (Gen.word64 Range.linearBounded)
+  let table = Map.singleton number (0 :: Int)
+  place number 1 table === Nothing
+  fmap Map.size (place (number + 1) 1 table) === Just 2

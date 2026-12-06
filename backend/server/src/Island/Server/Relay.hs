@@ -8,15 +8,16 @@ import Control.Concurrent.STM (STM, TMVar, atomically, check, modifyTVar', newEm
 import Control.Exception (bracket)
 import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
-import Data.Either (isRight)
+import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Authority (Caller (..))
 import Island.Core.Mesh (pairAllowed)
-import Island.Core.Offers (Refusal (..), place)
+import Island.Core.Offers (place)
 import Island.Server.Caller (limitedKeys)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..), Offer (..))
@@ -48,22 +49,18 @@ pairWith edge context request = do
   answer <- newEmptyTMVarIO
   let held = Offer{offer, from = me, to = peer, kemPublic = request ^. #kemPublicKey, proof = ByteString.take 32 (request ^. #proof), issued = request ^. #issuedUnix, answer}
       placing = atomically do
-        placed <- place (.from) offer held <$> readTVar edge.offers
-        either (const (pure ())) (writeTVar edge.offers) placed
-        pure placed
-      withdrawing placed = when (isRight placed) (atomically (modifyTVar' edge.offers (Map.delete offer)))
-  answered <- bracket placing withdrawing (either refused (const (awaitAnswer answer)))
+        placed <- place offer held <$> readTVar edge.offers
+        traverse_ (writeTVar edge.offers) placed
+        pure (isJust placed)
+      withdrawing placed = when placed (atomically (modifyTVar' edge.offers (Map.delete offer)))
+      waiting placed = if placed then awaitAnswer answer else Rpc.throwRpc Rpc.Unavailable "the offer's number is taken; offer again"
+  answered <- bracket placing withdrawing waiting
   maybe (Rpc.throwRpc Rpc.Unavailable "the other side did not answer") (\reply -> pure (defMessage & #kemCiphertext .~ reply ^. #kemCiphertext & #proof .~ reply ^. #proof & #ed25519Signature .~ reply ^. #ed25519Signature & #mlDsaSignature .~ reply ^. #mlDsaSignature)) answered
 
 awaitAnswer :: TMVar Wire.AnswerRequest -> IO (Maybe Wire.AnswerRequest)
 awaitAnswer answer = do
   timer <- registerDelay answerWithin
   atomically ((Just <$> takeTMVar answer) `orElse` (Nothing <$ (readTVar timer >>= check)))
-
-refused :: Refusal -> IO a
-refused = \case
-  Taken -> Rpc.throwRpc Rpc.Unavailable "the offer's number is taken; offer again"
-  Crowded -> Rpc.throwRpc Rpc.ResourceExhausted "too many of this device's offers are waiting"
 
 answerWith :: Edge -> Rpc.Context -> Wire.AnswerRequest -> IO Wire.AnswerResponse
 answerWith edge context request = do

@@ -1,15 +1,12 @@
 module Island.Core.Streams
   ( Streams
   , Sent
-  , Sending (..)
-  , streamBudget
   , noStreams
   , entered
   , departed
   , isCurrent
   , watched
   , nothingSent
-  , spent
   , sending
   ) where
 
@@ -23,20 +20,8 @@ data Streams = Streams
   }
   deriving stock (Eq, Show)
 
-data Sent = Sent
-  { total :: !Int
-  , previous :: !(Maybe ByteString.ByteString)
-  }
+newtype Sent = Sent (Maybe ByteString.ByteString)
   deriving stock (Eq, Show)
-
-data Sending
-  = Unchanged
-  | Spent
-  | Send Sent
-  deriving stock (Eq, Show)
-
-streamBudget :: Int
-streamBudget = 1_048_576
 
 noStreams :: Streams
 noStreams = Streams{counter = 0, latest = Map.empty}
@@ -56,13 +41,9 @@ watched :: Streams -> Int
 watched streams = Map.size streams.latest
 
 nothingSent :: Sent
-nothingSent = Sent{total = 0, previous = Nothing}
+nothingSent = Sent Nothing
 
-spent :: Sent -> Int
-spent sent = sent.total
-
-sending :: Int -> ByteString.ByteString -> Sent -> Sending
-sending budget bytes sent
-  | sent.previous == Just bytes = Unchanged
-  | sent.total >= budget = Spent
-  | otherwise = Send Sent{total = sent.total + ByteString.length bytes, previous = Just bytes}
+sending :: ByteString.ByteString -> Sent -> Maybe Sent
+sending bytes (Sent previous)
+  | previous == Just bytes = Nothing
+  | otherwise = Just (Sent (Just bytes))

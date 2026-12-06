@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Authority (Caller (..), Need (..))
 import Island.Core.Invite (Invitation (..), open, pinIsFree, sweep)
-import Island.Core.Streams (Sending (..), departed, entered, isCurrent, nothingSent, sending, streamBudget)
+import Island.Core.Streams (departed, entered, isCurrent, nothingSent, sending)
 import Island.Server.Caller (addressOf, invitationAddress, isLimited, logged, loggedStream, partnersOf, replacedFor, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..))
@@ -72,16 +72,13 @@ following edge key observed compose send = do
   let current = isCurrent key ticket <$> readTVar edge.streams
       offer seen sent =
         compose seen >>= \case
-          Nothing -> pure (Just sent)
-          Just message -> case sending streamBudget (encodeMessage message) sent of
-            Unchanged -> pure (Just sent)
-            Spent -> pure Nothing
-            Send next -> Just next <$ send message
+          Nothing -> pure sent
+          Just message -> maybe (pure sent) (\next -> next <$ send message) (sending (encodeMessage message) sent)
       loop previous sent =
-        waitFor current observed previous >>= traverse_ \seen -> offer seen sent >>= traverse_ (loop seen)
+        waitFor current observed previous >>= traverse_ \seen -> offer seen sent >>= loop seen
       begin = do
         seen <- atomically observed
-        offer seen nothingSent >>= traverse_ (loop seen)
+        offer seen nothingSent >>= loop seen
   begin `finally` atomically (modifyTVar' edge.streams (departed key ticket))
 
 waitFor :: (Eq a) => STM Bool -> STM a -> a -> IO (Maybe a)

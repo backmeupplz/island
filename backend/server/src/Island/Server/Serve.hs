@@ -53,9 +53,6 @@ limited stop settings =
     , Rpc.idleTimeout = Just (Rpc.seconds 300)
     }
 
-recycled :: MVar () -> Rpc.Settings -> Rpc.Settings
-recycled stop settings = (limited stop settings){Rpc.maxAge = Just (Rpc.seconds 3600)}
-
 readKey :: FilePath -> IO (Maybe T.Text)
 readKey path = either (const Nothing) (Just . T.strip) <$> try @IOException (TIO.readFile path)
 
@@ -79,8 +76,8 @@ runCoordinator config = do
     (Just certificate, Just key) -> Rpc.tlsFromFiles certificate key >>= either (\reason -> stderrJournal.write ("tls: " <> T.pack (show reason)) >> exitFailure) (pure . Just)
     _ -> pure Nothing
   let serving host port tlsSettings =
-        Rpc.serveEndpoints (recycled stop Rpc.defaultSettings{Rpc.host = host, Rpc.port = port, Rpc.tls = tlsSettings})
-      adminSocket = Rpc.serveEndpoints (recycled stop Rpc.defaultSettings{Rpc.unixSocket = Just config.adminSocket})
+        Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.host = host, Rpc.port = port, Rpc.tls = tlsSettings})
+      adminSocket = Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.unixSocket = Just config.adminSocket})
   reconcileEdge edge
   announceOffer edge
   running
