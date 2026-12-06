@@ -112,8 +112,8 @@ enrol Joining{name, publicKey} Target{..} =
             & #kemPublicKey .~ kemPublic
             & either (#code .~) (#pin .~) invitation
             :: Wire.EnrolSecrets
-    sealed <- seal sealing.secret "island/v1 enrol request" (encodeMessage secrets)
-    reply <- remote.enrol (defMessage & #edgeKemCiphertext .~ sealing.ciphertext & #sealed .~ sealed)
+    nonce <- systemRandom.nonce
+    reply <- remote.enrol (defMessage & #edgeKemCiphertext .~ sealing.ciphertext & #sealed .~ seal sealing.secret "island/v1 enrol request" nonce (encodeMessage secrets))
     membership <- maybe (throwIO (userError "the edge's reply did not open")) pure (unseal sealing.secret "island/v1 enrol reply" (reply ^. #sealed) >>= eitherToMaybe . decodeMessage)
     secret <- decapsulate kemPrivate (membership ^. #kemCiphertext) >>= either (throwIO . userError . show) pure
     keys <- either (throwIO . userError . show) pure (enrolled secret)

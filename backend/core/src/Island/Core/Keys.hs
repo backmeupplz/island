@@ -1,9 +1,11 @@
 module Island.Core.Keys
   ( Enrolled (..)
   , KeyError (..)
+  , Nonce
   , enrolled
   , rotated
   , paired
+  , nonceOf
   , seal
   , unseal
   , callTag
@@ -24,7 +26,6 @@ import Crypto.Hash.Algorithms (SHA256)
 import Crypto.KDF.HKDF qualified as Hkdf
 import Crypto.MAC.HMAC (HMAC, hmac)
 import Crypto.PubKey.Curve25519 qualified as X25519
-import Crypto.Random (getRandomBytes)
 import Data.ByteArray (constEq, convert)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
@@ -41,6 +42,10 @@ newtype Enrolled = Enrolled
 data KeyError
   = NotASecret
   | NotAKey
+  | NotANonce
+  deriving stock (Eq, Show)
+
+newtype Nonce = Nonce ByteString.ByteString
   deriving stock (Eq, Show)
 
 enrolled :: ByteString.ByteString -> Either KeyError Enrolled
@@ -65,17 +70,18 @@ secretOf secret = if ByteString.length secret == 32 then Right secret else Left 
 derive :: ByteString.ByteString -> ByteString.ByteString -> ByteString.ByteString -> T.Text
 derive salt secret info = TE.decodeUtf8 (Base64.encode (Hkdf.expand (Hkdf.extract @SHA256 salt secret) info 32 :: ByteString.ByteString))
 
--- ChaCha20-Poly1305 under a key of its own per label, a random nonce first.
 sealing :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> ChaCha.State
 sealing shared label nonce = ChaCha.finalizeAAD (throwCryptoError (ChaCha.initialize key =<< ChaCha.nonce12 nonce))
  where
   key = Hkdf.expand (Hkdf.extract @SHA256 ByteString.empty shared) (TE.encodeUtf8 label) 32 :: ByteString.ByteString
 
-seal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> IO ByteString.ByteString
-seal shared label plain = do
-  nonce <- getRandomBytes 12
-  let (cipher, state) = ChaCha.encrypt plain (sealing shared label nonce)
-  pure (nonce <> cipher <> convert (ChaCha.finalize state))
+nonceOf :: ByteString.ByteString -> Either KeyError Nonce
+nonceOf bytes = if ByteString.length bytes == 12 then Right (Nonce bytes) else Left NotANonce
+
+seal :: ByteString.ByteString -> T.Text -> Nonce -> ByteString.ByteString -> ByteString.ByteString
+seal shared label (Nonce nonce) plain = nonce <> cipher <> convert (ChaCha.finalize state)
+ where
+  (cipher, state) = ChaCha.encrypt plain (sealing shared label nonce)
 
 unseal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> Maybe ByteString.ByteString
 unseal shared label sealed
