@@ -64,13 +64,14 @@ secretOf secret = if ByteString.length secret == 32 then Right secret else Left 
 derive :: ByteString.ByteString -> ByteString.ByteString -> ByteString.ByteString -> T.Text
 derive salt secret info = TE.decodeUtf8 (Base64.encode (Hkdf.expand (Hkdf.extract @SHA256 salt secret) info 32 :: ByteString.ByteString))
 
--- ChaCha20-Poly1305 under a key of its own per label, a random nonce first.
+-- ChaCha20-Poly1305 under a key of its own per label.
 sealing :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> ChaCha.State
 sealing shared label nonce = ChaCha.finalizeAAD (throwCryptoError (ChaCha.initialize key =<< ChaCha.nonce12 nonce))
  where
   key = Hkdf.expand (Hkdf.extract @SHA256 ByteString.empty shared) (TE.encodeUtf8 label) 32 :: ByteString.ByteString
 
--- The caller draws a fresh 12-byte nonce for every seal.
+-- Nonce, ciphertext, tag. The caller draws a fresh nonce of exactly 12 bytes
+-- for every seal.
 seal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> ByteString.ByteString -> ByteString.ByteString
 seal shared label nonce plain = nonce <> cipher <> convert (ChaCha.finalize state)
  where
