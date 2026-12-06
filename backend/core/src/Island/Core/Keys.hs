@@ -24,7 +24,6 @@ import Crypto.Hash.Algorithms (SHA256)
 import Crypto.KDF.HKDF qualified as Hkdf
 import Crypto.MAC.HMAC (HMAC, hmac)
 import Crypto.PubKey.Curve25519 qualified as X25519
-import Crypto.Random (getRandomBytes)
 import Data.ByteArray (constEq, convert)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base16 qualified as Base16
@@ -71,11 +70,11 @@ sealing shared label nonce = ChaCha.finalizeAAD (throwCryptoError (ChaCha.initia
  where
   key = Hkdf.expand (Hkdf.extract @SHA256 ByteString.empty shared) (TE.encodeUtf8 label) 32 :: ByteString.ByteString
 
-seal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> IO ByteString.ByteString
-seal shared label plain = do
-  nonce <- getRandomBytes 12
-  let (cipher, state) = ChaCha.encrypt plain (sealing shared label nonce)
-  pure (nonce <> cipher <> convert (ChaCha.finalize state))
+-- The caller draws a fresh 12-byte nonce for every seal.
+seal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> ByteString.ByteString -> ByteString.ByteString
+seal shared label nonce plain = nonce <> cipher <> convert (ChaCha.finalize state)
+ where
+  (cipher, state) = ChaCha.encrypt plain (sealing shared label nonce)
 
 unseal :: ByteString.ByteString -> T.Text -> ByteString.ByteString -> Maybe ByteString.ByteString
 unseal shared label sealed

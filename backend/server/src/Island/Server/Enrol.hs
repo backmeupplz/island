@@ -31,6 +31,7 @@ import Island.Server.Store (Store (..), Stored (..))
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
+import System.Entropy (getEntropy)
 
 enrolWith :: Edge -> Rpc.Context -> Wire.EnrolRequest -> IO Wire.EnrolResponse
 enrolWith edge context request = do
@@ -62,8 +63,8 @@ enrolWith edge context request = do
   atomically (modifyTVar' edge.generation (+ 1) >> modifyTVar' edge.neighbourhood (+ 1))
   edge.journal.write ("enrolled " <> labelled <> " at " <> stored.address)
   let response = membership edge stored & #kemCiphertext .~ encapsulated.ciphertext
-  sealed <- seal shared "island/v1 enrol reply" (encodeMessage response)
-  pure (defMessage & #sealed .~ sealed)
+  nonce <- getEntropy 12
+  pure (defMessage & #sealed .~ seal shared "island/v1 enrol reply" nonce (encodeMessage response))
 
 refuse :: IO a
 refuse = Rpc.throwRpc Rpc.PermissionDenied "enrolment refused"
