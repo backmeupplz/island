@@ -138,8 +138,15 @@ abstract class Plan with _$Plan {
 
   ISet<String> startedAgain(Located seen) => {
     for (final MapEntry(:key, :value) in (seen.starts ?? const {}).entries)
-      if (value.isNotEmpty && starts.containsKey(key) && starts[key] != value)
+      if (value.isNotEmpty &&
+          (starts[key] ?? "").isNotEmpty &&
+          starts[key] != value)
         key,
+  }.toISet();
+
+  ISet<String> firstStarted(Located seen) => {
+    for (final MapEntry(:key, :value) in (seen.starts ?? const {}).entries)
+      if (value.isNotEmpty && starts[key] == "") key,
   }.toISet();
 
   Plan located(
@@ -163,9 +170,10 @@ abstract class Plan with _$Plan {
         Ladder.roamed(ownSeen, ownEndpoint);
     final known = {for (final fellow in neighbours) fellow.publicKey: fellow};
     final members = neighbours.where((fellow) => !fellow.machine).map((fellow) {
-      final candidates = local == null
+      final listed = local?[fellow.publicKey] ?? const <String>[];
+      final candidates = local == null || listed.isEmpty
           ? fellow.candidates
-          : (local[fellow.publicKey] ?? const <String>[]).toIList();
+          : listed.toIList();
       return fellow.copyWith(
         endpoint: Ladder.observed(seen.endpoints[fellow.publicKey], candidates),
         candidates: candidates,
@@ -203,6 +211,7 @@ abstract class Plan with _$Plan {
                 (itself ||
                     again.contains(fellow.publicKey) ||
                     local != null &&
+                        before.candidates.isNotEmpty &&
                         before.candidates.toISet() !=
                             fellow.candidates.toISet() ||
                     Ladder.roamed(before.endpoint, fellow.endpoint)))
@@ -228,7 +237,16 @@ abstract class Plan with _$Plan {
           listedFresh: true,
           ownListed: ownCandidates ?? ownListed,
           ownSeen: ownEndpoint ?? ownSeen,
-          starts: seen.starts?.lock ?? starts,
+          starts:
+              seen.starts
+                  ?.map(
+                    (key, value) => MapEntry(
+                      key,
+                      value.isEmpty ? starts[key] ?? value : value,
+                    ),
+                  )
+                  .lock ??
+              starts,
           locatedAt: seen.at,
           homeHeard: seen.homeHeard?.lock ?? homeHeard,
           services: seen.services?.lock ?? services,
