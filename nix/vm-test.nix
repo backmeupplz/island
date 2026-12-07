@@ -49,11 +49,11 @@ in
         {
           imports = [
             common
-            (wireguard "10.66.0.3" "aCld4d6KT8hjXrtdwejZBBHcEWjxnUN1P7DUKahVrlY=" [
+            (wireguard "10.20.0.3" "aCld4d6KT8hjXrtdwejZBBHcEWjxnUN1P7DUKahVrlY=" [
               {
                 publicKey = hubKey;
                 presharedKeyFile = linkKey;
-                allowedIPs = [ "10.66.0.1/32" ];
+                allowedIPs = [ "10.20.0.1/32" ];
               }
             ])
           ];
@@ -61,20 +61,20 @@ in
             enable = true;
             package = island;
             hub = {
-              address = "10.66.0.1";
+              address = "10.20.0.1";
               publicKey = hubKey;
             };
             edge = {
-              address = "10.66.0.3";
+              address = "10.20.0.3";
               publicKey = edgeKey;
             };
             edgeHost = nodes.edge.networking.primaryIPAddress;
             pool = {
-              first = "10.66.0.10";
-              last = "10.66.0.20";
+              first = "10.20.0.10";
+              last = "10.20.0.20";
             };
-            limited.guest = "10.66.0.18";
-            dns = "10.66.0.1";
+            limited.guest = "10.20.0.18";
+            dns = "10.20.0.1";
             enrolment.tls = false;
             hubPresharedKeyFile = linkKey;
             network = "/var/lib/island/network.json";
@@ -87,11 +87,11 @@ in
         {
           imports = [
             common
-            (wireguard "10.66.0.1" "yHGQiWzp1oiF2HFnsxsREDfb3dqHOaRiNW1PlH/j82M=" [
+            (wireguard "10.20.0.1" "yHGQiWzp1oiF2HFnsxsREDfb3dqHOaRiNW1PlH/j82M=" [
               {
                 publicKey = edgeKey;
                 presharedKeyFile = linkKey;
-                allowedIPs = [ "10.66.0.3/32" ];
+                allowedIPs = [ "10.20.0.3/32" ];
                 endpoint = "${nodes.edge.networking.primaryIPAddress}:51820";
                 persistentKeepalive = 1;
               }
@@ -100,36 +100,36 @@ in
           services.island.agent = {
             enable = true;
             package = island;
-            coordinator = "10.66.0.3";
-            hubAddress = "10.66.0.1";
+            coordinator = "10.20.0.3";
+            hubAddress = "10.20.0.1";
             rotateEvery = 10;
             publicAddressSources = [ "file:///run/island-test/address" ];
             edgePresharedKeyFile = linkKey;
             inherit lockKeys;
             edge = {
-              address = "10.66.0.3";
+              address = "10.20.0.3";
               publicKey = edgeKey;
             };
             pool = {
-              first = "10.66.0.10";
-              last = "10.66.0.20";
+              first = "10.20.0.10";
+              last = "10.20.0.20";
             };
             machines = [
               {
-                address = "10.66.0.3";
+                address = "10.20.0.3";
                 publicKey = edgeKey;
               }
             ];
-            name = "home";
-            limited.guest = "10.66.0.18";
+            name = "gateway";
+            limited.guest = "10.20.0.18";
             services = [
               {
-                address = "10.66.0.1";
+                address = "10.20.0.1";
                 name = "notes";
                 url = "https://notes.island.example";
               }
               {
-                address = "10.66.0.3";
+                address = "10.20.0.3";
                 name = "wiki";
                 url = "https://wiki.island.example";
                 limited = [ "guest" ];
@@ -165,7 +165,7 @@ in
           machine.succeed("mkdir -p /root/signing")
           for part, value in signing.items():
               machine.succeed(f"echo {value} | base64 -d > /root/signing/{part}.pub")
-          machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --host 10.66.0.3 --port 7400 --interface island --hub-key ${hubKey} --edge-key ${edgeKey} --rotate-every 10 --hub-signing /root/signing --trust ${trustFile} --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
+          machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --host 10.20.0.3 --port 7400 --interface island --hub-key ${hubKey} --edge-key ${edgeKey} --rotate-every 10 --hub-signing /root/signing --trust ${trustFile} --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
 
       edge_ip = edge.succeed("ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1").strip()
       network = {
@@ -173,17 +173,17 @@ in
           "port": 7443,
           "certificate": "",
           "hubKey": "${hubKey}",
-          "hubAddress": "10.66.0.1",
+          "hubAddress": "10.20.0.1",
           "edgeKey": "${edgeKey}",
-          "edgeAddress": "10.66.0.3",
+          "edgeAddress": "10.20.0.3",
           "edgeName": "edge",
           "edgePort": 51820,
           "prefix": 24,
           "coordinatorPort": 7400,
           "edgeKem": kem,
           "hubSigning": {"ed25519": signing["ed25519"], "mlDsa": signing["ml-dsa"]},
-          "poolFirst": "10.66.0.10",
-          "poolLast": "10.66.0.20",
+          "poolFirst": "10.20.0.10",
+          "poolLast": "10.20.0.20",
           "lockKeys": json.loads('${builtins.toJSON lockKeys}'),
       }
 
@@ -235,12 +235,12 @@ in
 
       with subtest("an enrolled device waits: it reaches the edge, not the hub, until a lock key admits it"):
           member_key = enrol(member, "member")
-          member.wait_until_succeeds("ping -c1 -W1 10.66.0.3", timeout=60)
-          member.fail("ping -c2 -W1 10.66.0.1")
+          member.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=60)
+          member.fail("ping -c2 -W1 10.20.0.1")
           hub.fail(f"wg show island peers | grep -qF '{member_key}'")
           hub.succeed(approve(member, member_key, "member"))
           hub.wait_until_succeeds(f"wg show island peers | grep -qF '{member_key}'", timeout=30)
-          member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+          member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
           hub.wait_until_succeeds("grep -q ' member.island$' /var/lib/island-names/members", timeout=30)
           again = edge.succeed("island-coordinator invite | awk '/^code/ {print $2}'").strip()
           member.fail(f"${join} /root/key member --edge-kem {kem} --code {again}")
@@ -249,26 +249,26 @@ in
           laptop_key = enrol_by_invite(laptop, "laptop")
           hub.succeed("island lock-keygen --out /root/rogue --name rogue")
           hub.fail(approve(laptop, laptop_key, "laptop", lock="/root/rogue"))
-          laptop.wait_until_succeeds("ping -c1 -W1 10.66.0.3", timeout=60)
-          laptop.fail("ping -c2 -W1 10.66.0.1")
+          laptop.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=60)
+          laptop.fail("ping -c2 -W1 10.20.0.1")
           hub.fail(f"wg show island peers | grep -qF '{laptop_key}'")
           hub.succeed("journalctl -u island-agent | grep -q 'roster version 1 accepted'")
 
       with subtest("an island machine's key cannot be enrolled"):
           code = edge.succeed("island-coordinator invite | awk '/^code/ {print $2}'").strip()
           laptop.fail(f"island join --host edge --port 7443 --edge-kem {kem} --name sneaky --public-key ${hubKey} --code {code}")
-          edge.succeed("wg show island allowed-ips | grep -F '${hubKey}' | grep -q '10.66.0.1/32'")
+          edge.succeed("wg show island allowed-ips | grep -F '${hubKey}' | grep -q '10.20.0.1/32'")
 
       with subtest("when the hub's address changes, the member follows it within seconds"):
           old = hub.succeed("ip -4 -o addr show eth1 | awk '{print $4}'").strip()
           hub.succeed(f"ip addr del {old} dev eth1 && ip addr add 192.168.1.50/24 dev eth1 && echo 192.168.1.50 > /run/island-test/address")
           member.succeed("wg set island peer ${hubKey} endpoint 192.168.1.250:51820")
           member.wait_until_succeeds("wg show island endpoints | grep -q '${hubKey}.*192.168.1.50:51820'", timeout=90)
-          member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=30)
+          member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
 
       with subtest("approved members are named on the hub and reach each other directly"):
           hub.succeed(approve(laptop, laptop_key, "laptop"))
-          laptop.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+          laptop.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
           hub.wait_until_succeeds("grep -q ' laptop.island$' /var/lib/island-names/members", timeout=30)
           laptop_address = laptop.succeed("jq -r .address /root/membership.json").strip()
           laptop_eth = laptop.succeed("ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1").strip()
@@ -311,29 +311,29 @@ in
               "psk=$(mktemp) && wg show island preshared-keys | grep -F '${hubKey}' | cut -f2 > $psk"
               " && endpoint=$(wg show island endpoints | grep -F '${hubKey}' | cut -f2)"
               " && wg set island peer ${hubKey} remove"
-              " && wg set island peer ${hubKey} preshared-key $psk endpoint $endpoint allowed-ips 10.66.0.0/24 persistent-keepalive 5"
-              " && ping -c1 -W3 10.66.0.1",
+              " && wg set island peer ${hubKey} preshared-key $psk endpoint $endpoint allowed-ips 10.20.0.0/24 persistent-keepalive 5"
+              " && ping -c1 -W3 10.20.0.1",
               timeout=60,
           )
 
       with subtest("the hub's link heals after the edge falls back to the configured key"):
           edge.succeed("wg set island peer ${hubKey} preshared-key ${linkKey}")
           retry(lambda _: agree(hub, "${edgeKey}", edge, "${hubKey}"), timeout_seconds=90)
-          hub.wait_until_succeeds("ping -c1 -W2 10.66.0.3", timeout=60)
+          hub.wait_until_succeeds("ping -c1 -W2 10.20.0.3", timeout=60)
 
       with subtest("a member whose hub key went stale on its side alone re-pairs through the edge on its identity"):
           member.succeed(
               "wg genpsk > /root/stale"
               " && endpoint=$(wg show island endpoints | grep -F '${hubKey}' | cut -f2)"
               " && wg set island peer ${hubKey} remove"
-              " && wg set island peer ${hubKey} preshared-key /root/stale endpoint $endpoint allowed-ips 10.66.0.0/24 persistent-keepalive 5"
+              " && wg set island peer ${hubKey} preshared-key /root/stale endpoint $endpoint allowed-ips 10.20.0.0/24 persistent-keepalive 5"
           )
           hub_since = hub.succeed("date +%s").strip()
           member_since = member.succeed("date +%s").strip()
-          member.fail("ping -c2 -W1 10.66.0.1")
+          member.fail("ping -c2 -W1 10.20.0.1")
           member.wait_until_succeeds(f"journalctl -u island-follow --since @{member_since} | grep -q 'paired with the hub'", timeout=60)
           retry(lambda _: agree(member, "${hubKey}", hub, member_key), timeout_seconds=30)
-          member.wait_until_succeeds("ping -c1 -W2 10.66.0.1", timeout=30)
+          member.wait_until_succeeds("ping -c1 -W2 10.20.0.1", timeout=30)
           hub.succeed(f"journalctl -u island-agent --since @{hub_since} | grep -qF 'paired with {member_key}'")
           hub.fail(f"journalctl -u island-agent --since @{hub_since} | grep -q 'a pair offer from .* was refused'")
 
@@ -362,15 +362,15 @@ in
           laptop.fail(f"${join} /root/third late --edge-kem {kem} --code {code}")
 
       with subtest("an invitation that names an address enrols there, and the edge alone names one"):
-          edge.fail("island-coordinator invite --address 10.66.0.30")
+          edge.fail("island-coordinator invite --address 10.20.0.30")
           edge.fail(f"island-coordinator invite --address {member_address}")
-          code = edge.succeed("island-coordinator invite --address 10.66.0.18 | awk '/^code/ {print $2}'").strip()
-          edge.fail("island-coordinator invite --address 10.66.0.18")
+          code = edge.succeed("island-coordinator invite --address 10.20.0.18 | awk '/^code/ {print $2}'").strip()
+          edge.fail("island-coordinator invite --address 10.20.0.18")
           hub.succeed("wg genkey > /root/limited && chmod 600 /root/limited")
           hub.succeed(f"${join} /root/limited limited --edge-kem {kem} --code {code} > /root/limited.json")
-          hub.succeed("[ \"$(jq -r .address /root/limited.json)\" = 10.66.0.18 ]")
+          hub.succeed("[ \"$(jq -r .address /root/limited.json)\" = 10.20.0.18 ]")
           limited = hub.succeed("wg pubkey < /root/limited").strip()
-          edge.succeed(f"wg show island allowed-ips | grep -F '{limited}' | grep -q '10.66.0.18/32'")
+          edge.succeed(f"wg show island allowed-ips | grep -F '{limited}' | grep -q '10.20.0.18/32'")
           edge.succeed(f"island-coordinator revoke --public-key '{limited}'")
 
       def call(machine, method, body):
@@ -380,7 +380,7 @@ in
           key = hmac.new(prk, b"island/v1 calls\x01", hashlib.sha256).digest()
           path = f"/island.v1.Island/{method}"
           tag = hmac.new(key, b"island/v1 call\x00" + path.encode() + b"\x00" + unix.encode(), hashlib.sha256).hexdigest()
-          return machine.execute(f"${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -H 'island-call: {unix}.{tag}' -import-path ${../proto} -proto island/v1/island.proto -d {shlex.quote(json.dumps(body))} 10.66.0.3:7400 island.v1.Island/{method}")
+          return machine.execute(f"${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -H 'island-call: {unix}.{tag}' -import-path ${../proto} -proto island/v1/island.proto -d {shlex.quote(json.dumps(body))} 10.20.0.3:7400 island.v1.Island/{method}")
 
       def slots(machine):
           status, out = call(machine, "Members", {})
@@ -388,7 +388,7 @@ in
           return json.loads(out).get("limitedSlots", [])
 
       with subtest("a member invites a declared limited device by its name, and a joined one is not offered again"):
-          assert slots(member) == [{"name": "guest", "address": "10.66.0.18"}], slots(member)
+          assert slots(member) == [{"name": "guest", "address": "10.20.0.18"}], slots(member)
           status, _ = call(member, "Invite", {"slot": "stranger"})
           assert status != 0
           status, _ = call(member, "Invite", {"slot": "guest"})
@@ -396,10 +396,10 @@ in
           status, out = call(member, "Invite", {"slot": "guest", "pin": True})
           assert status == 0, out
           code = json.loads(out)["code"]
-          status, _ = call(member, "Invite", {"address": "10.66.0.18"})
+          status, _ = call(member, "Invite", {"address": "10.20.0.18"})
           assert status != 0
           hub.succeed(f"${join} /root/limited guest --edge-kem {kem} --code {code} > /root/guest.json")
-          hub.succeed("[ \"$(jq -r .address /root/guest.json)\" = 10.66.0.18 ]")
+          hub.succeed("[ \"$(jq -r .address /root/guest.json)\" = 10.20.0.18 ]")
           assert slots(member) == [], slots(member)
           status, _ = call(member, "Invite", {"slot": "guest"})
           assert status != 0
@@ -408,7 +408,7 @@ in
 
       def directory(machine):
           return machine.succeed(
-              "${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.1:740 island.v1.Hub/Directory"
+              "${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.1:740 island.v1.Hub/Directory"
               " | jq -r .directory.directory | base64 -d"
               " | ${pkgs.protobuf}/bin/protoc -I ${../proto} --decode island.v1.Directory island/v1/island.proto"
           )
@@ -422,25 +422,25 @@ in
           code = json.loads(out)["code"]
           guest.succeed("wg genkey > /root/key && chmod 600 /root/key")
           guest.succeed(f"${join} /root/key guest --edge-kem {kem} --code {code} > /root/membership.json")
-          guest.succeed("[ \"$(jq -r .address /root/membership.json)\" = 10.66.0.18 ]")
+          guest.succeed("[ \"$(jq -r .address /root/membership.json)\" = 10.20.0.18 ]")
           guest.succeed("${bring} /root/membership.json /root/key")
           follow(guest)
           guest_key = guest.succeed("wg pubkey < /root/key").strip()
           hub.succeed(approve(guest, guest_key, "guest"))
-          guest.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
-          everything = [("10.66.0.1", "notes", "https://notes.island.example"), ("10.66.0.3", "wiki", "https://wiki.island.example")]
+          guest.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
+          everything = [("10.20.0.1", "notes", "https://notes.island.example"), ("10.20.0.3", "wiki", "https://wiki.island.example")]
           assert services(member) == everything, services(member)
           assert services(guest) == everything[1:], services(guest)
-          assert 'hub_name: "home"' in directory(member), directory(member)
+          assert 'hub_name: "gateway"' in directory(member), directory(member)
           hub.succeed(roster("/root/lock", f"remove --public-key '{guest_key}'"))
           hub.wait_until_succeeds(f"! wg show island peers | grep -qF '{guest_key}'", timeout=30)
           guest.succeed("systemctl stop island-follow")
 
       with subtest("only callers holding their link's key are served, whatever their island address"):
-          hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.3:7401 island.v1.Island/Members")
-          hub.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -H 'island-call: 1.00' -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.3:7401 island.v1.Island/Members")
-          member.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.66.0.3:7400 island.v1.Island/Members")
-          member.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{\"roster\": {\"roster\": \"CAE=\"}}' 10.66.0.1:740 island.v1.Hub/Deliver")
+          hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.3:7401 island.v1.Island/Members")
+          hub.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -H 'island-call: 1.00' -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.3:7401 island.v1.Island/Members")
+          member.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.3:7400 island.v1.Island/Members")
+          member.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{\"roster\": {\"roster\": \"CAE=\"}}' 10.20.0.1:740 island.v1.Hub/Deliver")
           hub.succeed("journalctl -u island-agent | grep -q 'a roster was refused: UnknownSigner'")
           edge.succeed("journalctl -u island-coordinator | grep -q 'enrolled'")
 
@@ -461,7 +461,7 @@ in
           hub.succeed(roster("/root/lock", f"remove --public-key '{laptop_key}'"))
           hub.wait_until_succeeds(f"! wg show island peers | grep -qF '{laptop_key}'", timeout=30)
           edge.wait_until_succeeds(f"! wg show island peers | grep -qF '{laptop_key}'", timeout=60)
-          member.succeed("ping -c1 -W2 10.66.0.1")
+          member.succeed("ping -c1 -W2 10.20.0.1")
 
       with subtest("a member that missed rosters catches up from the hub's history"):
           member.succeed("systemctl kill -s STOP island-follow")
@@ -484,11 +484,11 @@ in
           hub.shutdown()
           hub.start()
           hub.wait_for_unit("island-agent.service")
-          member.wait_until_succeeds("ping -c1 -W2 10.66.0.1", timeout=120)
+          member.wait_until_succeeds("ping -c1 -W2 10.20.0.1", timeout=120)
           since = member.succeed("date +%s").strip()
           member.wait_until_succeeds(f"journalctl -u island-follow --since @{since} | grep -q 'paired with the hub'", timeout=120)
           retry(lambda _: agree(member, "${hubKey}", hub, member_key), timeout_seconds=60)
-          member.succeed("ping -c1 -W2 10.66.0.1")
+          member.succeed("ping -c1 -W2 10.20.0.1")
           edge.succeed("systemctl start island-coordinator")
           edge.wait_for_unit("island-coordinator.service")
 

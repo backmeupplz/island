@@ -349,7 +349,7 @@ roster chain:
   unsigned and never applied by themselves.
 - **Approving in the app.** Your devices shows each offer as a pending
   change, worded from the device's own copy, for example
-  `Adds machine nas · 10.66.0.5`, `Replaces the edge's certificate` or
+  `Adds machine nas · 10.20.0.5`, `Replaces the edge's certificate` or
   `Replaces home's directory key`, with who offered it and "Approve it only
   if you made this change". Trust signs a roster naming the offer, linked to
   the version the device holds; it waits on the edge as a proposal, which a
@@ -819,7 +819,7 @@ nothing.
   `Hub` call it is served on the hub's island address, so the caller is
   known only by the island address its tunnel authenticated:
   - a member by the roster, its principal the DNS label of its roster
-    name (`Mac Yakov` signs as `mac-yakov`);
+    name (`Alice Laptop` signs as `alice-laptop`);
   - a machine by the hub's configuration: the hub itself by
     `services.island.agent.name`, the edge and each declared machine by
     the `name` its entry gives (`services.island.agent.machines`,
@@ -873,8 +873,7 @@ seconds:
   (`revoked.krl`), the authority (`authority.pub`), a known-hosts file
   with the island's `@cert-authority` line (`known_hosts`) and an ssh
   client configuration (`ssh_config`), each replaced only when it
-  changes. sshd refuses every login while the KRL is missing, so a
-  machine that never reached the hub lets nobody in by certificate;
+  changes;
 - when sshd runs here, has the host's ed25519 key certified
   (`host-cert.pub`) and renews it as above; a path unit reloads sshd when
   it changes;
@@ -891,6 +890,17 @@ seconds:
 The module sets sshd's `TrustedUserCAKeys`, `HostCertificate`,
 `RevokedKeys`, `AuthorizedPrincipalsFile` and `AuthorizedKeysFile none`.
 
+**First boot.** sshd refuses every public key, certified or not, while the
+file `RevokedKeys` names is missing or unreadable, so before sshd first
+starts a oneshot (`island-ssh-revocations`) writes an empty KRL with
+`ssh-keygen -k` when none is there, and never replaces one that is. The
+other files are harmless when absent: without `host-cert.pub` sshd logs
+that it cannot load the certificate and serves the plain host key, and
+without `authority.pub` it trusts no certificate while every other method
+works as configured. A machine whose hub is unreachable at boot therefore
+runs sshd and takes whatever the host still configures, such as a
+transition key, until `island ssh run` reaches the hub.
+
 ### Who may log in where
 
 Authorization stays in each machine's own NixOS configuration. For every
@@ -899,9 +909,9 @@ may log in as it, each with an optional forced command and source
 patterns:
 
 ```nix
-services.island.ssh.access.yakov = [ { principal = "mac-yakov"; } ];
+services.island.ssh.access.alice = [ { principal = "alice-laptop"; } ];
 services.island.ssh.access.builder = [
-  { principal = "home"; command = "nix-daemon --stdio"; }
+  { principal = "gateway"; command = "nix-daemon --stdio"; }
 ];
 ```
 
@@ -936,7 +946,7 @@ certificate, `~/.ssh/known_hosts` with the island's `@cert-authority`
 file beside it, and the KRL as `RevokedHostKeys`. It puts one line,
 `Include ~/.ssh/island/config`, at the top of `~/.ssh/config`; a
 configuration that is a link, as home-manager makes, is left alone and
-the log says to add the line there. Then `ssh forge` just works, with no
+the log says to add the line there. Then `ssh server` just works, with no
 host key to confirm. The sandbox reaches `~/.ssh` through a home-relative
 read-write exception, which a Developer ID build may carry. Android does
 nothing for SSH.
@@ -1143,7 +1153,10 @@ Settled trade-offs, so reviews do not reopen them:
   the hub does not know gets no certificate; a user on the machine who is
   not root is refused the machine's certificates and cannot bind a
   privileged port, while root through a privileged source port is
-  certified, and a member's own user still gets the member's; and a
+  certified, and a member's own user still gets the member's; a machine
+  that cannot reach the hub at boot has an empty KRL before sshd starts,
+  runs sshd without a host certificate and takes its transition key, and
+  the empty KRL is never written over; and a
   member the roster removes is refused within seconds through the KRL,
   wherever its certificate is carried, while the machines' own logins
   keep working.

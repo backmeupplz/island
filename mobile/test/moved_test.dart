@@ -17,7 +17,7 @@ void main() {
   Fellow fellow(String name, String key, String endpoint, String local) =>
       Fellow(
         name: name,
-        address: name == "server" ? "10.66.0.2" : "10.66.0.23",
+        address: name == "server" ? "10.20.0.2" : "10.20.0.23",
         publicKey: key,
         presharedKey: psk,
         endpoint: endpoint,
@@ -26,18 +26,18 @@ void main() {
 
   Plan planned(IList<String> own, Iterable<Fellow> fellows) => Plan(
     privateKey: "private=",
-    address: "10.66.0.22",
+    address: "10.20.0.22",
     prefix: 24,
-    dns: "10.66.0.1",
+    dns: "10.20.0.1",
     hub: const Side(
       publicKey: "hub=",
       presharedKey: psk,
-      allowedIps: IListConst(["10.66.0.0/24"]),
+      allowedIps: IListConst(["10.20.0.0/24"]),
     ),
     edge: const Side(
       publicKey: "edge=",
       presharedKey: psk,
-      allowedIps: IListConst(["10.66.0.3/32"]),
+      allowedIps: IListConst(["10.20.0.3/32"]),
     ),
     neighbours: fellows.toIList(),
     listed: fellows.map((each) => each.publicKey).toISet(),
@@ -74,7 +74,7 @@ void main() {
     final now = start.add(const Duration(seconds: 30));
     final moved = before.moved(home, away, now);
     expect(moved.plan.direct, isEmpty);
-    expect(moved.plan.config, isNot(contains("AllowedIPs = 10.66.0.2/32")));
+    expect(moved.plan.config, isNot(contains("AllowedIPs = 10.20.0.2/32")));
     expect(named(moved.plan, serverKey).reach, "203.0.113.7:51842");
     expect(moved.home, const IListConst(["server"]));
     expect(moved.said, "network changed: server goes through home");
@@ -211,7 +211,7 @@ void main() {
       }),
     );
     expect(shifted.direct, isEmpty);
-    expect(shifted.config, isNot(contains("AllowedIPs = 10.66.0.23/32")));
+    expect(shifted.config, isNot(contains("AllowedIPs = 10.20.0.23/32")));
     expect(named(shifted, laptopKey).trial?.index, 0);
     expect(named(shifted, laptopKey).reach, "198.51.100.9:51843");
     expect(
@@ -270,7 +270,7 @@ void main() {
       listed(now, local, {laptopKey: "dGhyZWU=", serverKey: "dHdv"}),
     );
     expect(again.direct.unlock, {serverKey});
-    expect(again.config, isNot(contains("AllowedIPs = 10.66.0.23/32")));
+    expect(again.config, isNot(contains("AllowedIPs = 10.20.0.23/32")));
     expect(named(again, laptopKey).trial?.index, 0);
     expect(
       again
@@ -511,7 +511,7 @@ void main() {
     final now = start.add(const Duration(seconds: 30));
     final after = before.unconfirmed(serverKey, now);
     expect(after.direct, isEmpty);
-    expect(after.config, isNot(contains("AllowedIPs = 10.66.0.2/32")));
+    expect(after.config, isNot(contains("AllowedIPs = 10.20.0.2/32")));
     expect(
       after.routed({
         serverKey: heard,

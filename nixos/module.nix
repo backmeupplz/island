@@ -27,7 +27,7 @@ let
       name = mkOption {
         type = types.nullOr types.str;
         default = null;
-        example = "forge";
+        example = "server";
         description = "The machine's name, lower-case letters, digits and hyphens. The hub's agent certifies SSH keys only for named machines: user certificates name this principal, host certificates this name, `<name>.<domain>` and the address.";
       };
     };
@@ -37,7 +37,7 @@ let
     options = {
       principal = mkOption {
         type = types.str;
-        example = "mac-yakov";
+        example = "alice-laptop";
         description = "A principal a certificate must name: a member's roster name as a DNS label, or a machine's name.";
       };
       command = mkOption {
@@ -49,7 +49,7 @@ let
       from = mkOption {
         type = types.listOf types.str;
         default = [ ];
-        example = [ "10.66.0.1" ];
+        example = [ "10.20.0.1" ];
         description = "Source address patterns this principal may log in from (`from=` in the principals file); empty for any.";
       };
     };
@@ -305,7 +305,7 @@ in
         type = types.attrsOf types.str;
         default = { };
         example = {
-          guest-laptop = "10.66.0.40";
+          guest-laptop = "10.20.0.40";
         };
         description = "Limited members by name, each with its island address. The apps offer each name not yet enrolled when adding a device, and the coordinator gives its address out only to an invitation for that name (or to `island-coordinator invite --address` on the edge), relays its pair keys with the hub alone, never with another member, shows it no neighbours, shows it to no member as a neighbour and lets it invite nobody; the hub's directory shows it no other member or machine and shows it to none, and a machine told of it (`services.island.machine.limited`) never links with it. What they may reach through the hub and on each machine is the hosts' firewalls to decide.";
       };
@@ -377,7 +377,7 @@ in
       limited = mkOption {
         type = types.listOf types.str;
         default = [ ];
-        example = [ "10.66.0.18" ];
+        example = [ "10.20.0.18" ];
         description = "The island addresses of the limited members (`services.island.coordinator.limited`). A limited member pairs only with the hub: the machine never takes one as a neighbour, so never sends it anything straight, and refuses its pair offers; it reaches the machine through the hub alone.";
       };
     };
@@ -387,7 +387,7 @@ in
       inherit package;
       hub = mkOption {
         type = types.str;
-        example = "10.66.0.1";
+        example = "10.20.0.1";
         description = "The hub's island address, where its agent certifies keys.";
       };
       port = mkOption {
@@ -410,10 +410,10 @@ in
         type = types.attrsOf (types.listOf access);
         default = { };
         example = {
-          yakov = [ { principal = "mac-yakov"; } ];
+          alice = [ { principal = "alice-laptop"; } ];
           builder = [
             {
-              principal = "home";
+              principal = "gateway";
               command = "nix-daemon --stdio";
             }
           ];
@@ -471,7 +471,7 @@ in
       name = mkOption {
         type = types.nullOr types.str;
         default = null;
-        example = "home";
+        example = "gateway";
         description = "The hub's name, which the agent signs into the directory and the apps show on its row; without one they show Home.";
       };
       services = mkOption {
@@ -479,12 +479,12 @@ in
         default = [ ];
         example = [
           {
-            address = "10.66.0.2";
+            address = "10.20.0.2";
             name = "notes";
             url = "https://notes.island.example";
           }
           {
-            address = "10.66.0.2";
+            address = "10.20.0.2";
             name = "wiki";
             url = "https://wiki.island.example";
             limited = [ "guest-laptop" ];
@@ -496,7 +496,7 @@ in
         type = types.attrsOf types.str;
         default = { };
         example = {
-          guest-laptop = "10.66.0.40";
+          guest-laptop = "10.20.0.40";
         };
         description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services that name it, and the directory the agent serves shows it no other member or machine and shows it to no one, since it pairs only with the hub.";
       };
@@ -685,6 +685,32 @@ in
           AuthorizedPrincipalsFile = "/etc/ssh/island-principals/%u";
           RevokedKeys = "${sshState}/revoked.krl";
         };
+      };
+
+      systemd.services.island-ssh-revocations = mkIf config.services.openssh.enable {
+        description = "An empty SSH revocation list until the hub's arrives";
+        wantedBy = [
+          "multi-user.target"
+          "sshd.service"
+          "sshd.socket"
+        ];
+        before = [
+          "sshd.service"
+          "sshd.socket"
+          "island-ssh.service"
+        ];
+        unitConfig.ConditionPathExists = "!${sshState}/revoked.krl";
+        path = [
+          config.programs.ssh.package
+          pkgs.coreutils
+        ];
+        serviceConfig.Type = "oneshot";
+        script = ''
+          install -d -m 0755 ${sshState}
+          ssh-keygen -q -k -f ${sshState}/revoked.krl.empty /dev/null
+          mv -n ${sshState}/revoked.krl.empty ${sshState}/revoked.krl
+          rm -f ${sshState}/revoked.krl.empty
+        '';
       };
 
       systemd.paths.island-ssh-host-certificate = mkIf config.services.openssh.enable {

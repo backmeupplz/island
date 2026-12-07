@@ -82,8 +82,8 @@ fleetOf :: [T.Text] -> [T.Text] -> Fleet
 fleetOf machineNames memberNames =
   Fleet
     { domain = "island"
-    , machines = [Holder{key = "m-" <> one, name = one, address = "10.66.1." <> T.pack (show index), machine = True} | (index, one) <- zipFrom (1 :: Int) machineNames]
-    , members = [Holder{key = "k-" <> one, name = T.toUpper one, address = "10.66.2." <> T.pack (show index), machine = False} | (index, one) <- zipFrom (1 :: Int) memberNames]
+    , machines = [Holder{key = "m-" <> one, name = one, address = "10.20.1." <> T.pack (show index), machine = True} | (index, one) <- zipFrom (1 :: Int) machineNames]
+    , members = [Holder{key = "k-" <> one, name = T.toUpper one, address = "10.20.2." <> T.pack (show index), machine = False} | (index, one) <- zipFrom (1 :: Int) memberNames]
     }
 
 prop_a_member_never_takes_a_machines_name :: Property

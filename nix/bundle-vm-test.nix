@@ -69,16 +69,16 @@ in
               edge.succeed("mkdir -p /etc/island && cp ${linkKey} /etc/island/link.psk && cp ${edgeSecret} /etc/island/coordinator.key && chmod 600 /etc/island/*")
               edge.succeed(
                   "/root/island-coordinator install"
-                  " --hub-address 10.66.0.1 --hub-key ${hubKey}"
-                  " --edge-address 10.66.0.3 --edge-key ${edgeKey} --edge-host ${edgeIp}"
-                  " --pool-first 10.66.0.10 --pool-last 10.66.0.20 --dns 10.66.0.1 --no-tls"
+                  " --hub-address 10.20.0.1 --hub-key ${hubKey}"
+                  " --edge-address 10.20.0.3 --edge-key ${edgeKey} --edge-host ${edgeIp}"
+                  " --pool-first 10.20.0.10 --pool-last 10.20.0.20 --dns 10.20.0.1 --no-tls"
                   " --hub-psk-file /etc/island/link.psk --lock-key ${lockFiles}"
-                  " --tunnel-address 10.66.0.3/24"
-                  " --peer key=${hubKey},allowed=10.66.0.1/32,psk=/etc/island/link.psk --runtime < /dev/null"
+                  " --tunnel-address 10.20.0.3/24"
+                  " --peer key=${hubKey},allowed=10.20.0.1/32,psk=/etc/island/link.psk --runtime < /dev/null"
               )
               edge.wait_for_unit("island-coordinator.service")
               edge.wait_until_succeeds("[ \"$(${wg} show island public-key)\" = '${edgeKey}' ]", timeout=30)
-              edge.succeed("${wg} show island allowed-ips | grep -F '${hubKey}' | grep -q '10.66.0.1/32'")
+              edge.succeed("${wg} show island allowed-ips | grep -F '${hubKey}' | grep -q '10.20.0.1/32'")
               edge.succeed("systemctl show -p ProtectSystem --value island-coordinator | grep -qx strict")
               edge.succeed("systemctl show -p NoNewPrivileges --value island-coordinator | grep -qx yes")
               edge.succeed("[ \"$(stat -c %a /var/lib/island)\" = 700 ] && [ \"$(stat -c %a /etc/island/coordinator.json)\" = 600 ]")
@@ -91,16 +91,16 @@ in
               hub.succeed("ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1 > /run/island-test/address")
               hub.succeed(
                   "/root/island-agent install"
-                  " --coordinator 10.66.0.3 --hub-address 10.66.0.1"
-                  " --edge-address 10.66.0.3 --edge-key ${edgeKey}"
-                  " --pool-first 10.66.0.10 --pool-last 10.66.0.20 --rotate-every 10"
+                  " --coordinator 10.20.0.3 --hub-address 10.20.0.1"
+                  " --edge-address 10.20.0.3 --edge-key ${edgeKey}"
+                  " --pool-first 10.20.0.10 --pool-last 10.20.0.20 --rotate-every 10"
                   " --public-address-source file:///run/island-test/address"
-                  " --edge-psk-file /etc/island/link.psk --lock-key ${lockFiles} --machine 10.66.0.3=${edgeKey}"
-                  " --tunnel-address 10.66.0.1/24"
-                  " --peer key=${edgeKey},allowed=10.66.0.3/32,endpoint=${edgeIp}:51820,psk=/etc/island/link.psk,keepalive=1 --runtime < /dev/null"
+                  " --edge-psk-file /etc/island/link.psk --lock-key ${lockFiles} --machine 10.20.0.3=${edgeKey}"
+                  " --tunnel-address 10.20.0.1/24"
+                  " --peer key=${edgeKey},allowed=10.20.0.3/32,endpoint=${edgeIp}:51820,psk=/etc/island/link.psk,keepalive=1 --runtime < /dev/null"
               )
               hub.wait_for_unit("island-agent.service")
-              hub.wait_until_succeeds("ping -c1 -W1 10.66.0.3", timeout=60)
+              hub.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=60)
               edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'the hub moved'", timeout=60)
               hub.wait_for_file("/var/lib/island-agent/signing/ml-dsa.pub")
               hub.wait_until_succeeds("[ \"$(stat -c %a /var/lib/island-names)\" = 755 ]", timeout=30)
@@ -115,17 +115,17 @@ in
               member.succeed("wg genkey > /root/key && chmod 600 /root/key")
               member.succeed(f"${join} /root/key member --edge-kem {kem} --code {code} > /root/membership.json")
               member.succeed("${bring} /root/membership.json /root/key")
-              member.wait_until_succeeds("ping -c1 -W1 10.66.0.3", timeout=60)
+              member.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=60)
               signing = {part: hub.succeed(f"base64 -w0 /var/lib/island-agent/signing/{part}.pub").strip() for part in ["ed25519", "ml-dsa"]}
               member.succeed("mkdir -p /root/signing")
               for part, value in signing.items():
                   member.succeed(f"echo {value} | base64 -d > /root/signing/{part}.pub")
-              member.succeed("systemd-run --unit island-follow /root/island follow --host 10.66.0.3 --port 7400 --interface island --hub-key ${hubKey} --edge-key ${edgeKey} --rotate-every 10 --hub-signing /root/signing --trust ${trustFile} --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
+              member.succeed("systemd-run --unit island-follow /root/island follow --host 10.20.0.3 --port 7400 --interface island --hub-key ${hubKey} --edge-key ${edgeKey} --rotate-every 10 --hub-signing /root/signing --trust ${trustFile} --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
               key = member.succeed("wg pubkey < /root/key").strip()
               address = member.succeed("jq -r .address /root/membership.json").strip()
               hub.succeed(f"echo yes | /root/island roster --trust ${trustFile} --lock ${lockFiles} approve --public-key '{key}' --name member --address {address}")
               hub.wait_until_succeeds(f"${wg} show island peers | grep -qF '{key}'", timeout=30)
-              member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+              member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
               member.wait_until_succeeds("journalctl -u island-follow | grep -q 'paired with the hub'", timeout=90)
               hub.wait_until_succeeds("grep -q ' member.island$' /var/lib/island-names/members", timeout=30)
               member.succeed("${untouched "island-follow"}")
@@ -155,7 +155,7 @@ in
               hub.succeed("systemctl start island-agent")
               edge.wait_for_unit("island-coordinator.service")
               hub.wait_for_unit("island-agent.service")
-              member.succeed("ping -c1 -W2 10.66.0.1")
+              member.succeed("ping -c1 -W2 10.20.0.1")
         '';
     };
   };

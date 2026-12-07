@@ -14,7 +14,7 @@ void main() {
   });
 
   test("the Include goes first, once", () {
-    const existing = "Host forge\n  User owner\n";
+    const existing = "Host server\n  User owner\n";
     final once = layout.included(existing);
     expect(once.split("\n").first, SshLayout.include);
     expect(once.endsWith(existing), isTrue);
@@ -22,9 +22,13 @@ void main() {
   });
 
   test("the configuration applies to island hosts alone and ends open", () {
-    final config = layout.clientConfig(["forge", "forge.island", "10.66.0.2"]);
+    final config = layout.clientConfig([
+      "server",
+      "server.island",
+      "10.20.0.2",
+    ]);
     final lines = config.trim().split("\n");
-    expect(lines.first, "Match host forge,forge.island,10.66.0.2");
+    expect(lines.first, "Match host server,server.island,10.20.0.2");
     expect(lines.last, "Match all");
     expect(layout.clientConfig([]), "");
   });

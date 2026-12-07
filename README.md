@@ -93,7 +93,7 @@ pairs re-key, though never the keys.
 ## Quick start
 
 You need two Linux machines: a **hub** at home (with UDP port 51820 forwarded
-to it) and an **edge** with a public address. The examples use `10.66.0.0/24`
+to it) and an **edge** with a public address. The examples use `10.20.0.0/24`
 for the island and `203.0.113.10` for the edge; pick your own.
 
 ### NixOS
@@ -117,11 +117,11 @@ On the edge:
 ```nix
 services.island.coordinator = {
   enable = true;
-  hub = { address = "10.66.0.1"; publicKey = "<hub public key>"; };
-  edge = { address = "10.66.0.3"; publicKey = "<edge public key>"; };
+  hub = { address = "10.20.0.1"; publicKey = "<hub public key>"; };
+  edge = { address = "10.20.0.3"; publicKey = "<edge public key>"; };
   edgeHost = "203.0.113.10";
-  pool = { first = "10.66.0.10"; last = "10.66.0.200"; };
-  dns = "10.66.0.1";
+  pool = { first = "10.20.0.10"; last = "10.20.0.200"; };
+  dns = "10.20.0.1";
   hubPresharedKeyFile = "/etc/island/link.psk";
 };
 ```
@@ -131,10 +131,10 @@ On the hub:
 ```nix
 services.island.agent = {
   enable = true;
-  coordinator = "10.66.0.3";
-  hubAddress = "10.66.0.1";
-  edge = { address = "10.66.0.3"; publicKey = "<edge public key>"; };
-  pool = { first = "10.66.0.10"; last = "10.66.0.200"; };
+  coordinator = "10.20.0.3";
+  hubAddress = "10.20.0.1";
+  edge = { address = "10.20.0.3"; publicKey = "<edge public key>"; };
+  pool = { first = "10.20.0.10"; last = "10.20.0.200"; };
   edgePresharedKeyFile = "/etc/island/link.psk";
 };
 ```
@@ -159,24 +159,24 @@ On the edge:
 
 ```sh
 sudo ./island-coordinator install \
-  --hub-address 10.66.0.1 --hub-key <hub public key> \
-  --edge-address 10.66.0.3 --edge-key <edge public key> --edge-host 203.0.113.10 \
-  --pool-first 10.66.0.10 --pool-last 10.66.0.200 --dns 10.66.0.1 \
+  --hub-address 10.20.0.1 --hub-key <hub public key> \
+  --edge-address 10.20.0.3 --edge-key <edge public key> --edge-host 203.0.113.10 \
+  --pool-first 10.20.0.10 --pool-last 10.20.0.200 --dns 10.20.0.1 \
   --hub-psk-file /etc/island/link.psk \
-  --tunnel-address 10.66.0.3/24 \
-  --peer key=<hub public key>,allowed=10.66.0.1/32,psk=/etc/island/link.psk
+  --tunnel-address 10.20.0.3/24 \
+  --peer key=<hub public key>,allowed=10.20.0.1/32,psk=/etc/island/link.psk
 ```
 
 On the hub:
 
 ```sh
 sudo ./island-agent install \
-  --coordinator 10.66.0.3 --hub-address 10.66.0.1 \
-  --edge-address 10.66.0.3 --edge-key <edge public key> \
-  --pool-first 10.66.0.10 --pool-last 10.66.0.200 \
-  --edge-psk-file /etc/island/link.psk --machine 10.66.0.3=<edge public key> \
-  --tunnel-address 10.66.0.1/24 \
-  --peer key=<edge public key>,allowed=10.66.0.3/32,endpoint=203.0.113.10:51820,psk=/etc/island/link.psk
+  --coordinator 10.20.0.3 --hub-address 10.20.0.1 \
+  --edge-address 10.20.0.3 --edge-key <edge public key> \
+  --pool-first 10.20.0.10 --pool-last 10.20.0.200 \
+  --edge-psk-file /etc/island/link.psk --machine 10.20.0.3=<edge public key> \
+  --tunnel-address 10.20.0.1/24 \
+  --peer key=<edge public key>,allowed=10.20.0.3/32,endpoint=203.0.113.10:51820,psk=/etc/island/link.psk
 ```
 
 The private keys live in `/etc/island/coordinator.key` and
