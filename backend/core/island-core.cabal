@@ -49,6 +49,7 @@ library
         Island.Core.Address
         Island.Core.Authority
         Island.Core.Candidate
+        Island.Core.Drain
         Island.Core.Dump
         Island.Core.EdgeFilter
         Island.Core.Enum
@@ -80,6 +81,7 @@ library
         extra,
         memory,
         text,
+        time,
         transformers
 
 test-suite island-core-test
@@ -158,3 +160,17 @@ test-suite island-core-ssh-test
         hedgehog,
         island-core,
         text
+
+test-suite island-core-drain-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Drain.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        containers,
+        hedgehog,
+        island-core,
+        time
