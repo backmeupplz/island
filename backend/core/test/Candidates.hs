@@ -19,7 +19,7 @@ main :: IO ()
 main = defaultMain [checkParallel $$discover]
 
 island :: Allowed
-island = Allowed{address = V4 (ByteString.pack [10, 66, 0, 0]), prefix = 24}
+island = Allowed{address = V4 (ByteString.pack [10, 20, 0, 0]), prefix = 24}
 
 genIp :: Gen IpAddress
 genIp = Gen.choice [V4 <$> Gen.bytes (Range.singleton 4), V6 <$> Gen.bytes (Range.singleton 16), V6 . ByteString.pack . (<> replicate 12 0) <$> Gen.list (Range.singleton 4) (Gen.word8 Range.constantBounded)]
@@ -41,7 +41,7 @@ prop_candidate_addresses_refuse_others = withTests 1 $ property do
 prop_only_local_candidates_are_accepted :: Property
 prop_only_local_candidates_are_accepted = withTests 1 $ property do
   let offered host = Endpoint{host, port = 51820}
-      kept = fmap (.host) (Candidate.accepted island (fmap offered ["192.168.1.23", "10.1.2.3", "172.16.0.9", "172.32.0.9", "169.254.7.7", "fd12:3456::1", "2001:db8::7", "fe80::1", "203.0.113.4", "127.0.0.1", "10.66.0.21", "100.64.0.1", "224.0.0.1", "ff02::1", "::1", "2001:DB8::8", "2001:db8:0:0::9"]))
+      kept = fmap (.host) (Candidate.accepted island (fmap offered ["192.168.1.23", "10.1.2.3", "172.16.0.9", "172.32.0.9", "169.254.7.7", "fd12:3456::1", "2001:db8::7", "fe80::1", "203.0.113.4", "127.0.0.1", "10.20.0.21", "100.64.0.1", "224.0.0.1", "ff02::1", "::1", "2001:DB8::8", "2001:db8:0:0::9"]))
   kept === ["192.168.1.23", "10.1.2.3", "172.16.0.9", "169.254.7.7", "fd12:3456::1", "2001:db8::7"]
   Candidate.accepted island [Endpoint{host = "192.168.1.23", port = 0}] === []
 
@@ -60,7 +60,7 @@ prop_candidates_are_bounded_and_unique = property do
 prop_a_machine_offers_its_lan_and_never_the_island :: Property
 prop_a_machine_offers_its_lan_and_never_the_island = withTests 1 $ property do
   let ip = fromMaybe (V4 mempty) . Candidate.parseIp
-  Candidate.candidatesOf island 40123 (fmap ip ["127.0.0.1", "10.66.0.2", "192.168.1.20", "fe80::2", "fd00::20", "203.0.113.9"])
+  Candidate.candidatesOf island 40123 (fmap ip ["127.0.0.1", "10.20.0.2", "192.168.1.20", "fe80::2", "fd00::20", "203.0.113.9"])
     === [Endpoint{host = "192.168.1.20", port = 40123}, Endpoint{host = "fd00::20", port = 40123}]
 
 prop_the_ladder_tries_the_shared_lan_first :: Property

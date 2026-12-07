@@ -15,23 +15,23 @@ void main() {
   const serverKey = "NLEJ+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw=";
   const plan = Plan(
     privateKey: "private=",
-    address: "10.66.0.22",
+    address: "10.20.0.22",
     prefix: 24,
-    dns: "10.66.0.1",
+    dns: "10.20.0.1",
     hub: Side(
       publicKey: "hub=",
       presharedKey: psk,
-      allowedIps: IListConst(["10.66.0.0/24"]),
+      allowedIps: IListConst(["10.20.0.0/24"]),
     ),
     edge: Side(
       publicKey: "edge=",
       presharedKey: psk,
-      allowedIps: IListConst(["10.66.0.3/32"]),
+      allowedIps: IListConst(["10.20.0.3/32"]),
     ),
   );
   const server = MachinePin(
     name: "server",
-    address: "10.66.0.2",
+    address: "10.20.0.2",
     publicKey: serverKey,
   );
 
@@ -125,7 +125,7 @@ void main() {
     final now = DateTime.now();
     const away = FellowStatus(
       name: "server",
-      address: "10.66.0.2",
+      address: "10.20.0.2",
       publicKey: "server=",
       direct: false,
       online: true,
@@ -200,9 +200,9 @@ void main() {
 
   test("only local candidates outside the island are taken", () {
     expect(
-      Ladder.accepted("10.66.0.0/24", [
+      Ladder.accepted("10.20.0.0/24", [
         "192.168.1.20:51820",
-        "10.66.0.2:51820",
+        "10.20.0.2:51820",
         "203.0.113.4:51820",
         "[fd00::20]:51820",
         "[fe80::1]:51820",
@@ -275,7 +275,7 @@ void main() {
     expect(
       FellowStatus(
         name: "phone",
-        address: "10.66.0.21",
+        address: "10.20.0.21",
         publicKey: "phone=",
         direct: true,
         online: true,
@@ -288,7 +288,7 @@ void main() {
     expect(
       const FellowStatus(
         name: "server",
-        address: "10.66.0.2",
+        address: "10.20.0.2",
         publicKey: "server=",
         direct: false,
         online: true,
@@ -300,7 +300,7 @@ void main() {
     expect(
       const FellowStatus(
         name: "laptop",
-        address: "10.66.0.23",
+        address: "10.20.0.23",
         publicKey: "laptop=",
         direct: false,
         online: true,
@@ -314,7 +314,7 @@ void main() {
     final now = DateTime.now();
     const laptop = FellowStatus(
       name: "laptop",
-      address: "10.66.0.23",
+      address: "10.20.0.23",
       publicKey: "laptop=",
       direct: false,
       online: true,
@@ -345,7 +345,7 @@ void main() {
       matches(RegExp(r"^Offline since (\d+ [A-Z][a-z]{2}, )?\d\d:\d\d$")),
     );
     final status = Status.fromMessage({
-      "address": "10.66.0.22",
+      "address": "10.20.0.22",
       "fellows": <Object>[],
       "homeHeard": {"laptop=": 1800000000000},
     });
@@ -354,7 +354,7 @@ void main() {
 
   test("a saved status shows at once, judged by how old its handshake is", () {
     final saved = jsonEncode({
-      "address": "10.66.0.22",
+      "address": "10.20.0.22",
       "home": true,
       "seen": true,
       "hubHeard": DateTime.now()

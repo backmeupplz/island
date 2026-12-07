@@ -78,14 +78,14 @@ let
       ];
       environment.systemPackages = [ pkgs.sqlite ];
       networking.wireguard.interfaces.island = {
-        ips = [ "10.66.0.3/24" ];
+        ips = [ "10.20.0.3/24" ];
         listenPort = 51820;
         privateKeyFile = toString (pkgs.writeText "island-key" edgePrivate);
         peers = [
           {
             publicKey = hubKey;
             presharedKeyFile = linkKey;
-            allowedIPs = [ "10.66.0.1/32" ];
+            allowedIPs = [ "10.20.0.1/32" ];
           }
         ];
       };
@@ -93,25 +93,25 @@ let
         enable = true;
         package = island;
         hub = {
-          address = "10.66.0.1";
+          address = "10.20.0.1";
           publicKey = hubKey;
         };
         edge = {
-          address = "10.66.0.3";
+          address = "10.20.0.3";
           publicKey = edgeKey;
         };
         edgeHost = "203.0.113.3";
         machines = [
           {
-            address = "10.66.0.2";
+            address = "10.20.0.2";
             publicKey = machineKey;
           }
         ];
         pool = {
-          first = "10.66.0.10";
-          last = "10.66.0.20";
+          first = "10.20.0.10";
+          last = "10.20.0.20";
         };
-        dns = "10.66.0.1";
+        dns = "10.20.0.1";
         hubPresharedKeyFile = linkKey;
         network = "/var/lib/island/network.json";
         lockKeys = twoLockKeys;
@@ -125,21 +125,21 @@ let
         (placed "eth1" "203.0.113.1" null)
       ];
       networking.wireguard.interfaces.island = {
-        ips = [ "10.66.0.1/24" ];
+        ips = [ "10.20.0.1/24" ];
         listenPort = 51820;
         privateKeyFile = toString (pkgs.writeText "island-key" hubPrivate);
         peers = [
           {
             publicKey = edgeKey;
             presharedKeyFile = linkKey;
-            allowedIPs = [ "10.66.0.3/32" ];
+            allowedIPs = [ "10.20.0.3/32" ];
             endpoint = "203.0.113.3:51820";
             persistentKeepalive = 1;
           }
           {
             publicKey = machineKey;
             presharedKeyFile = machineLink;
-            allowedIPs = [ "10.66.0.2/32" ];
+            allowedIPs = [ "10.20.0.2/32" ];
           }
         ];
       };
@@ -147,27 +147,27 @@ let
       services.island.agent = {
         enable = true;
         package = island;
-        coordinator = "10.66.0.3";
-        hubAddress = "10.66.0.1";
+        coordinator = "10.20.0.3";
+        hubAddress = "10.20.0.1";
         rotateEvery = 10;
         publicAddressSources = [ "file:///run/island-test/address" ];
         edgePresharedKeyFile = linkKey;
         lockKeys = twoLockKeys;
         edge = {
-          address = "10.66.0.3";
+          address = "10.20.0.3";
           publicKey = edgeKey;
         };
         pool = {
-          first = "10.66.0.10";
-          last = "10.66.0.20";
+          first = "10.20.0.10";
+          last = "10.20.0.20";
         };
         machines = [
           {
-            address = "10.66.0.3";
+            address = "10.20.0.3";
             publicKey = edgeKey;
           }
           {
-            address = "10.66.0.2";
+            address = "10.20.0.2";
             publicKey = machineKey;
           }
         ];
@@ -204,13 +204,13 @@ let
         (lanMember "192.168.7.20")
       ];
       networking.wireguard.interfaces.island = {
-        ips = [ "10.66.0.2/24" ];
+        ips = [ "10.20.0.2/24" ];
         privateKeyFile = toString (pkgs.writeText "island-key" machinePrivate);
         peers = [
           {
             publicKey = hubKey;
             presharedKeyFile = machineLink;
-            allowedIPs = [ "10.66.0.0/24" ];
+            allowedIPs = [ "10.20.0.0/24" ];
             endpoint = "203.0.113.1:51820";
             persistentKeepalive = 5;
           }
@@ -248,18 +248,18 @@ let
         "port": 7443,
         "certificate": edge.succeed("cat /var/lib/island/enrolment.crt"),
         "hubKey": "${hubKey}",
-        "hubAddress": "10.66.0.1",
+        "hubAddress": "10.20.0.1",
         "edgeKey": "${edgeKey}",
-        "edgeAddress": "10.66.0.3",
+        "edgeAddress": "10.20.0.3",
         "edgeName": "edge",
         "edgePort": 51820,
         "prefix": 24,
         "coordinatorPort": 7400,
         "edgeKem": kem,
         "hubSigning": {"ed25519": signing["ed25519"], "mlDsa": signing["ml-dsa"]},
-        "poolFirst": "10.66.0.10",
-        "poolLast": "10.66.0.20",
-        "machines": [{"name": "server", "address": "10.66.0.2", "publicKey": "${machineKey}"}],
+        "poolFirst": "10.20.0.10",
+        "poolLast": "10.20.0.20",
+        "machines": [{"name": "server", "address": "10.20.0.2", "publicKey": "${machineKey}"}],
         "lockKeys": json.loads('${builtins.toJSON twoLockKeys}'),
     }
     started = shlex.quote(json.dumps(dict(network, machines=[])))
@@ -302,13 +302,13 @@ let
 
   enrolled = ''
     with subtest("the hub sees every LAN device at the router's address, which leads nowhere"):
-        server.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=60)
+        server.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
         for machine in [alpha, beta]:
             machine.succeed("ip link add bridge0 type dummy && ip addr add 172.17.0.1/16 dev bridge0 && ip link set bridge0 up")
         alpha_key, alpha_address = enrol(alpha, "alpha")
         beta_key, beta_address = enrol(beta, "beta")
         for machine in [alpha, beta]:
-            machine.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+            machine.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
         hub.wait_until_succeeds(f"wg show island endpoints | grep -F '{alpha_key}' | grep -q '203.0.113.9:'", timeout=60)
         hub.wait_until_succeeds(f"wg show island endpoints | grep -F '{beta_key}' | grep -q '203.0.113.9:'", timeout=60)
   '';
@@ -360,10 +360,10 @@ let
         since = start_again(alpha, server, "${machineKey}")
         server.wait_until_succeeds(f"journalctl -u island-machine --since @{since} | grep -qF 'the hub lists {alpha_key} as started again'", timeout=40)
         server.succeed(f"! wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'")
-        alpha.wait_until_succeeds("ping -c1 -W1 10.66.0.2", timeout=20)
-        direct(alpha, "${machineKey}", "10.66.0.2", "192.168.7.20", within=120)
+        alpha.wait_until_succeeds("ping -c1 -W1 10.20.0.2", timeout=20)
+        direct(alpha, "${machineKey}", "10.20.0.2", "192.168.7.20", within=120)
         server.wait_until_succeeds(f"wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'", timeout=60)
-        alpha.succeed("ping -c3 -W2 10.66.0.2")
+        alpha.succeed("ping -c3 -W2 10.20.0.2")
   '';
 
   descriptor = ''
@@ -390,7 +390,7 @@ let
 
     def deliver_from_edge(signed):
         body = shlex.quote(json.dumps({"roster": signed}))
-        return edge.execute(f"echo {body} | ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d @ 10.66.0.1:740 island.v1.Hub/Deliver")[0]
+        return edge.execute(f"echo {body} | ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 10 -import-path ${../proto} -proto island/v1/island.proto -d @ 10.20.0.1:740 island.v1.Hub/Deliver")[0]
 
     with subtest("a machine added to the descriptor waits for two lock keys, and the edge cannot push it through"):
         alpha.fail("wg show island peers | grep -qF '${machineKey}'")
@@ -398,7 +398,7 @@ let
         approved = edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip().split("&network=")[1]
         edge.succeed(f"echo {described} > /var/lib/island/network.json && systemctl restart island-coordinator")
         edge.wait_for_unit("island-coordinator.service")
-        edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'Adds machine server · 10.66.0.2'", timeout=30)
+        edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'Adds machine server · 10.20.0.2'", timeout=30)
         assert edge.succeed("island-coordinator invite | awk '/^invite/ {print $2}'").strip().split("&network=")[1] == approved
         hub.succeed("echo yes | island network --trust ${trustFile} --lock /root/lock --from /root/started.json --out /root/proposal propose --network /root/with-server.json | grep -q 'signed once'")
         version = hub.succeed("journalctl -u island-agent | grep -o 'roster version [0-9]* accepted' | tail -1").strip()
@@ -424,11 +424,11 @@ let
 
   machineLinked = ''
     with subtest("a member links directly with a machine that takes part, which the host configures"):
-        direct(alpha, "${machineKey}", "10.66.0.2", "192.168.7.20")
+        direct(alpha, "${machineKey}", "10.20.0.2", "192.168.7.20")
         server.wait_until_succeeds(f"wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'", timeout=120)
-        alpha.succeed("ping -c3 -W2 10.66.0.2")
-        server.succeed("wg show island allowed-ips | grep -F '${hubKey}' | grep -q '10.66.0.0/24'")
-        server.succeed("ping -c1 -W2 10.66.0.1")
+        alpha.succeed("ping -c3 -W2 10.20.0.2")
+        server.succeed("wg show island allowed-ips | grep -F '${hubKey}' | grep -q '10.20.0.0/24'")
+        server.succeed("ping -c1 -W2 10.20.0.1")
   '';
 
   fallback = ''
@@ -455,13 +455,13 @@ let
         edge.wait_for_unit("island-coordinator.service")
         hub.wait_until_succeeds("journalctl -u island-agent | grep -q 'handed the edge roster version 1$'", timeout=120)
         edge.succeed(f"[ \"$(sqlite3 {database} 'SELECT COUNT(*) FROM rosters')\" = {latest} ]")
-        gamma.succeed("iptables -I OUTPUT -d 10.66.0.1 -p tcp --dport 740 -j REJECT --reject-with tcp-reset")
+        gamma.succeed("iptables -I OUTPUT -d 10.20.0.1 -p tcp --dport 740 -j REJECT --reject-with tcp-reset")
         gamma_key, gamma_address = enrol(gamma, "gamma")
         gamma.wait_until_succeeds(f"journalctl -u island-follow | grep -q 'roster version {latest + 1} accepted'", timeout=180)
         gamma.succeed("journalctl -u island-follow | grep -q 'roster version 1 accepted'")
         edge.succeed(f"journalctl -u island-coordinator | grep -q 'History from {gamma_address}$'")
-        gamma.succeed("iptables -D OUTPUT -d 10.66.0.1 -p tcp --dport 740 -j REJECT --reject-with tcp-reset")
-        gamma.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=150)
+        gamma.succeed("iptables -D OUTPUT -d 10.20.0.1 -p tcp --dport 740 -j REJECT --reject-with tcp-reset")
+        gamma.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
   '';
 
   machineLeaves = ''
@@ -469,9 +469,9 @@ let
         server.succeed("systemctl stop island-machine")
         server.fail(f"wg show island peers | grep -qF '{alpha_key}'")
         server.succeed("wg show island peers | grep -qF '${hubKey}'")
-        server.succeed("ping -c1 -W2 10.66.0.1")
-        through_home(alpha, "${machineKey}", "10.66.0.2")
-        alpha.wait_until_succeeds("ping -c1 -W2 10.66.0.2", timeout=60)
+        server.succeed("ping -c1 -W2 10.20.0.1")
+        through_home(alpha, "${machineKey}", "10.20.0.2")
+        alpha.wait_until_succeeds("ping -c1 -W2 10.20.0.2", timeout=60)
   '';
 in
 {

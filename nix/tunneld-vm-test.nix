@@ -31,8 +31,8 @@ in
       name = "island-tunneld";
 
       nodes = {
-        hub = machine "10.66.0.1" fixtures.hubPrivate;
-        edge = machine "10.66.0.3" fixtures.edgePrivate;
+        hub = machine "10.20.0.1" fixtures.hubPrivate;
+        edge = machine "10.20.0.3" fixtures.edgePrivate;
         member = {
           imports = [ self.nixosModules.island ];
           networking.firewall.enable = false;
@@ -92,14 +92,14 @@ in
           public = member.succeed(f"echo {private} | wg pubkey").strip()
           for machine in [hub, edge]:
               machine.wait_for_unit("wireguard-island.service")
-              machine.succeed(f"wg set island peer {public} preshared-key ${linkKey} allowed-ips 10.66.0.10/32")
+              machine.succeed(f"wg set island peer {public} preshared-key ${linkKey} allowed-ips 10.20.0.10/32")
           member.succeed("systemd-run --unit listen nc -lk 9000")
           edge.succeed("systemd-run --unit service nc -lk 7400 && systemd-run --unit other nc -lk 8080")
 
           def peer(key, allowed, endpoint):
               return f"\n[Peer]\nPublicKey = {key}\nPresharedKey = ${psk}\nAllowedIPs = {allowed}\nEndpoint = {endpoint}:51820\nPersistentKeepalive = 5\n"
 
-          config = f"[Interface]\nPrivateKey = {private}\nAddress = 10.66.0.10/24\nDNS = 10.66.0.1\n" + peer("${hubKey}", "10.66.0.0/24", "${hubIp}") + peer("${edgeKey}", "10.66.0.3/32", "${edgeIp}")
+          config = f"[Interface]\nPrivateKey = {private}\nAddress = 10.20.0.10/24\nDNS = 10.20.0.1\n" + peer("${hubKey}", "10.20.0.0/24", "${hubIp}") + peer("${edgeKey}", "10.20.0.3/32", "${edgeIp}")
 
           with subtest("only the group island reaches the socket"):
               member.succeed("[ \"$(stat -c '%a %U %G' /run/island/tunnel.sock)\" = '660 root island' ]")
@@ -109,34 +109,34 @@ in
 
           with subtest("a configuration is applied through the helper and reaches the hub"):
               call("alice", {"call": "apply", "config": config}, ok=False)
-              call("alice", {"call": "apply", "config": config.replace("10.66.0.3/32", "0.0.0.0/0"), "edge": "10.66.0.3"}, ok=False)
+              call("alice", {"call": "apply", "config": config.replace("10.20.0.3/32", "0.0.0.0/0"), "edge": "10.20.0.3"}, ok=False)
               member.fail("ip link show island")
               assert "default route" in call("bob", {"call": "lastError"})["error"]
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is True
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
               assert call("bob", {"call": "lastError"}).get("error") is None
-              member.succeed("ip -4 -o addr show island | grep -q '10.66.0.10/24'")
-              member.succeed("ip route show dev island | grep -q '^10.66.0.3 '")
-              member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=60)
-              hub.succeed("ping -c1 -W2 10.66.0.10")
+              member.succeed("ip -4 -o addr show island | grep -q '10.20.0.10/24'")
+              member.succeed("ip route show dev island | grep -q '^10.20.0.3 '")
+              member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
+              hub.succeed("ping -c1 -W2 10.20.0.10")
               assert call("bob", {"call": "running"})["digest"] == hashlib.sha256(config.encode()).hexdigest()
-              member.wait_until_succeeds("resolvectl dns island | grep -q '10.66.0.1'", timeout=20)
+              member.wait_until_succeeds("resolvectl dns island | grep -q '10.20.0.1'", timeout=20)
               member.succeed("resolvectl domain island | grep -qF '~.'")
               seen = call("alice", {"call": "handshakes"})["handshakes"]
               assert seen["${hubKey}"] > 1_000_000_000_000, seen
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is True
-              member.succeed("ping -c1 -W2 10.66.0.1")
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
+              member.succeed("ping -c1 -W2 10.20.0.1")
 
           with subtest("the edge filter lets out only the coordinator's port and lets in only its replies"):
               member.succeed("nft list table ip island | grep -q 'iifname \"island\"'")
-              member.wait_until_succeeds("nc -z -w3 10.66.0.3 7400", timeout=30)
-              member.fail("nc -z -w3 10.66.0.3 8080")
-              member.fail("ping -c2 -W1 10.66.0.3")
-              hub.succeed("nc -z -w3 10.66.0.10 9000")
-              edge.fail("nc -z -w3 10.66.0.10 9000")
+              member.wait_until_succeeds("nc -z -w3 10.20.0.3 7400", timeout=30)
+              member.fail("nc -z -w3 10.20.0.3 8080")
+              member.fail("ping -c2 -W1 10.20.0.3")
+              hub.succeed("nc -z -w3 10.20.0.10 9000")
+              edge.fail("nc -z -w3 10.20.0.10 9000")
               edge.succeed("systemctl stop service")
-              hub.succeed("nc -z -w3 -p 7400 10.66.0.10 9000")
-              edge.fail("nc -z -w3 -p 7400 10.66.0.10 9000")
-              edge.fail("ping -c2 -W1 10.66.0.10")
+              hub.succeed("nc -z -w3 -p 7400 10.20.0.10 9000")
+              edge.fail("nc -z -w3 -p 7400 10.20.0.10 9000")
+              edge.fail("ping -c2 -W1 10.20.0.10")
 
           with subtest("ML-KEM-768 and X25519 answer as on the other platforms"):
               made = call("alice", {"call": "kemKeyPair"})
@@ -194,26 +194,26 @@ in
 
           with subtest("a silent app loses its direct neighbours, keeping home and the edge"):
               neighbour = member.succeed("wg genkey | wg pubkey").strip()
-              wider = config + f"\n[Peer]\nPublicKey = {neighbour}\nAllowedIPs = 10.66.0.11/32\n"
-              call("alice", {"call": "apply", "config": wider, "edge": "10.66.0.3"})
+              wider = config + f"\n[Peer]\nPublicKey = {neighbour}\nAllowedIPs = 10.20.0.11/32\n"
+              call("alice", {"call": "apply", "config": wider, "edge": "10.20.0.3"})
               member.succeed(f"wg show island peers | grep -qF '{neighbour}'")
               member.wait_until_succeeds(f"! wg show island peers | grep -qF '{neighbour}'", timeout=30)
               member.succeed("[ \"$(wg show island peers | wc -l)\" = 2 ]")
-              member.succeed("ping -c1 -W2 10.66.0.1")
+              member.succeed("ping -c1 -W2 10.20.0.1")
               assert call("alice", {"call": "running"})["digest"] is None
 
           with subtest("home's resolver answers only while home's link is alive"):
-              member.wait_until_succeeds("resolvectl dns island | grep -q '10.66.0.1'", timeout=20)
+              member.wait_until_succeeds("resolvectl dns island | grep -q '10.20.0.1'", timeout=20)
               member.succeed("nft add table inet block && nft add chain inet block input '{ type filter hook input priority -10 ; }' && nft add rule inet block input ip saddr ${hubIp} udp sport 51820 drop")
-              member.wait_until_succeeds("! resolvectl dns island | grep -q '10.66.0.1'", timeout=260)
+              member.wait_until_succeeds("! resolvectl dns island | grep -q '10.20.0.1'", timeout=260)
               member.succeed("nft delete table inet block")
-              member.wait_until_succeeds("resolvectl dns island | grep -q '10.66.0.1'", timeout=60)
+              member.wait_until_succeeds("resolvectl dns island | grep -q '10.20.0.1'", timeout=60)
 
           with subtest("a link that goes away while island is on comes back within seconds"):
               since = member.succeed("date +%s").strip()
               member.succeed("ip link del island")
               member.wait_until_succeeds("ip link show island", timeout=15)
-              member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=30)
+              member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
               member.succeed(f"journalctl -u island-tunnel --since @{since} | grep -q 'starting it again'")
               assert call("alice", {"call": "state"})["state"] == "connected"
 
@@ -225,18 +225,18 @@ in
               member.sleep(15)
               member.fail("ip link show island")
               assert call("alice", {"call": "state"})["state"] == "disconnected"
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is False
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is False
               member.fail("ip link show island")
               member.succeed("systemctl restart island-tunnel")
               member.wait_until_succeeds("echo '{\"call\":\"wanted\"}' | runuser -u alice -- island tunneld call", timeout=30)
               assert call("alice", {"call": "wanted"})["on"] is False
               member.succeed(f"[ \"$(cat /var/lib/island-tunnel/wanted-{uid})\" = off ]")
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is False
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is False
               member.sleep(10)
               member.fail("ip link show island")
               assert call("alice", {"call": "setWanted", "on": True})["reply"] == "done"
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.66.0.3"})["started"] is True
-              member.wait_until_succeeds("ping -c1 -W1 10.66.0.1", timeout=30)
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
+              member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
 
           with subtest("the log keeps what the tunnel did, per user, root only"):
               assert call("alice", {"call": "log", "category": "follow", "message": "applied: from the test"})["reply"] == "done"

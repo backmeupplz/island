@@ -3,9 +3,9 @@
   "port": 7443,
   "certificate": "-----BEGIN CERTIFICATE-----\nREPLACE-WITH-THE-EDGE-ENROLMENT-CERTIFICATE\n-----END CERTIFICATE-----\n",
   "hubKey": "REPLACE-WITH-THE-HUB-WIREGUARD-PUBLIC-KEY",
-  "hubAddress": "10.66.0.1",
+  "hubAddress": "10.20.0.1",
   "edgeKey": "REPLACE-WITH-THE-EDGE-WIREGUARD-PUBLIC-KEY",
-  "edgeAddress": "10.66.0.3",
+  "edgeAddress": "10.20.0.3",
   "edgeName": "edge",
   "edgePort": 51820,
   "prefix": 24,
@@ -15,12 +15,12 @@
     "ed25519": "REPLACE-WITH-/var/lib/island-agent/signing/ed25519.pub-AS-BASE64",
     "mlDsa": "REPLACE-WITH-/var/lib/island-agent/signing/ml-dsa.pub-AS-BASE64"
   },
-  "poolFirst": "10.66.0.10",
-  "poolLast": "10.66.0.200",
+  "poolFirst": "10.20.0.10",
+  "poolLast": "10.20.0.200",
   "machines": [
     {
       "name": "server",
-      "address": "10.66.0.2",
+      "address": "10.20.0.2",
       "publicKey": "REPLACE-WITH-THE-MACHINE-WIREGUARD-PUBLIC-KEY"
     }
   ],

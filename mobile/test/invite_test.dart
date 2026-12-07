@@ -62,7 +62,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _screen([LimitedSlot(name: "guest-laptop", address: "10.66.0.40")]),
+      _screen([LimitedSlot(name: "guest-laptop", address: "10.20.0.40")]),
     );
     await tester.pump();
     expect(find.text("Any device"), findsOneWidget);

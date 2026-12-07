@@ -70,19 +70,19 @@ prop_kem_refuses_wrong_lengths = withTests 1 $ property do
 
 prop_peer_specs_parse :: Property
 prop_peer_specs_parse = withTests 1 $ property do
-  parsePeer "key=bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=,allowed=10.66.0.3/32,allowed=10.66.1.0/24,endpoint=192.0.2.1:51820,psk=/etc/island/link.psk,keepalive=1"
+  parsePeer "key=bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=,allowed=10.20.0.3/32,allowed=10.20.1.0/24,endpoint=192.0.2.1:51820,psk=/etc/island/link.psk,keepalive=1"
     === Right
       TunnelPeer
         { publicKey = "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao="
-        , allowedIps = ["10.66.0.3/32", "10.66.1.0/24"]
+        , allowedIps = ["10.20.0.3/32", "10.20.1.0/24"]
         , endpoint = Just "192.0.2.1:51820"
         , presharedKeyFile = Just "/etc/island/link.psk"
         , persistentKeepalive = Just 1
         }
-  assert (isLeft (parsePeer "allowed=10.66.0.3/32"))
+  assert (isLeft (parsePeer "allowed=10.20.0.3/32"))
   assert (isLeft (parsePeer "key=k,colour=blue"))
   assert (isLeft (parsePeer "key=k,keepalive=soon"))
-  assert (isLeft (parseMachine "10.66.0.3"))
+  assert (isLeft (parseMachine "10.20.0.3"))
 
 prop_units_carry_the_hardening :: Property
 prop_units_carry_the_hardening = withTests 1 $ property do
