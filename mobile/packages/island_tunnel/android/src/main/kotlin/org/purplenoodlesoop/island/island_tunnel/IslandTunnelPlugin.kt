@@ -132,6 +132,7 @@ class IslandTunnelPlugin :
             }
             "readLog" -> Island.work(result, main) { IslandLog.read() }
             "lastError" -> result.success(null)
+            "termux" -> Termux.run(context, call.argument<List<String>>("arguments").orEmpty(), result, main)
             else -> result.notImplemented()
         }
     }

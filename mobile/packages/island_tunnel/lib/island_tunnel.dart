@@ -87,6 +87,10 @@ abstract interface class TunnelExtension {
   Future<void> openApproval();
 }
 
+abstract interface class TunnelTermux {
+  Future<Map<Object?, Object?>> termux(List<String> arguments);
+}
+
 abstract interface class TunnelNetwork {
   Stream<List<String>> networkChanges();
 }
@@ -294,6 +298,12 @@ final class IslandTunnel {
     }
     return null;
   }
+
+  Future<Map<Object?, Object?>> termux(List<String> arguments) async =>
+      switch (platform) {
+        final TunnelTermux termux => await termux.termux(arguments),
+        _ => const {"missing": "termux"},
+      };
 
   Future<String> readLog() async => switch (platform) {
     final TunnelSystem system => await system.readLog(),
