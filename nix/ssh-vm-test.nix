@@ -59,6 +59,7 @@ in
 {
   flake.output.checks.island-ssh-vm = pkgs.testers.runNixOSTest {
     name = "island-ssh";
+    globalTimeout = 1200;
 
     nodes = {
       edge =
@@ -218,14 +219,25 @@ in
       import shlex
       import time
 
+      import datetime
+
+      def bounded(method):
+          def call(*commands, timeout=datetime.timedelta(seconds=120)):
+              return method(*commands, timeout=timeout)
+          return call
+
+      for machine in [edge, hub, builder, member, stranded]:
+          machine.succeed = bounded(machine.succeed)
+          machine.fail = bounded(machine.fail)
+
       start_all()
-      edge.wait_for_unit("island-coordinator.service")
-      hub.wait_for_unit("island-agent.service")
+      edge.wait_for_unit("island-coordinator.service", timeout=300)
+      hub.wait_for_unit("island-agent.service", timeout=300)
       edge.wait_until_succeeds("journalctl -u island-coordinator | grep -q 'the hub moved'", timeout=60)
       hub.succeed("cp -r ${lockFiles} /root/lock && chmod -R u+w /root/lock")
       hub.succeed("mkdir -p /run/island-test && ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1 > /run/island-test/address")
       kem = edge.succeed("base64 -w0 /var/lib/island/enrolment-kem/kem.pub").strip()
-      hub.wait_for_file("/var/lib/island-agent/signing/ml-dsa.pub")
+      hub.wait_for_file("/var/lib/island-agent/signing/ml-dsa.pub", timeout=120)
       signing = {part: hub.succeed(f"base64 -w0 /var/lib/island-agent/signing/{part}.pub").strip() for part in ["ed25519", "ml-dsa"]}
 
       def roster(change):
@@ -247,10 +259,10 @@ in
 
       state = "/var/lib/island-ssh"
       alice = f"{state}/users/alice/id_ed25519"
-      plain = ["-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "IdentitiesOnly=yes"]
+      plain = ["-n", "-F", "none", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "IdentitiesOnly=yes"]
 
       with subtest("a machine that cannot reach the hub at boot still runs sshd and takes its transition key"):
-          stranded.wait_for_unit("sshd.service")
+          stranded.wait_for_unit("sshd.service", timeout=300)
           stranded.succeed("systemctl show -p Result --value island-ssh-revocations | grep -qx success")
           stranded.succeed(f"ssh-keygen -Q -l -f {state}/revoked.krl")
           stranded.fail(f"test -e {state}/host-cert.pub")
@@ -262,7 +274,7 @@ in
           assert stranded.succeed(f"sha256sum {state}/revoked.krl") == kept
 
       with subtest("the hub makes the authority and keeps it to itself; a machine takes its host certificate from it"):
-          hub.wait_for_file("/var/lib/island-agent/ssh/ca.pub")
+          hub.wait_for_file("/var/lib/island-agent/ssh/ca.pub", timeout=120)
           hub.succeed("[ \"$(stat -c %a /var/lib/island-agent/ssh)\" = 700 ] && [ \"$(stat -c %a /var/lib/island-agent/ssh/ca)\" = 600 ]")
           authority = hub.succeed("cut -d' ' -f1,2 /var/lib/island-agent/ssh/ca.pub").strip()
           builder.wait_until_succeeds(f"[ \"$(cut -d' ' -f1,2 {state}/authority.pub)\" = '{authority}' ]", timeout=60)
@@ -275,15 +287,15 @@ in
       with subtest("a member logs in by its roster name, and the host's certificate leaves nothing to confirm"):
           member.wait_until_succeeds(f"ssh-keygen -L -f {alice}-cert.pub | sed -n '/Principals:/,/Critical/p' | grep -qx '\\s*member'", timeout=60)
           member.succeed(f"[ \"$(stat -c '%U %a' {alice})\" = 'alice 600' ]")
-          member.wait_until_succeeds("runuser -u alice -- ssh -o BatchMode=yes -o StrictHostKeyChecking=yes alice@10.20.0.2 whoami | grep -qx alice", timeout=60)
-          member.fail("runuser -u alice -- ssh -o BatchMode=yes -o StrictHostKeyChecking=yes builds@10.20.0.2 true")
+          member.wait_until_succeeds("runuser -u alice -- ssh -n -o ConnectTimeout=10 -o ServerAliveInterval=5 -o BatchMode=yes -o StrictHostKeyChecking=yes alice@10.20.0.2 whoami | grep -qx alice", timeout=60)
+          member.fail("runuser -u alice -- ssh -n -o ConnectTimeout=10 -o ServerAliveInterval=5 -o BatchMode=yes -o StrictHostKeyChecking=yes builds@10.20.0.2 true")
 
       with subtest("a machine's principal with a forced command runs that command alone"):
           hub.wait_until_succeeds(f"ssh-keygen -L -f {state}/users/root/id_ed25519-cert.pub | grep -q 'gateway'", timeout=60)
-          out = hub.succeed("ssh -o BatchMode=yes -o StrictHostKeyChecking=yes builds@10.20.0.2 'touch /tmp/escaped; id'")
+          out = hub.succeed("ssh -n -o ConnectTimeout=10 -o ServerAliveInterval=5 -o BatchMode=yes -o StrictHostKeyChecking=yes builds@10.20.0.2 'touch /tmp/escaped; id'")
           assert out.strip() == "restricted", out
           builder.fail("test -e /tmp/escaped")
-          hub.fail("ssh -o BatchMode=yes -o StrictHostKeyChecking=yes alice@10.20.0.2 true")
+          hub.fail("ssh -n -o ConnectTimeout=10 -o ServerAliveInterval=5 -o BatchMode=yes -o StrictHostKeyChecking=yes alice@10.20.0.2 true")
 
       with subtest("a key without a certificate is refused, even one in authorized_keys"):
           member.succeed("runuser -u alice -- ssh-keygen -q -t ed25519 -N ''' -f /home/alice/plain")
@@ -307,7 +319,7 @@ in
           builder.fail("runuser -u alice -- " + certify(host, "CERTIFICATE_KIND_USER"))
           builder.fail("runuser -u alice -- ${pkgs.socat}/bin/socat -T1 STDIO TCP:10.20.0.1:740,sourceport=1001 < /dev/null")
           builder.succeed("systemd-run --unit privileged-hub ${pkgs.socat}/bin/socat TCP-LISTEN:7740,bind=127.0.0.1,reuseaddr,fork TCP:10.20.0.1:740,sourceport=1000,reuseaddr")
-          builder.wait_for_open_port(7740)
+          builder.wait_for_open_port(7740, timeout=60)
           answer = json.loads(builder.succeed(certify(host, "CERTIFICATE_KIND_HOST", to="127.0.0.1:7740")))
           assert answer["certificate"].startswith("ssh-ed25519-cert-v01@openssh.com "), answer
           member.succeed("runuser -u alice -- " + certify(bare, "CERTIFICATE_KIND_USER"))
@@ -327,7 +339,7 @@ in
           assert time.monotonic() - removed < 30
           builder.succeed("journalctl -u sshd | grep -q 'revoked'")
           builder.succeed(f"ssh-keygen -Q -f {state}/revoked.krl {state}/host-cert.pub | grep -q ok")
-          hub.succeed("ssh -o BatchMode=yes -o StrictHostKeyChecking=yes builds@10.20.0.2 true")
+          hub.succeed("ssh -n -o ConnectTimeout=10 -o ServerAliveInterval=5 -o BatchMode=yes -o StrictHostKeyChecking=yes builds@10.20.0.2 true")
     '';
   };
 }
