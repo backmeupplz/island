@@ -228,6 +228,36 @@ class Edge {
     }
   }
 
+  static Future<CertifyResponse> certify(
+    Deployment at,
+    String publicKey,
+  ) async {
+    final channel = _hub(at);
+    try {
+      return await HubClient(channel).certify(
+        CertifyRequest(
+          publicKey: publicKey,
+          kind: CertificateKind.CERTIFICATE_KIND_USER,
+        ),
+        options: CallOptions(timeout: const Duration(seconds: 15)),
+      );
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  static Future<RevokedResponse> revoked(Deployment at) async {
+    final channel = _hub(at);
+    try {
+      return await HubClient(channel).revoked(
+        RevokedRequest(),
+        options: CallOptions(timeout: const Duration(seconds: 15)),
+      );
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
   static Future<PairResponse> machinePair(
     Deployment at,
     String address,

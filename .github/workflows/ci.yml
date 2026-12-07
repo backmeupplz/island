@@ -62,6 +62,8 @@ jobs:
             target: .#checks.x86_64-linux.island-bundle-vm
           - name: vm tunneld
             target: .#checks.x86_64-linux.island-tunneld-vm
+          - name: vm ssh
+            target: .#checks.x86_64-linux.island-ssh-vm
           - name: scanner
             target: .#checks.x86_64-linux.scanner-check
           - name: pubspec lock

@@ -98,6 +98,11 @@ library
         Island.Server.Serve
         Island.Server.Served
         Island.Server.Sightings
+        Island.Server.SshAuthority
+        Island.Server.SshHub
+        Island.Server.SshKeygen
+        Island.Server.SshMachine
+        Island.Server.Cli.Ssh
         Island.Server.Store
         Island.Server.Tagged
         Island.Server.Trust

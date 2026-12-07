@@ -121,6 +121,53 @@ service Hub {
   // declares, never the edge, and never relayed by it, so the edge does not
   // learn anyone's local network.
   rpc Directory(HubDirectoryRequest) returns (HubDirectoryResponse);
+
+  // Signs an SSH certificate for the public key the caller generated itself.
+  // The caller is known only by the island address its tunnel authenticated:
+  // a member by its roster name, a machine by the name the hub's
+  // configuration gives it. A user certificate names that one principal; a
+  // host certificate, for machines alone, names the machine's name, its name
+  // under the island's domain and its island address.
+  rpc Certify(CertifyRequest) returns (CertifyResponse);
+
+  // The key revocation list of every unexpired certificate the hub issued to
+  // a holder that has since left the island or changed its name, for sshd's
+  // RevokedKeys and ssh's RevokedHostKeys.
+  rpc Revoked(RevokedRequest) returns (RevokedResponse);
+}
+
+enum CertificateKind {
+  CERTIFICATE_KIND_UNSPECIFIED = 0;
+  CERTIFICATE_KIND_USER = 1;
+  CERTIFICATE_KIND_HOST = 2;
+}
+
+message CertifyRequest {
+  // An OpenSSH ed25519 public key, `ssh-ed25519 <base64>`.
+  string public_key = 1;
+  CertificateKind kind = 2;
+}
+
+message CertifyResponse {
+  // The OpenSSH certificate, `ssh-ed25519-cert-v01@openssh.com <base64>`.
+  string certificate = 1;
+  // The island's certificate authority, `ssh-ed25519 <base64>`.
+  string authority = 2;
+  // Every name and address a host certificate names, for the client's
+  // `@cert-authority` line and the hosts its configuration applies to.
+  repeated string hosts = 3;
+  // Unix seconds.
+  uint64 valid_after = 4;
+  uint64 valid_before = 5;
+}
+
+message RevokedRequest {}
+
+message RevokedResponse {
+  // A KRL in OpenSSH's own format, made by ssh-keygen.
+  bytes krl = 1;
+  string authority = 2;
+  repeated string hosts = 3;
 }
 
 // Served by a machine that takes part in direct links, on its island address

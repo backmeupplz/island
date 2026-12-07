@@ -21,6 +21,7 @@ let
   corePackage =
     {
       mkDerivation,
+      aeson,
       base,
       base16-bytestring,
       base64-bytestring,
@@ -31,6 +32,7 @@ let
       hedgehog,
       memory,
       text,
+      transformers,
     }:
     mkDerivation {
       pname = "island-core";
@@ -39,6 +41,7 @@ let
       doHaddock = false;
       enableLibraryProfiling = false;
       libraryHaskellDepends = [
+        aeson
         base
         base16-bytestring
         base64-bytestring
@@ -48,6 +51,7 @@ let
         extra
         memory
         text
+        transformers
       ];
       testHaskellDepends = [
         base
@@ -56,6 +60,7 @@ let
         bytestring
         containers
         crypton
+        extra
         hedgehog
         memory
         text

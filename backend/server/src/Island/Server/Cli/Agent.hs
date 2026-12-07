@@ -110,7 +110,7 @@ install flags = do
           , rotateEvery = flags.rotateEvery
           , edgeKeyFile = flags.edgePresharedKeyFile
           , pool = Range{first, last = last'}
-          , edge = Machine{address = edgeAddress, publicKey = edgeKey}
+          , edge = Machine{address = edgeAddress, publicKey = edgeKey, name = Nothing}
           , state = "/var/lib/island-agent"
           , lockKeys
           , minRosterVersion = Just flags.pins.minRosterVersion

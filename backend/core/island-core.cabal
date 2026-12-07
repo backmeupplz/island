@@ -61,13 +61,16 @@ library
         Island.Core.Offers
         Island.Core.Peers
         Island.Core.Phrase
+        Island.Core.Principals
         Island.Core.Quick
         Island.Core.Roster
         Island.Core.Route
+        Island.Core.Ssh
         Island.Core.Streams
         Island.Core.WireGuard
         Island.Core.Words
     build-depends:
+        aeson,
         base >=4.17 && <5,
         base16-bytestring,
         base64-bytestring,
@@ -76,7 +79,8 @@ library
         crypton,
         extra,
         memory,
-        text
+        text,
+        transformers
 
 test-suite island-core-test
     import:           lang
@@ -135,6 +139,22 @@ test-suite island-core-bounds-test
         base,
         bytestring,
         containers,
+        hedgehog,
+        island-core,
+        text
+
+test-suite island-core-ssh-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Ssh.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        base64-bytestring,
+        bytestring,
+        extra,
         hedgehog,
         island-core,
         text
