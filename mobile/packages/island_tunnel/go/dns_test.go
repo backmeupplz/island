@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var resolverAddress = [4]byte{10, 20, 0, 1}
+var resolverAddress = [4]byte{10, 66, 0, 1}
 
 func dnsPacket(destination [4]byte, port uint16, query []byte) []byte {
 	segment := make([]byte, 8+len(query))
@@ -16,8 +16,8 @@ func dnsPacket(destination [4]byte, port uint16, query []byte) []byte {
 	binary.BigEndian.PutUint16(segment[2:4], port)
 	binary.BigEndian.PutUint16(segment[4:6], uint16(len(segment)))
 	copy(segment[8:], query)
-	packet := ipv4([4]byte{10, 20, 0, 7}, 17, segment)
-	copy(packet[12:16], []byte{10, 20, 0, 7})
+	packet := ipv4([4]byte{10, 66, 0, 7}, 17, segment)
+	copy(packet[12:16], []byte{10, 66, 0, 7})
 	copy(packet[16:20], destination[:])
 	return packet
 }
@@ -30,10 +30,10 @@ func question() []byte {
 
 func TestDNSQuery(t *testing.T) {
 	client, port, query, ok := dnsQuery(dnsPacket(resolverAddress, 53, question()), resolverAddress)
-	if !ok || client != [4]byte{10, 20, 0, 7} || port != 40000 || len(query) != len(question()) {
+	if !ok || client != [4]byte{10, 66, 0, 7} || port != 40000 || len(query) != len(question()) {
 		t.Fatalf("did not read the query: %v %v %d %d", ok, client, port, len(query))
 	}
-	if _, _, _, ok := dnsQuery(dnsPacket([4]byte{10, 20, 0, 2}, 53, question()), resolverAddress); ok {
+	if _, _, _, ok := dnsQuery(dnsPacket([4]byte{10, 66, 0, 2}, 53, question()), resolverAddress); ok {
 		t.Error("took a query for another resolver")
 	}
 	if _, _, _, ok := dnsQuery(dnsPacket(resolverAddress, 853, question()), resolverAddress); ok {
@@ -49,7 +49,7 @@ func TestDNSQuery(t *testing.T) {
 
 func TestDNSAnswer(t *testing.T) {
 	answer := append(question(), 0xc0)
-	packet := dnsAnswer(resolverAddress, [4]byte{10, 20, 0, 7}, 40000, answer)
+	packet := dnsAnswer(resolverAddress, [4]byte{10, 66, 0, 7}, 40000, answer)
 	if folded(checksum(0, packet[:20])) != 0 {
 		t.Error("the IPv4 header checksum does not verify")
 	}
@@ -66,16 +66,16 @@ func TestDNSAnswer(t *testing.T) {
 }
 
 func TestParseDNS(t *testing.T) {
-	if route, ok := parseDNS("10.20.0.1", ""); !ok || route != nil {
+	if route, ok := parseDNS("10.66.0.1", ""); !ok || route != nil {
 		t.Error("no servers should turn diverting off")
 	}
 	if _, ok := parseDNS("not an address", "192.0.2.53"); ok {
 		t.Error("took a malformed resolver")
 	}
-	if _, ok := parseDNS("10.20.0.1", "192.0.2.53,nonsense"); ok {
+	if _, ok := parseDNS("10.66.0.1", "192.0.2.53,nonsense"); ok {
 		t.Error("took a malformed server")
 	}
-	route, ok := parseDNS("10.20.0.1", "192.0.2.53, 2001:db8::53, fe80::1%wlan0")
+	route, ok := parseDNS("10.66.0.1", "192.0.2.53, 2001:db8::53, fe80::1%wlan0")
 	if !ok || len(route.servers) != 3 || route.servers[0] != "192.0.2.53:53" || route.servers[1] != "[2001:db8::53]:53" {
 		t.Fatalf("read the servers wrong: %v", route)
 	}
@@ -110,7 +110,7 @@ func TestDivertForwards(t *testing.T) {
 		}
 	}()
 	host, port, _ := net.SplitHostPort(server.LocalAddr().String())
-	route, ok := parseDNS("10.20.0.1", host)
+	route, ok := parseDNS("10.66.0.1", host)
 	if !ok {
 		t.Fatal("parseDNS refused loopback")
 	}
@@ -118,7 +118,7 @@ func TestDivertForwards(t *testing.T) {
 	dnsDiverted.Store(route)
 	defer setDNS("", "")
 	device := &answering{done: make(chan struct{})}
-	if divertDNS(dnsPacket([4]byte{10, 20, 0, 2}, 53, question()), device) {
+	if divertDNS(dnsPacket([4]byte{10, 66, 0, 2}, 53, question()), device) {
 		t.Error("diverted a query for another address")
 	}
 	if !divertDNS(dnsPacket(resolverAddress, 53, question()), device) {

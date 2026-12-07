@@ -22,7 +22,7 @@ func ipv4(source [4]byte, protocol byte, payload []byte) []byte {
 	packet[8] = 64
 	packet[9] = protocol
 	copy(packet[12:16], source[:])
-	copy(packet[16:20], []byte{10, 20, 0, 7})
+	copy(packet[16:20], []byte{10, 66, 0, 7})
 	copy(packet[20:], payload)
 	return packet
 }
@@ -64,13 +64,13 @@ func withOptions(packet []byte) []byte {
 }
 
 var (
-	edge  = [4]byte{10, 20, 0, 3}
-	hub   = [4]byte{10, 20, 0, 1}
-	other = [4]byte{10, 20, 0, 9}
+	edge  = [4]byte{10, 66, 0, 3}
+	hub   = [4]byte{10, 66, 0, 1}
+	other = [4]byte{10, 66, 0, 9}
 )
 
 func TestEdgeDrops(t *testing.T) {
-	rule, ok := parseEdge("10.20.0.3")
+	rule, ok := parseEdge("10.66.0.3")
 	if !ok {
 		t.Fatal("the edge address did not parse")
 	}
@@ -126,10 +126,10 @@ func TestParseEdge(t *testing.T) {
 		ok   bool
 	}{
 		{"", 0, true},
-		{"10.20.0.3", 0x0a140003<<16 | 7400, true},
-		{"10.20.0.3:7500", 0x0a140003<<16 | 7500, true},
-		{"10.20.0.3:0", 0, false},
-		{"10.20.0.3:70000", 0, false},
+		{"10.66.0.3", 0x0a420003<<16 | 7400, true},
+		{"10.66.0.3:7500", 0x0a420003<<16 | 7500, true},
+		{"10.66.0.3:0", 0, false},
+		{"10.66.0.3:70000", 0, false},
 		{"0.0.0.0", 0, false},
 		{"fd00::3", 0, false},
 		{"edge", 0, false},
@@ -143,7 +143,7 @@ func TestParseEdge(t *testing.T) {
 }
 
 func TestOtherPort(t *testing.T) {
-	rule, _ := parseEdge("10.20.0.3:7500")
+	rule, _ := parseEdge("10.66.0.3:7500")
 	if edgeDrops(tcp(edge, 7500, 51000, ackFlag), rule) {
 		t.Error("dropped an ack from the configured port")
 	}
@@ -176,7 +176,7 @@ func TestFilterWrite(t *testing.T) {
 			t.Fatalf("write returned %d %v", n, err)
 		}
 	}
-	if !setEdge("10.20.0.3") {
+	if !setEdge("10.66.0.3") {
 		t.Fatal("setEdge refused the edge")
 	}
 	send(tcp(edge, 40000, 22, synFlag))
@@ -201,7 +201,7 @@ func TestFilterWrite(t *testing.T) {
 
 func toward(packet []byte) []byte {
 	out := append([]byte(nil), packet...)
-	copy(out[12:16], []byte{10, 20, 0, 7})
+	copy(out[12:16], []byte{10, 66, 0, 7})
 	copy(out[16:20], edge[:])
 	binary.BigEndian.PutUint16(out[20:22], 51000)
 	binary.BigEndian.PutUint16(out[22:24], 7400)
@@ -209,7 +209,7 @@ func toward(packet []byte) []byte {
 }
 
 func TestOutgoing(t *testing.T) {
-	rule, _ := parseEdge("10.20.0.3")
+	rule, _ := parseEdge("10.66.0.3")
 	allowed := toward(tcp(hub, 0, 0, synFlag))
 	if outgoingDrops(allowed, rule) {
 		t.Error("dropped a connection to the edge's service")
@@ -231,7 +231,7 @@ func TestOutgoing(t *testing.T) {
 }
 
 func TestShell(t *testing.T) {
-	rule, _ := parseEdge("10.20.0.3")
+	rule, _ := parseEdge("10.66.0.3")
 	out := toward(tcp(hub, 0, 0, synFlag))
 	binary.BigEndian.PutUint16(out[22:24], 22)
 	if outgoingDrops(out, rule) {
