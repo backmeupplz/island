@@ -7,6 +7,7 @@ final class ChannelTunnel
         TunnelSystem,
         TunnelExtension,
         TunnelNetwork,
+        TunnelPort,
         TunnelTermux {
   const ChannelTunnel();
 
@@ -164,6 +165,17 @@ final class ChannelTunnel
 
   @override
   Future<String?> running() => _channel.invokeMethod<String>("running");
+
+  @override
+  Future<int?> listenPort() async {
+    try {
+      return await _channel.invokeMethod<int>("listenPort");
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   @override
   Future<Map<String, int>> handshakes() async =>

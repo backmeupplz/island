@@ -95,6 +95,10 @@ abstract interface class TunnelNetwork {
   Stream<List<String>> networkChanges();
 }
 
+abstract interface class TunnelPort {
+  Future<int?> listenPort();
+}
+
 abstract interface class TunnelSystem {
   Future<bool> applyChosen(String config, {String? edge});
 
@@ -293,6 +297,11 @@ final class IslandTunnel {
       await system.openApproval();
     }
   }
+
+  Future<int?> listenPort() async => switch (platform) {
+    final TunnelPort system => await system.listenPort(),
+    _ => null,
+  };
 
   Stream<List<String>> networkChanges() => switch (platform) {
     final TunnelNetwork system =>

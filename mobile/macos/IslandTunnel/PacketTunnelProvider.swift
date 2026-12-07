@@ -95,6 +95,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             adapter.getRuntimeConfiguration { runtime in
                 completionHandler?(Data(WgQuick.handshakes(runtime ?? "").utf8))
             }
+        } else if message == "port" {
+            adapter.getRuntimeConfiguration { runtime in
+                completionHandler?(WgQuick.listenPort(runtime ?? "").map { Data(String($0).utf8) })
+            }
         } else if message == "log" {
             IslandLog.queue.async {
                 let text = IslandLog.read()
@@ -524,6 +528,13 @@ enum WgQuick {
             }
         }
         return result
+    }
+
+    static func listenPort(_ runtime: String) -> Int? {
+        runtime.split(separator: "\n")
+            .first { $0.hasPrefix("listen_port=") }
+            .flatMap { Int($0.dropFirst("listen_port=".count)) }
+            .flatMap { $0 > 0 ? $0 : nil }
     }
 
     static func handshakes(_ runtime: String) -> String {

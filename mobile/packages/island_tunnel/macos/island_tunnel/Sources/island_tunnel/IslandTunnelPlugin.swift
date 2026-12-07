@@ -119,6 +119,8 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             Task { result(await self.running()) }
         case "handshakes":
             Task { result(await self.handshakes()) }
+        case "listenPort":
+            Task { result(await self.listenPort()) }
         case "wanted":
             result(Self.wanted)
         case "setWanted":
@@ -486,6 +488,24 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             do {
                 try session.sendProviderMessage(Data("running".utf8)) { data in
                     continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) })
+                }
+            } catch {
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    private func listenPort() async -> Int? {
+        guard let manager = try? await NETunnelProviderManager.loadAllFromPreferences().first,
+              let session = manager.connection as? NETunnelProviderSession,
+              [.connected, .reasserting].contains(session.status)
+        else {
+            return nil
+        }
+        return await withCheckedContinuation { continuation in
+            do {
+                try session.sendProviderMessage(Data("port".utf8)) { data in
+                    continuation.resume(returning: data.flatMap { Int(String(decoding: $0, as: UTF8.self)) })
                 }
             } catch {
                 continuation.resume(returning: nil)

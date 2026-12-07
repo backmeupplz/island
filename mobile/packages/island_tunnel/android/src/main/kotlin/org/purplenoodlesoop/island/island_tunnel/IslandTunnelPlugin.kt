@@ -40,6 +40,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
 import org.bouncycastle.crypto.generators.MLKEMKeyPairGenerator
 import org.bouncycastle.crypto.kems.MLKEMExtractor
 import org.bouncycastle.crypto.kems.MLKEMGenerator
@@ -119,6 +121,7 @@ class IslandTunnelPlugin :
             "apply" -> apply(call, result)
             "down" -> Island.work(result, main) { Island.down() }
             "handshakes" -> Island.work(result, main) { Island.handshakes() }
+            "listenPort" -> Island.work(result, main) { Island.listenPort() }
             "running" -> Island.work(result, main) { Island.running() }
             "wanted" -> result.success(Island.wanted)
             "setWanted" -> {
@@ -365,6 +368,7 @@ object Island : Tunnel {
     private lateinit var sockets: File
     private lateinit var edgeFile: File
     private var running: Config? = null
+    private var bound: Int? = null
     private val executor = Executors.newSingleThreadExecutor()
     private val random = SecureRandom()
     private val kemHandles = AtomicLong()
@@ -433,10 +437,15 @@ object Island : Tunnel {
                 IslandLog.record("follow", "not starting the tunnel: the owner turned island off")
                 return false
             }
+            val wanted = config.`interface`.listenPort.orElse(0)
+            val port = if (wanted == 0 || backend!!.getState(this) == Tunnel.State.UP || free(wanted)) wanted else DatagramSocket(0).use { it.localPort }
             running = null
+            bound = null
             homeDns = null
             links.clear()
-            backend!!.setState(this, Tunnel.State.UP, config)
+            if (port != wanted) IslandLog.record("tunnel", "listen port $wanted is taken: listening on $port instead")
+            backend!!.setState(this, Tunnel.State.UP, if (port == wanted) config else Config.parse(text.replace(Regex("(?m)^ListenPort\\s*=.*$"), "ListenPort = $port").byteInputStream()))
+            bound = port.takeIf { it != 0 }
             IslandLog.record("tunnel", if (previous == null) "started: $changes" else "applied the whole tunnel, every handshake starts again: $changes")
         }
         running = config
@@ -447,6 +456,7 @@ object Island : Tunnel {
 
     fun down() {
         running = null
+        bound = null
         homeDns = null
         divertedTo = ""
         links.clear()
@@ -608,6 +618,11 @@ object Island : Tunnel {
         } else {
             null
         }
+
+    fun listenPort(): Int? = bound.takeIf { backend!!.getState(this) == Tunnel.State.UP }
+
+    private fun free(port: Int): Boolean =
+        runCatching { DatagramSocket(null).use { it.reuseAddress = false; it.bind(InetSocketAddress(port)) } }.isSuccess
 
     fun handshakes(): Map<String, Long>? {
         if (backend!!.getState(this) != Tunnel.State.UP) return null

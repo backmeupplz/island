@@ -50,9 +50,9 @@ final homeDirectory = Store<String?>.accum((ctx) {
             for (final address in face.addresses) address.address,
         ].toIList();
         localsRead(ctx, own);
+        final port = await tunnel(ctx).listenPort() ?? current.listenPort;
         final offered = Ladder.accepted(at.subnet, [
-          for (final address in own)
-            ?Plan.endpointFrom(address, current.listenPort),
+          for (final address in own) ?Plan.endpointFrom(address, port),
         ]);
         homeDirectoryHeard(
           ctx,

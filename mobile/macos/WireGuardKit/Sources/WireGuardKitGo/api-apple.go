@@ -116,7 +116,11 @@ func wgTurnOn(settings *C.char, tunFd int32) int32 {
 		return -1
 	}
 
-	dev.Up()
+	if err := up(dev, portIn(C.GoString(settings)), logger.Errorf); err != nil {
+		logger.Errorf("Unable to bring the device up: %v", err)
+		dev.Close()
+		return -1
+	}
 	logger.Verbosef("Device started")
 
 	var i int32
@@ -157,7 +161,7 @@ func wgSetConfig(tunnelHandle int32, settings *C.char) int64 {
 	if !ok {
 		return 0
 	}
-	err := dev.IpcSet(C.GoString(settings))
+	err := configure(dev.Device, C.GoString(settings), dev.Errorf)
 	if err != nil {
 		dev.Errorf("Unable to set IPC settings: %v", err)
 		if ipcErr, ok := err.(*device.IPCError); ok {
