@@ -379,7 +379,8 @@ void main() {
       start.add(const Duration(seconds: 11)),
     );
     expect(silent.hubReach, "203.0.113.1:51820");
-    expect(silent.hubGaveUp, isTrue);
+    expect(silent.hubSilent.keys, const ["192.168.1.2:51820"]);
+    expect(silent.config, contains("Endpoint = 203.0.113.1:51820"));
     expect(
       silent.located(fromHome(start.add(const Duration(seconds: 30)))).hubReach,
       "203.0.113.1:51820",
@@ -398,6 +399,113 @@ void main() {
       start.add(const Duration(seconds: 5)),
     );
     expect(elsewhere.plan.hubReach, "203.0.113.1:51820");
+  });
+
+  group("home's local address that does not answer", () {
+    const wifi = IListConst(["192.168.1.40 wlan0#1"]);
+    const homeKey = "hub=";
+    const lan = "192.168.1.2:51820";
+    const public = "203.0.113.1:51820";
+    Located fromHome(DateTime at) => (
+      endpoints: const {},
+      hub: null,
+      candidates: const {},
+      starts: null,
+      hubCandidates: const [lan],
+      homeHeard: null,
+      services: null,
+      hubName: null,
+      rosterVersion: Int64(1),
+      rosterDigest: const <int>[],
+      at: at,
+    );
+    final local = planned(
+      wifi,
+      const [],
+    ).movedHub(public).sited(wifi, start).located(fromHome(start));
+    DateTime after(int seconds) => start.add(Duration(seconds: seconds));
+    final silent = local.routed(const {}, after(11));
+
+    test("is a rung of ten seconds", () {
+      expect(local.hubReach, lan);
+      expect(local.routed(const {}, after(9)).hubReach, lan);
+      expect(silent.hubReach, public);
+      expect(silent.config, contains("Endpoint = $public"));
+      expect(silent.config, isNot(contains(lan)));
+    });
+
+    test("stays left while the network under it stays", () {
+      for (final own in const [
+        IListConst(["192.168.1.40 wlan0#1", "10.20.0.22 utun4#1"]),
+        IListConst(["192.168.1.40 wlan0#1", "fd00::41 wlan0#1"]),
+        IListConst(["192.168.1.40 wlan0#1", "172.17.0.1 docker0#3"]),
+      ]) {
+        final churned = silent.moved(wifi, own, after(20)).plan;
+        expect(churned.hubReach, public);
+        expect(
+          churned
+              .moved(own, wifi, after(25))
+              .plan
+              .sited(wifi, after(30))
+              .located(fromHome(after(35)))
+              .routed(const {}, after(40))
+              .hubReach,
+          public,
+        );
+      }
+    });
+
+    test("is tried again once the network under it changes", () {
+      const rejoined = IListConst(["192.168.1.40 wlan0#2"]);
+      final again = silent.moved(wifi, rejoined, after(60)).plan;
+      expect(again.hubReach, lan);
+      expect(again.hubSince, after(60));
+      expect(again.routed(const {}, after(71)).hubReach, public);
+      const away = IListConst(["10.120.7.3 wlan0#2"]);
+      final left = silent.moved(wifi, away, after(60)).plan;
+      expect(left.hubReach, public);
+      expect(left.moved(away, wifi, after(90)).plan.hubReach, lan);
+    });
+
+    test("is left when the tunnel gives no reading", () {
+      expect(local.unheard(after(9)).hubReach, lan);
+      final unread = local.unheard(after(11));
+      expect(unread.hubReach, public);
+      expect(unread.hubSilent.keys, const [lan]);
+      expect(unread.config, contains("Endpoint = $public"));
+      final answered = local.routed({
+        homeKey: after(1).millisecondsSinceEpoch,
+      }, after(30));
+      expect(answered.unheard(after(60)).hubReach, lan);
+      expect(answered.unheard(after(152)).hubReach, public);
+    });
+
+    test("is tried again when the public endpoint is silent too", () {
+      final quiet = silent.routed(const {}, after(11 + 179));
+      expect(quiet.hubReach, public);
+      final retried = silent.routed(const {}, after(11 + 180));
+      expect(retried.hubReach, lan);
+      expect(retried.hubSince, after(11 + 180));
+      expect(retried.routed(const {}, after(11 + 191)).hubReach, public);
+      final working = silent.routed({
+        homeKey: after(20).millisecondsSinceEpoch,
+      }, after(11 + 180));
+      expect(working.hubReach, public);
+    });
+
+    test("a restart that reads nothing applies the public endpoint", () {
+      final restarted = silent
+          .moved(
+            wifi,
+            const IListConst(["192.168.1.40 wlan0#1", "10.20.0.22 utun5#1"]),
+            after(900),
+          )
+          .plan
+          .unheard(after(905))
+          .unheard(after(920));
+      expect(restarted.hubReach, public);
+      expect(restarted.config, contains("Endpoint = $public"));
+    });
   });
 
   test("a neighbour home sees at a new address goes through home at once", () {

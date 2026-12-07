@@ -486,10 +486,31 @@ final plan = Store<Plan?>.accum((ctx) {
       }
     })
     ..on(handshakesRead, (handshakes) async* {
-      yield ctx.current?.routed(handshakes, DateTime.now());
+      final current = ctx.current;
+      final next = current?.routed(handshakes, DateTime.now());
+      noteHubBack(ctx, current, next);
+      yield next;
+    })
+    ..on(handshakesMissed, (_) async* {
+      final current = ctx.current;
+      final next = current?.unheard(DateTime.now());
+      noteHubBack(ctx, current, next);
+      yield next;
     });
   return fresh();
 }, debugLabel: "plan");
+
+void noteHubBack(StoreAcc<Object?> ctx, Plan? before, Plan? after) {
+  if ((before?.hubLocal, after) case (final String local, final Plan next)
+      when next.hubLocal == null && next.hubSilent.containsKey(local)) {
+    note(
+      ctx,
+      "follow",
+      "home did not answer on $local: back to its public endpoint "
+          "${next.hub.endpoint ?? "unknown"}",
+    );
+  }
+}
 
 const applyAsked = Event<void>(debugLabel: "applyAsked");
 const restartSet = Event<Restart>(debugLabel: "restartSet");

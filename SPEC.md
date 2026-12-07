@@ -159,11 +159,21 @@ No traffic but the coordinator's messages ever reaches the edge.
     instead of carrying the old session to the new address until its next
     rekey.
   - Home publishes its own local candidates the same way, only in the copy
-    it serves itself. An app on a network that shares a /24 or /64 with one
-    of them uses that address for home; with no handshake ten seconds after
-    the switch, or none for 150 seconds after, it goes back to home's public
-    endpoint and stays there until the device's network changes. Leaving
-    that network moves home back to its public endpoint at once.
+    it serves itself, to limited members too. An app on a network that
+    shares a /24 or /64 with one of them tries that address for home as a
+    rung: with no handshake ten seconds after the switch, or none for 150
+    seconds after, it goes back to home's public endpoint. A tunnel that
+    gives no reading of its handshakes counts as no handshake, so a tunnel
+    that is down or being started again never keeps home on a local address
+    it has not proven. The address that stayed silent is kept with the
+    network under it and is not tried again while that network stays: the
+    tunnel's own address coming and going, another address on another
+    interface, or a new IPv6 address on the same network changes nothing,
+    and a restart of the tunnel applies the public endpoint. It is tried
+    again once the network under it changes, or when home's public endpoint
+    has been silent too for 180 seconds. Leaving that network moves home
+    back to its public endpoint at once. `island follow` and `island
+    machine` reach home only on its public endpoint.
   - The apps listen on a fixed port, 51820 plus the last octet of their
     island address, so their candidates name a port that stays the same.
 - **Last heard.** The copy the hub serves itself also carries, for every

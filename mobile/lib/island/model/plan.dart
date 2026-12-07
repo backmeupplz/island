@@ -89,7 +89,8 @@ abstract class Plan with _$Plan {
     @Default(IListConst<String>([])) IList<String> hubLocals,
     String? hubLocal,
     DateTime? hubSince,
-    @Default(false) bool hubGaveUp,
+    @Default(IMapConst<String, String>({})) IMap<String, String> hubSilent,
+    DateTime? hubBack,
     IList<String>? ownListed,
     String? ownSeen,
     @Default("") String start,
@@ -113,26 +114,62 @@ abstract class Plan with _$Plan {
 
   String? get hubReach => hubLocal ?? hub.endpoint;
 
+  String under(String candidate) =>
+      (Ladder.networks(locals, candidate).toList()..sort()).join(",");
+
   Plan hubChosen(DateTime now) {
     final mine = Ladder.addresses(locals);
+    final silent = hubSilent.removeWhere(
+      (candidate, was) =>
+          !hubLocals.contains(candidate) || was != under(candidate),
+    );
     final kept = switch (hubLocal) {
       final String local
           when !hubLocals.contains(local) || !Ladder.reaches(mine, local) =>
-        copyWith(hubLocal: null, hubSince: null),
-      _ => this,
+        copyWith(hubLocal: null, hubSince: null, hubSilent: silent),
+      _ => copyWith(hubSilent: silent),
     };
-    if (kept.hubLocal != null || kept.hubGaveUp) {
+    if (kept.hubLocal != null) {
       return kept;
     }
     final near = hubLocals.where(
       (candidate) =>
           Ladder.reaches(mine, candidate) &&
-          !mine.any((own) => own == candidate.endpointHost),
+          !mine.any((own) => own == candidate.endpointHost) &&
+          !silent.containsKey(candidate),
     );
     return near.isEmpty
         ? kept
         : kept.copyWith(hubLocal: near.first, hubSince: now);
   }
+
+  Plan _hubLeft(String local, DateTime now) => copyWith(
+    hubLocal: null,
+    hubSince: null,
+    hubSilent: hubSilent.add(local, under(local)),
+    hubBack: now,
+  );
+
+  Plan hubHeard(int millis, DateTime now) {
+    if (hubLocal case final String local when !_hubAnswered(millis, now)) {
+      return _hubLeft(local, now);
+    }
+    final last = DateTime.fromMillisecondsSinceEpoch(millis);
+    return switch (hubBack) {
+      final DateTime back
+          when hubLocal == null &&
+              hubSilent.isNotEmpty &&
+              now.difference(last.isAfter(back) ? last : back) >= freshFor =>
+        copyWith(hubSilent: const IMapConst({}), hubBack: null).hubChosen(now),
+      _ => this,
+    };
+  }
+
+  Plan unheard(DateTime now) => switch (hubLocal) {
+    final String local when !_hubAnswered(heard[hub.publicKey] ?? 0, now) =>
+      _hubLeft(local, now),
+    _ => this,
+  };
 
   int get listenPort => 51820 + (int.tryParse(address.split(".").last) ?? 0);
 
@@ -252,10 +289,6 @@ abstract class Plan with _$Plan {
           services: seen.services?.lock ?? services,
           hubName: seen.hubName ?? hubName,
           hubLocals: seen.hubCandidates?.toIList() ?? hubLocals,
-          hubGaveUp:
-              hubGaveUp &&
-              (seen.hubCandidates == null ||
-                  seen.hubCandidates!.toISet() == hubLocals.toISet()),
         )
         .hubChosen(seen.at);
   }
@@ -308,7 +341,6 @@ abstract class Plan with _$Plan {
         locals: own,
         hubLocal: left(hubLocal) ? null : hubLocal,
         hubSince: left(hubLocal) ? null : hubSince,
-        hubGaveUp: false,
         neighbours: neighbours
             .map(
               (fellow) => gone.contains(fellow.publicKey)
@@ -412,17 +444,10 @@ abstract class Plan with _$Plan {
         .map((neighbour) => neighbour.publicKey)
         .toISet(),
     hubFresh: _fresh(handshakes[hub.publicKey] ?? 0, now),
-    hubLocal: _hubAnswered(handshakes[hub.publicKey] ?? 0, now)
-        ? hubLocal
-        : null,
-    hubSince: _hubAnswered(handshakes[hub.publicKey] ?? 0, now)
-        ? hubSince
-        : null,
-    hubGaveUp: hubGaveUp || !_hubAnswered(handshakes[hub.publicKey] ?? 0, now),
     hubSeen: (handshakes[hub.publicKey] ?? 0) > 0,
     heard: handshakes.lock,
     listedFresh: locatedAt != null && now.difference(locatedAt!) < listedFor,
-  );
+  ).hubHeard(handshakes[hub.publicKey] ?? 0, now);
 
   static const listedFor = Duration(minutes: 5);
 
@@ -441,7 +466,7 @@ abstract class Plan with _$Plan {
           ? now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) <
                 hubLocalFor
           : now.difference(since) < Trial.tryFor,
-    _ => true,
+    _ => hubLocal == null,
   };
 
   static bool _fresh(int millis, DateTime now) =>
