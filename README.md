@@ -207,6 +207,20 @@ version, and it takes effect on every device once two devices that can
 approve (or the recovery phrase) approve it on Your devices, or with
 `island network propose` and `approve`.
 
+### SSH from an Android phone
+
+The app keeps an island SSH certificate in Termux, so `ssh server` works
+there with nothing to confirm. Once, on the phone:
+
+1. Install Termux from F-Droid and run `pkg install openssh` in it.
+2. Add `allow-external-apps = true` to `~/.termux/termux.properties`.
+3. In Android's settings for island, allow "Run commands in Termux
+   environment".
+
+The key is made in Termux and never leaves it; the app renews the
+certificate by itself. Until the three steps are done, its home screen
+says which one is missing.
+
 ## Building the apps
 
 The app is one Flutter project for Android, macOS and Linux, in `mobile/`.

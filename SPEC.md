@@ -948,8 +948,47 @@ file beside it, and the KRL as `RevokedHostKeys`. It puts one line,
 configuration that is a link, as home-manager makes, is left alone and
 the log says to add the line there. Then `ssh server` just works, with no
 host key to confirm. The sandbox reaches `~/.ssh` through a home-relative
-read-write exception, which a Developer ID build may carry. Android does
-nothing for SSH.
+read-write exception, which a Developer ID build may carry.
+
+### Android, through Termux
+
+On Android the SSH client is Termux (`com.termux`, from F-Droid), and the
+key lives there: the app never holds it. It drives Termux through
+Termux's own `RUN_COMMAND` intent (`com.termux.RUN_COMMAND`, under the
+permission `com.termux.permission.RUN_COMMAND`), running `bash` in Termux's
+home with a result `PendingIntent` that hands back stdout, stderr and the
+exit code, within thirty seconds or not at all:
+
+1. It runs a script that makes `~/.ssh/island/id_ed25519` with
+   `ssh-keygen` when it is missing and prints only the public key, then,
+   when a certificate is there, the time it falls due and whether the KRL
+   it holds lists it.
+2. When the certificate is missing, at half its life, or revoked, it asks
+   the hub for a user certificate for that public key, as the member,
+   on `Hub.Certify` exactly as the Mac does, and reads `Hub.Revoked`.
+3. It runs a second script with every file as a base64 argument, never
+   through shared storage: `id_ed25519-cert.pub`, `known_hosts` with the
+   island's `@cert-authority` line, `revoked.krl`, `renew-after` and
+   `config`, the same `Match host` configuration as the Mac's. It puts
+   `Include ~/.ssh/island/config` at the top of Termux's `~/.ssh/config`
+   once, and leaves a configuration that is a link alone.
+
+It does this when the app opens and every six hours while island is on,
+from the follow service that keeps the tunnel, with no prompt. The hub
+answers only through the tunnel, so a scheduler waking the app while
+island is off would have nothing to reach; the follow service runs exactly
+while the hub can be reached.
+
+What the owner does once on the phone:
+
+- install Termux from F-Droid and, in it, `pkg install openssh`;
+- set `allow-external-apps = true` in `~/.termux/termux.properties`;
+- in Android's settings for island, allow "Run commands in Termux
+  environment".
+
+Until all three hold, the home screen shows one plain line naming the
+first that is missing: Termux absent, the permission not granted, external
+apps not allowed, or OpenSSH not installed.
 
 ### Against SSH
 

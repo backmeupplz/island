@@ -2,7 +2,12 @@ import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 final class ChannelTunnel
-    implements TunnelPlatform, TunnelSystem, TunnelExtension, TunnelNetwork {
+    implements
+        TunnelPlatform,
+        TunnelSystem,
+        TunnelExtension,
+        TunnelNetwork,
+        TunnelTermux {
   const ChannelTunnel();
 
   static const _channel = MethodChannel("island/tunnel");
@@ -14,6 +19,13 @@ final class ChannelTunnel
         (addresses) =>
             (addresses as List<Object?>).whereType<String>().toList(),
       );
+
+  @override
+  Future<Map<Object?, Object?>> termux(List<String> arguments) async =>
+      await _channel.invokeMapMethod<Object?, Object?>("termux", {
+        "arguments": arguments,
+      }) ??
+      const {"missing": "answer"};
 
   @override
   Future<KeyPair> keyPair() async {
