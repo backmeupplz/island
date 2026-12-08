@@ -236,6 +236,12 @@ in
       with subtest("an enrolled device waits: it reaches the edge, not the hub, until a lock key admits it"):
           member_key = enrol(member, "member")
           member.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=60)
+          member_address = member.succeed("jq -r .address /root/membership.json").strip()
+          rejoined = f"journalctl -u island-coordinator | grep -c 'the link to {member_address} rejoined on its base key'"
+          edge.wait_until_succeeds(f"test $({rejoined}) -ge 1", timeout=30)
+          member.succeed("ip link add rejoin0 type dummy && ip link set rejoin0 up")
+          edge.wait_until_succeeds(f"test $({rejoined}) -ge 2", timeout=30)
+          member.succeed("ip link del rejoin0")
           member.fail("ping -c2 -W1 10.20.0.1")
           hub.fail(f"wg show island peers | grep -qF '{member_key}'")
           hub.succeed(approve(member, member_key, "member"))
