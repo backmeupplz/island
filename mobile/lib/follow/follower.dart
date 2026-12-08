@@ -502,9 +502,8 @@ final plan = Store<Plan?>.accum((ctx) {
       noteHubBack(ctx, current, next);
       yield next;
     })
-    ..on(ladderDue, (_) async* {
-      final current = ctx.current;
-      yield current?.routed(current.heard.unlock, ctx.read(wallClock)());
+    ..on(ladderDue, (due) async* {
+      yield routedWhenDue(ctx.current, due, ctx.read(wallClock)());
     })
     ..on(handshakesMissed, (_) async* {
       final current = ctx.current;
@@ -542,7 +541,13 @@ final wallClock = Store<DateTime Function()>.accum(
   debugLabel: "wallClock",
 );
 
-const ladderDue = Event<void>(debugLabel: "ladderDue");
+const ladderDue = Event<DateTime>(debugLabel: "ladderDue");
+
+// A timer can fire a little before the wall clock reaches the deadline it
+// was set for; the ladder is moved as of that deadline, so an early fire
+// still moves it and the next deadline is scheduled.
+Plan? routedWhenDue(Plan? current, DateTime due, DateTime now) =>
+    current?.routed(current.heard.unlock, now.isBefore(due) ? due : now);
 
 final ladderClock = Store<void>.accum((ctx) {
   Timer? next;
@@ -561,7 +566,7 @@ final ladderClock = Store<void>.accum((ctx) {
     // pushed reading reports, still gets its ladder walked.
     next = Timer(
       wait < const Duration(seconds: 1) ? const Duration(seconds: 1) : wait,
-      () => ladderDue(ctx),
+      () => ladderDue(ctx, due),
     );
   }
 

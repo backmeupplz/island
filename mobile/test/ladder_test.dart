@@ -457,10 +457,10 @@ void main() {
             from: follow.plan,
             to: Store<Plan?>.accum((ctx) {
               ctx
-                ..on(follow.ladderDue, (_) async* {
-                  final current = ctx.current;
-                  yield current?.routed(
-                    current.heard.unlock,
+                ..on(follow.ladderDue, (due) async* {
+                  yield follow.routedWhenDue(
+                    ctx.current,
+                    due,
                     ctx.read(follow.wallClock)(),
                   );
                 })
@@ -496,6 +496,23 @@ void main() {
       expect(resting.index, 2);
       await after(tester, const Duration(hours: 6));
       expect(trial(), resting);
+      scope.dispose();
+    });
+
+    testWidgets("a deadline that fires before the wall clock reaches it "
+        "still moves the ladder", (tester) async {
+      made();
+      scope
+        ..read(follow.active)
+        ..read(follow.ladderClock);
+      follow.activeSet(scope, true);
+      await tester.pump();
+      now = now.add(Trial.tryFor - const Duration(milliseconds: 1));
+      await tester.pump(Trial.tryFor);
+      expect(trial().index, 1);
+      now = now.add(Trial.tryFor);
+      await tester.pump(Trial.tryFor + const Duration(milliseconds: 1));
+      expect(trial().index, 2);
       scope.dispose();
     });
 
