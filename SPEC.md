@@ -822,10 +822,12 @@ Pure core first, tested on its own:
     the app already knows). A new listener gets the state and every link the
     sampler holds at once, and each engine the plugin is attached to (the
     app's and the foreground task's) listens with its own. A peer the
-    tunnel no longer has is not pushed: on Android every change of the
-    tunnel's peers is an apply the app made (always-on starts the
-    configuration the app last applied), and a stop is pushed as the state,
-    on which the app reads the tunnel whole. The network reaches the app as
+    tunnel no longer has, and a peer whose handshake WireGuard reset to none
+    between two readings (removed and added again in place, as an apply
+    does when an endpoint changes), is pushed as a `link` with handshake 0,
+    so the app never keeps a handshake the tunnel forgot; such a push is no
+    `silent`, and a peer added again still has its 180 seconds before the
+    sampler calls it silent. The network reaches the app as
     before, from the connectivity callbacks on `island/network`.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
