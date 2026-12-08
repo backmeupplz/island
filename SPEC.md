@@ -114,9 +114,11 @@ No traffic but the coordinator's messages ever reaches the edge.
     network that stays connected after the system moved to mobile data no
     longer counts as the device's network. The watcher logs every network
     callback it receives, with the network's handle and transport, and every
-    list it reports. Its one backstop checks the system's list of networks
-    once a minute, so a network that went without a callback still counts as
-    gone.
+    list it reports. Its one backstop, armed when it starts watching and
+    re-armed by every callback, checks the system's list of networks once,
+    a minute after the last callback, so a network that went without a
+    callback still counts as gone; it never arms itself again, and logs
+    each network it finds gone.
   - A candidate of an address family the device holds no address in, such
     as an IPv6 address on a network with IPv4 only, is no rung, and a row
     gives no "not answering" reason for it.
@@ -818,11 +820,13 @@ Pure core first, tested on its own:
     180 seconds, forgotten), a new handshake and a silence each as a `link`;
     and every line the plugin itself logs (not the app's own lines, which
     the app already knows). A new listener gets the state and every link the
-    sampler holds at once. The network reaches the app as before, from the
-    connectivity callbacks on `island/network`. Besides the sampler and the
-    network's one-minute backstop the plugin keeps no timer but deadlines
-    and settling: a copied secret's time on the clipboard, Termux's
-    30-second answer and the network's 0.3-second settle.
+    sampler holds at once, and each engine the plugin is attached to (the
+    app's and the foreground task's) listens with its own. A peer the
+    tunnel no longer has is not pushed: on Android every change of the
+    tunnel's peers is an apply the app made (always-on starts the
+    configuration the app last applied), and a stop is pushed as the state,
+    on which the app reads the tunnel whole. The network reaches the app as
+    before, from the connectivity callbacks on `island/network`.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a

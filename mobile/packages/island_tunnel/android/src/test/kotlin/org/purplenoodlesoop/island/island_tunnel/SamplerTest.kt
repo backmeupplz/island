@@ -97,6 +97,21 @@ fun main() {
             expect(sample(now, listOf(Peer("member", handshake)), cleared).second, emptyList())
         }
     }
+    // The core's re-enrolment case, as far as the sampler goes: the same key
+    // removed and added again without an endpoint or a handshake publishes that
+    // the old peer is gone, sampled apart or within one sample. (Its pairing
+    // hints and `revives`/`concerning` are the edge's publishing policy, which
+    // has no counterpart on Android.)
+    case("a re-created key without a handshake is published as forgotten") {
+        val now = 100_000_000L
+        val member = Peer("member", 50_000_000L, "192.0.2.1:9")
+        val again = Peer("member", 0)
+        val known = sample(now, listOf(member), emptyMap()).first
+        val (gone, removed) = sample(now, emptyList(), known)
+        expect(removed, listOf(Forgotten("member")))
+        expect(sample(now, listOf(again), gone).second, emptyList())
+        expect(sample(now, listOf(again), known).second, listOf(Forgotten("member")))
+    }
     var failed = 0
     cases.forEach { (name, body) ->
         val outcome = runCatching(body)

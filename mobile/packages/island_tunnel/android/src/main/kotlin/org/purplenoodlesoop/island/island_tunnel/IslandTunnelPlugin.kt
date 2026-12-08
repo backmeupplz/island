@@ -61,6 +61,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -77,6 +78,7 @@ class IslandTunnelPlugin :
     private lateinit var channel: MethodChannel
     private lateinit var network: EventChannel
     private lateinit var events: EventChannel
+    private val listener = Pushes.Listener()
     private lateinit var sites: Sites
     private lateinit var context: Context
     private var activity: ActivityPluginBinding? = null
@@ -93,13 +95,14 @@ class IslandTunnelPlugin :
         network = EventChannel(binding.binaryMessenger, "island/network")
         network.setStreamHandler(sites)
         events = EventChannel(binding.binaryMessenger, "island/events")
-        events.setStreamHandler(Pushes)
+        events.setStreamHandler(listener)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         network.setStreamHandler(null)
         events.setStreamHandler(null)
+        listener.onCancel(null)
         sites.close()
     }
 
@@ -397,10 +400,10 @@ object Island : Tunnel {
 
     // On a new listener: the state and every link the sampler holds, at once, so
     // nothing pushed before it listened is missed.
-    fun replay() {
+    fun replay(sink: EventChannel.EventSink) {
         executor.execute {
-            runCatching { Pushes.state(state()) }
-            seen.forEach { (key, link) -> Pushes.link(key, link.handshake) }
+            runCatching { Pushes.to(sink, Pushes.stateOf(state())) }
+            seen.forEach { (key, link) -> Pushes.to(sink, Pushes.linkOf(key, link.handshake)) }
         }
     }
 
@@ -851,28 +854,44 @@ object IslandLog {
 
 // The plugin's pushes on island/events (`TunnelEvent` in the app): the tunnel's
 // state, a link's handshake whenever it changes and when it passes 180 s, and
-// each line the plugin logs.
-object Pushes : EventChannel.StreamHandler {
+// each line the plugin logs. Every engine the plugin is attached to (the app's
+// and the foreground task's) listens with its own sink.
+object Pushes {
     private val main = Handler(Looper.getMainLooper())
-    @Volatile private var sink: EventChannel.EventSink? = null
+    private val sinks = CopyOnWriteArraySet<EventChannel.EventSink>()
 
-    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-        sink = events
-        Island.replay()
+    class Listener : EventChannel.StreamHandler {
+        private var sink: EventChannel.EventSink? = null
+
+        override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+            sink?.let(sinks::remove)
+            sink = events
+            sinks.add(events)
+            Island.replay(events)
+        }
+
+        override fun onCancel(arguments: Any?) {
+            sink?.let(sinks::remove)
+            sink = null
+        }
     }
 
-    override fun onCancel(arguments: Any?) {
-        sink = null
-    }
+    fun state(state: String) = push(stateOf(state))
 
-    fun state(state: String) = push(mapOf("event" to "state", "state" to state))
-
-    fun link(key: String, handshake: Long) = push(mapOf("event" to "link", "key" to key, "handshake" to handshake))
+    fun link(key: String, handshake: Long) = push(linkOf(key, handshake))
 
     fun log(line: String) = push(mapOf("event" to "log", "line" to line))
 
+    fun stateOf(state: String): Map<String, Any> = mapOf("event" to "state", "state" to state)
+
+    fun linkOf(key: String, handshake: Long): Map<String, Any> = mapOf("event" to "link", "key" to key, "handshake" to handshake)
+
+    fun to(sink: EventChannel.EventSink, event: Map<String, Any>) {
+        main.post { if (sink in sinks) sink.success(event) }
+    }
+
     private fun push(event: Map<String, Any>) {
-        if (sink == null) return
-        main.post { sink?.success(event) }
+        if (sinks.isEmpty()) return
+        main.post { sinks.forEach { it.success(event) } }
     }
 }
