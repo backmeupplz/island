@@ -604,13 +604,18 @@ final applied = Store<Applied>.accum((ctx) {
   var starting = false;
   var started = false;
   var retryAt = DateTime.fromMillisecondsSinceEpoch(0);
+  // The backstop has fired: until an event (network, wake, the tunnel's
+  // state, a running tunnel, switching on or off) a failure arms no other.
+  var spent = false;
   void restarting() => restartSet(ctx, (
     attempt: attempts,
     starting: starting,
-    retryAt: attempts == 0 ? 0 : retryAt.millisecondsSinceEpoch,
+    retryAt: attempts == 0 || backstop == null
+        ? 0
+        : retryAt.millisecondsSinceEpoch,
   ));
   void retryLater(String why) {
-    if (backstop != null) {
+    if (backstop != null || spent) {
       return;
     }
     retryAt = DateTime.now().add(Applied.retryBackstop);
@@ -619,6 +624,7 @@ final applied = Store<Applied>.accum((ctx) {
     // after a minute.
     backstop = Timer(Applied.retryBackstop, () {
       backstop = null;
+      spent = true;
       restartDue(ctx, why);
     });
   }
@@ -688,6 +694,7 @@ final applied = Store<Applied>.accum((ctx) {
       }
       last = next;
       settled();
+      spent = false;
       note(ctx, "follow", "applied: $changes");
       yield Applied(config: config);
       watched(ctx.read(links));
@@ -752,6 +759,7 @@ final applied = Store<Applied>.accum((ctx) {
   }
 
   Stream<Applied> retried(Object? _) async* {
+    spent = false;
     final config = ctx.read(plan)?.config;
     if (!ctx.read(active) || config == null) {
       return;
@@ -779,6 +787,7 @@ final applied = Store<Applied>.accum((ctx) {
     )
     ..on(active, (on) async* {
       settled();
+      spent = false;
       silence?.cancel();
       silence = null;
       attempts = 0;
@@ -812,6 +821,7 @@ final applied = Store<Applied>.accum((ctx) {
     ..on(systemRead, retried, concurrency: Concurrency.drop)
     ..on(deviceWoke, retried, concurrency: Concurrency.drop)
     ..on(tunnelRead, (running) async* {
+      spent = false;
       final config = ctx.read(plan)?.config;
       if (!ctx.read(active) || config == null) {
         return;

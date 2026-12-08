@@ -132,6 +132,9 @@ final pairing = Store<String?>.accum((ctx) {
 
   final failures = <String, int>{};
   final retries = <String, Timer>{};
+  // Peers whose backstop has fired: until an event names them again, a
+  // failure arms no other backstop.
+  final spent = <String>{};
   final refused = <String>{};
 
   void adopted(String peer, String previous, String key) {
@@ -161,10 +164,12 @@ final pairing = Store<String?>.accum((ctx) {
       );
       failures.remove(peer);
       retries.remove(peer)?.cancel();
+      spent.remove(peer);
     } on Object catch (error) {
       if (error is GrpcError && error.code == StatusCode.permissionDenied) {
         failures.remove(peer);
         retries.remove(peer)?.cancel();
+        spent.remove(peer);
         fellowUnconfirmed(ctx, peer);
         if (refused.add(peer)) {
           note(
@@ -177,19 +182,23 @@ final pairing = Store<String?>.accum((ctx) {
         return;
       }
       final failed = failures[peer] = (failures[peer] ?? 0) + 1;
-      retries[peer]?.cancel();
+      retries.remove(peer)?.cancel();
       // The retry chain's one backstop: a failed pairing is tried again on
       // the next network event or when the peer is named or heard again, and
-      // only if none of those comes, once after a minute.
-      retries[peer] = Timer(Rotation.backstop, () {
-        note(
-          ctx,
-          "follow",
-          "pairing with ${fellow.name}: no event in "
-              "${Rotation.backstop.inSeconds} s, trying again (backstop)",
-        );
-        fellowPairingDue(ctx, peer);
-      });
+      // only if none of those comes, once after a minute. When that try fails
+      // too, only the next event tries again.
+      if (!spent.contains(peer)) {
+        retries[peer] = Timer(Rotation.backstop, () {
+          note(
+            ctx,
+            "follow",
+            "pairing with ${fellow.name}: no event in "
+                "${Rotation.backstop.inSeconds} s, trying again (backstop)",
+          );
+          spent.add(peer);
+          fellowPairingDue(ctx, peer);
+        });
+      }
       fellowUnconfirmed(ctx, peer);
       if (fellow.machine) {
         note(
@@ -203,8 +212,9 @@ final pairing = Store<String?>.accum((ctx) {
   }
 
   void retryFailed(bool Function(String peer) named) {
-    for (final peer in retries.keys.where(named).toList()) {
+    for (final peer in {...retries.keys, ...spent}.where(named).toList()) {
       retries.remove(peer)?.cancel();
+      spent.remove(peer);
       fellowPairingDue(ctx, peer);
     }
   }
@@ -335,6 +345,7 @@ final pairing = Store<String?>.accum((ctx) {
           !refused.contains(peer) &&
           (fellow.machine || own.compareTo(peer) < 0)) {
         retries.remove(peer)?.cancel();
+        spent.remove(peer);
         fellowPairingDue(ctx, peer);
       }
     })

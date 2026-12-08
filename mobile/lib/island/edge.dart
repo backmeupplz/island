@@ -5,6 +5,7 @@ import "package:crypto/crypto.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter/services.dart";
 import "package:grpc/grpc.dart";
+import "package:grpc/grpc_connection_interface.dart" show ClientChannelBase;
 import "package:island/gen/island/v1/island.pbgrpc.dart";
 import "package:island/island/keeper.dart";
 import "package:island/island/model/deployment.dart";
@@ -363,7 +364,7 @@ class Edge {
   }
 
   static IslandClient client(
-    ClientChannel channel,
+    ClientChannelBase channel,
     String base, [
     CallOptions? options,
   ]) => IslandClient(

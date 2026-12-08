@@ -3,6 +3,7 @@ import "dart:async";
 import "package:caffeine/caffeine.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:grpc/grpc.dart";
+import "package:grpc/grpc_connection_interface.dart" show ClientChannelBase;
 import "package:island/follow/follower.dart";
 import "package:island/follow/keys.dart";
 import "package:island/follow/local.dart";
@@ -13,12 +14,21 @@ import "package:island/island/edge.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/held.dart";
 
+/// The channel the members stream opens to the edge; a test gives its own.
+final edgeChannel = Store<ClientChannelBase Function(Deployment)>.accum(
+  (_) => Edge.island,
+  debugLabel: "edgeChannel",
+);
+
 final streams = Store<void>.accum((ctx) {
   final subscriptions = <StreamSubscription<Object>>[];
-  ClientChannel? channel;
+  ClientChannelBase? channel;
   ResponseStream<WatchMembersResponse>? call;
   Timer? backstop;
   var broken = false;
+  // The backstop has fired and its reopen has heard nothing yet: the next
+  // break waits for an event, never for another backstop.
+  var spent = false;
   void close() {
     backstop?.cancel();
     backstop = null;
@@ -39,7 +49,7 @@ final streams = Store<void>.accum((ctx) {
     if (!ctx.read(active) || kept is! HeldMember) {
       return;
     }
-    final opened = Edge.island(at);
+    final opened = ctx.read(edgeChannel)(at);
     channel = opened;
     final client = Edge.client(opened, kept.edgeBase);
     void again(Object _) {
@@ -47,10 +57,16 @@ final streams = Store<void>.accum((ctx) {
         return;
       }
       broken = true;
+      if (spent) {
+        return;
+      }
       // The edge stream's one backstop: a broken stream is opened again on
       // the next network event, rejoin or edge link coming alive, and only
       // if none comes, once after a minute.
-      backstop = Timer(Rotation.backstop, () => open(at));
+      backstop = Timer(Rotation.backstop, () {
+        spent = true;
+        open(at);
+      });
     }
 
     final watching = client.watchMembers(WatchMembersRequest());
@@ -67,6 +83,7 @@ final streams = Store<void>.accum((ctx) {
       ..add(
         watching.listen(
           (response) {
+            spent = false;
             if (response.hasDirectory()) {
               directoryHeard(ctx, response.directory);
             }
@@ -85,6 +102,7 @@ final streams = Store<void>.accum((ctx) {
   }
 
   void reopen() {
+    spent = false;
     if (ctx.read(deployment) case final Deployment at) {
       open(at);
     }

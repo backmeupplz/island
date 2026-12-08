@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 
 import "package:caffeine/caffeine.dart";
@@ -542,8 +543,10 @@ final class _Pushing implements TunnelPlatform, TunnelSystem, TunnelEvents {
   @override
   Future<bool> pushes() async => true;
 
+  // A watch that stays open: one that ended would send the app back to
+  // reading the tunnel.
   @override
-  Stream<TunnelEvent> events() => const Stream.empty();
+  Stream<TunnelEvent> events() => StreamController<TunnelEvent>().stream;
 
   @override
   Future<TunnelState?> state() async => TunnelState.connected;

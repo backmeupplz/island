@@ -61,12 +61,16 @@ final linkSampler = Store<bool>.accum((ctx) {
 
   // Clock 1 of docs/reactive.md, reading WireGuard: until this platform's
   // tunnel pushes its own state and transitions on island/events, this is the
-  // one place the app reads it, passing on only what changed. It stops for
-  // good the moment the platform answers that it pushes.
-  Timer? sampling = Timer.periodic(
+  // one place the app reads it, passing on only what changed. It stops the
+  // moment the platform answers that it pushes, and runs again only when a
+  // watch ends (the Linux helper restarted), until pushes answers true again.
+  Timer? sampling;
+  void reading() => sampling ??= Timer.periodic(
     const Duration(seconds: 5),
     (_) => sampleAsked(ctx),
   );
+  reading();
+  var rewatch = false;
   StreamSubscription<TunnelEvent>? events;
   ctx
     ..on(ctx.dispose, (_) async* {
@@ -87,13 +91,28 @@ final linkSampler = Store<bool>.accum((ctx) {
           note(ctx, "follow", "reading the tunnel: $failed");
         }
       }
+      if (rewatch && await tunnel(ctx).pushes()) {
+        rewatch = false;
+        pushesRead(ctx, true);
+      }
     }, concurrency: Concurrency.drop)
     ..on(pushesRead, (pushes) async* {
       if (pushes) {
         sampling?.cancel();
         sampling = null;
         await events?.cancel();
-        events = tunnel(ctx).events().listen(pushed);
+        events = tunnel(ctx).events().listen(
+          pushed,
+          onDone: () {
+            events = null;
+            rewatch = true;
+            reading();
+            // The first read comes with the sampler's next tick, never at
+            // once, so a watch that ends as it opens is retried every five
+            // seconds rather than in a loop.
+            pushesRead(ctx, false);
+          },
+        );
       }
       yield pushes;
     });
