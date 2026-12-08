@@ -94,10 +94,11 @@ keepRollingBack hub =
     waiting <- readTVarIO hub.pending
     now <- systemClock.now
     -- Driven by the sampler's handshakes and by new pending keys. The one backstop is the earliest pending key's
-    -- deadline: no transition says a handshake did not come, so the agent looks again then and rolls back.
-    deadline <- case [max at hub.started + 181 - now | (_, at, _) <- Map.elems waiting] of
+    -- deadline: no transition says a handshake did not come, so the agent looks again then and rolls back. A key
+    -- already past its deadline that could not be rolled back waits for the next event, never on a timer.
+    deadline <- case [due | (_, at, _) <- Map.elems waiting, let due = max at hub.started + 181 - now, due > 0] of
       [] -> newTVarIO False
-      first : rest -> registerDelay (fromIntegral (max 1 (foldl' min first rest)) * 1_000_000)
+      first : rest -> registerDelay (fromIntegral (foldl' min first rest) * 1_000_000)
     atomically (void (heard listener) `orElse` (readTVar hub.pending >>= check . (/= waiting)) `orElse` (readTVar deadline >>= check))
 
 rollBackOnce :: Hub -> IO ()

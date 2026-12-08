@@ -572,16 +572,18 @@ and short-lived:
     starts, when netlink reports a local address or route change, and when
     the edge's `WatchPeers` shows the hub's endpoint moved, and signs it
     into the directory when they agree, so the edge never says where the
-    hub is. Its one backstop asks once an hour and logs only an answer that
-    had changed unnoticed;
+    hub is. Its one backstop asks again a minute after an ask that found no
+    agreed answer, saying in the log that the address is still unknown, and
+    otherwise once an hour, logging only an answer that had changed
+    unnoticed;
   - publishes its directory to the edge when its members, roster, public
     address or a link's state changes, and re-signs it every two minutes so
     it never ages out;
   - waits for its WireGuard key at start on netlink link changes, with a
     logged 30-second backstop, as `island machine` does; reopens a
-    `WatchPeers` stream that ended at once when it had been open, and
-    otherwise when the link to the edge handshakes or moves, with a logged
-    30-second backstop;
+    `WatchPeers` stream that ended at once only when it handled messages and
+    lasted at least 30 seconds, and otherwise when the link to the edge
+    handshakes or moves, with a logged 30-second backstop;
   - serves `Hub.Deliver` and `Hub.Current` on the hub's island address, on a
     privileged port, so devices read the current roster from the hub and
     sign on top of it, and a removal reaches the hub whatever the edge does;

@@ -149,7 +149,8 @@ reconciled edge = withMVar edge.writing \_ -> do
           steps = plan fixed wanted actual
       for_ steps.set (edge.wg.setPeer edge.config.interface >=> either (edge.journal.write . describeWgError) pure)
       for_ steps.remove (edge.wg.removePeer edge.config.interface >=> either (edge.journal.write . describeWgError) pure)
-      pure (not (null steps.set && null steps.remove))
+      let present = Set.fromList (fmap (.publicKey) actual)
+      pure (not (null steps.remove) || any (\each -> Set.notMember each.publicKey present) wanted)
 
 watchSightings :: Edge -> Listener -> IO ()
 watchSightings edge listener = forever do
