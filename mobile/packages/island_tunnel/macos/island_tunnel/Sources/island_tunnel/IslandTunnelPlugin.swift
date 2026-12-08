@@ -587,6 +587,7 @@ final class Pushes: NSObject, FlutterStreamHandler {
     private var manager: NETunnelProviderManager?
     private var session: NETunnelProviderSession?
     private var listening = false
+    private var lastState: String?
     private var generation = 0
 
     func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
@@ -635,6 +636,7 @@ final class Pushes: NSObject, FlutterStreamHandler {
         manager = nil
         session = nil
         listening = false
+        lastState = nil
     }
 
     private func changed(_ pushed: NETunnelProviderSession?) {
@@ -642,22 +644,28 @@ final class Pushes: NSObject, FlutterStreamHandler {
             return
         }
         guard let pushed else {
-            sink?(["event": "state", "state": IslandTunnelPlugin.named(nil)])
+            said(IslandTunnelPlugin.named(nil))
             return
         }
         if let provider = (pushed.manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier,
            provider != IslandTunnelPlugin.extensionIdentifier {
             return
         }
-        if session !== pushed {
-            session = pushed
-            listening = false
-            generation += 1
-        }
-        sink?(["event": "state", "state": IslandTunnelPlugin.named(pushed.status)])
+        // Every loaded copy of the configuration posts its own change, so
+        // any of them stands for the session and a state is said once.
+        session = pushed
+        said(IslandTunnelPlugin.named(pushed.status))
         if [.connected, .reasserting].contains(pushed.status) {
             listen()
         }
+    }
+
+    private func said(_ state: String) {
+        guard state != lastState else {
+            return
+        }
+        lastState = state
+        sink?(["event": "state", "state": state])
     }
 
     private func listen() {
