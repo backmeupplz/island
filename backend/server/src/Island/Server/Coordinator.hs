@@ -33,6 +33,7 @@ import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
 
+-- Stream liveness: a long stream speaks every 25 s with or without news, the only sign a peer is gone.
 heartbeat :: Int
 heartbeat = 25_000_000
 
