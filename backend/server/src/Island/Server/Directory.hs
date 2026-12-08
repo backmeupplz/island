@@ -7,7 +7,7 @@ module Island.Server.Directory
 import Control.Concurrent.Async (mapConcurrently, withAsync)
 import Control.Concurrent.STM (TVar, atomically, check, orElse, readTVar, readTVarIO, registerDelay, retry, writeTVar)
 import Control.Exception (throwIO)
-import Control.Monad (void, when)
+import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.Foldable (for_)
@@ -70,7 +70,10 @@ keepPublishing hub current = listen hub.sampler >>= go Nothing 0
     -- Directory freshness: re-signed every resignAfter seconds so no reader ages it out. A failed publish is
     -- tried again on the next change, with a 30 s retry as its one backstop. Otherwise it waits for a change.
     resign <- registerDelay (fromIntegral (if isRight outcome then max 1 (published' + resignAfter - view.issued) else 30) * 1_000_000)
-    atomically (void (heard listener) `orElse` (observed >>= check . (/= inputs)) `orElse` (readTVar resign >>= check))
+    let changed = (observed >>= check . (/= inputs)) `orElse` (readTVar resign >>= check)
+        -- While publishing fails, the sampler's transitions are drained without a retry each.
+        quietly = atomically ((True <$ changed) `orElse` (False <$ heard listener)) >>= \woke -> unless woke quietly
+    if isRight outcome then atomically (void (heard listener) `orElse` changed) else quietly
     go previous' published' listener
   publish view = do
     signed <- signView hub.signing view >>= maybe (throwIO (userError "the directory could not be signed")) pure
