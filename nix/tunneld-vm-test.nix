@@ -138,6 +138,7 @@ in
               member.succeed("ip link add probe type dummy && ip link set probe up")
               member.wait_until_succeeds("grep -qF '\"event\":\"wake\"' /tmp/events", timeout=5)
               member.succeed("ip link del probe")
+              member.wait_until_succeeds("[ \"$(grep -cF '\"event\":\"wake\"' /tmp/events)\" -ge 2 ]", timeout=5)
               assert call("alice", {"call": "setWanted", "on": False})["reply"] == "done"
               assert call("alice", {"call": "setWanted", "on": True})["reply"] == "done"
               member.wait_until_succeeds("grep -qF 'tunnel follow: turned off by the owner' /tmp/events", timeout=5)
