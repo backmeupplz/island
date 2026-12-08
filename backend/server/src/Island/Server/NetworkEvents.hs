@@ -11,7 +11,7 @@ import Data.Bits ((.|.))
 import Data.ByteString qualified as ByteString
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight)
-import Data.Foldable (for_)
+import Data.Foldable (fold, for_)
 import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import Data.Word (Word16, Word32)
@@ -53,7 +53,7 @@ onEvents journal groups react = do
     sendAll events (encodeMessage Message{kind = noop, flags = requestFlag .|. ackFlag, sequence = 1, port = 0, payload = mempty})
     void (recv events 65536)
     forever do
-      first <- fromRight mempty <$> try @IOException (recv events 65536)
+      first <- fold <$> try @IOException (recv events 65536)
       rest <- settled events
       react (nubOrd (mapMaybe touched (foldMap (fromRight [] . decodeMessages) (first : rest))))
   for_ (either Just (const Nothing) outcome) \failure -> do

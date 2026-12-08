@@ -6,6 +6,7 @@ module Island.Server.Tunneld.Serve
   , watchEvents
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO)
 import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar (newMVar, readMVar)
@@ -103,7 +104,7 @@ talk daemon connection = do
             reply <- case decoded of
               Left problem -> pure (Failed BadRequest problem)
               Right request -> either (\(failure :: SomeException) -> Failed TunnelProblem (T.pack (show failure))) id <$> try (answer daemon caller request)
-            when (either (const False) changesState decoded) (announce daemon)
+            when (any changesState decoded) (announce daemon)
             sendAll connection (frame (encodeReply reply))
             loop caller
   changesState = \case
@@ -130,7 +131,7 @@ watching daemon caller connection = do
 changed :: Daemon -> IORef (Maybe Word32) -> [Word32] -> IO ()
 changed daemon remembered indices = do
   current <- fmap fromIntegral <$> ifNameToIndex (T.unpack daemon.settings.interface)
-  previous <- atomicModifyIORef' remembered \held -> (maybe held Just current, held)
+  previous <- atomicModifyIORef' remembered \held -> (current <|> held, held)
   writeIORef daemon.retry (0, fromIntegral lookEvery)
   nudge daemon
   unless (all (\index -> Just index `elem` [current, previous]) indices) (woke daemon "the network changed")

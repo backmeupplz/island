@@ -50,7 +50,7 @@ currentState daemon = do
 announce :: Daemon -> IO ()
 announce daemon = do
   now <- currentState daemon
-  before <- atomicModifyIORef' daemon.shown \held -> (Just now, held)
+  before <- atomicModifyIORef' daemon.shown (Just now,)
   unless (before == Just now) (push daemon Nothing (StateChanged now))
 
 look :: Daemon -> IO ()
