@@ -4,9 +4,9 @@ module Island.Server.Delivery
   , watching
   ) where
 
-import Control.Concurrent (threadDelay, withMVar)
-import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
-import Control.Monad (forever, when)
+import Control.Concurrent (withMVar)
+import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVar, readTVarIO, writeTVar)
+import Control.Monad (forever, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (find, for_)
@@ -15,20 +15,20 @@ import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Roster (Admitted (..), Roster (..))
+import Island.Core.Streams (reopenAfter, reopensAtOnce)
 import Island.Server.Answer (answerDirect, answerOffers)
 import Island.Server.Caller (addressOf)
 import Island.Server.Config (Agent (..))
-import Island.Server.Env (Journal (..), trySync)
+import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.History (historyAfter, historyBefore, keepHistory)
-import Island.Server.Hub (Hub (..), admittedOf, applyMembers)
+import Island.Server.Hub (Hub (..), admittedOf, applyMembers, awaitEdge)
 import Island.Server.HubService (HubServer (..))
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Pairs (durably)
 import Island.Server.Roster (Verified (..), lockdown, verifySigned)
-import Island.Server.Sightings (directoryWith)
 import Island.Server.SshHub (certifyWith, revokedWith)
 import Island.Server.Tagged (briefly, calling)
-import Island.Server.Watch (watchDirectoryWith)
+import Island.Server.Watch (directoryWith, watchDirectoryWith)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
@@ -105,10 +105,26 @@ accepted hub current signed = withMVar hub.accepting \_ -> do
           pure (Just verified)
 
 watching :: Hub -> TVar (Maybe Verified) -> IO ()
-watching hub current = forever do
-  outcome <- trySync (calling hub.remote "WatchPeers" Nothing \remote -> remote.watchPeers defMessage (received hub current))
-  hub.journal.write ("the coordinator's stream ended: " <> either (T.pack . show) (const "closed") outcome)
-  threadDelay 5_000_000
+watching hub current = do
+  sighted <- newTVarIO Nothing
+  forever do
+    handled <- newTVarIO False
+    opened <- systemClock.now
+    outcome <- trySync (calling hub.remote "WatchPeers" Nothing \remote -> remote.watchPeers defMessage \message -> noticeHub hub sighted message >> received hub current message >> atomically (writeTVar handled True))
+    hub.journal.write ("the coordinator's stream ended: " <> either (T.pack . show) (const "closed") outcome)
+    closed <- systemClock.now
+    healthy <- readTVarIO handled
+    unless (reopensAtOnce healthy (closed - opened)) do
+      -- Opened again when the link to the edge handshakes or moves; a stream that failed or dropped soon is never
+      -- reopened at once. The one backstop, logged, is reopenAfter seconds.
+      news <- awaitEdge hub opened reopenAfter
+      unless news (hub.journal.write "no news from the link to the edge; opening the coordinator's stream again")
+
+noticeHub :: Hub -> TVar (Maybe Wire.WatchHubResponse) -> Wire.WatchPeersResponse -> IO ()
+noticeHub hub sighted message = for_ (message ^. #maybe'hub) \seen -> atomically do
+  let endpoint = Just seen
+  before <- readTVar sighted
+  when (before /= endpoint) (writeTVar sighted endpoint >> writeTVar hub.asking (Just "the edge saw the hub move"))
 
 received :: Hub -> TVar (Maybe Verified) -> Wire.WatchPeersResponse -> IO ()
 received hub current message = do

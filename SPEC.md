@@ -498,8 +498,11 @@ and short-lived:
   ephemeral key is dropped. A device that never hears the confirmation keeps
   the previous key as a fallback; when a link stays silent, the device falls
   back to the base. A link counts as silent only from a real reading: a peer
-  the tunnel has just (re)created gets 200 seconds to handshake before its key
-  moves.
+  the tunnel has just (re)created, or that a device's sampler meets for the
+  first time without a handshake, gets 180 seconds to handshake before its
+  key moves. The rotation itself is policy, not a way to notice anything. A
+  confirmation that went unanswered is tried again when the link to the
+  edge handshakes or moves, and once more at its deadline.
 - **Rejoin.** A device that starts its tunnel, wakes or changes network calls
   `Enrolment.Rejoin` on the edge's public enrolment address (it needs no
   tunnel) and, once the edge answers, puts its edge link on its base key. The
@@ -512,7 +515,9 @@ and short-lived:
   base key at once and journals it, and the next rotation moves it off the
   base as usual. The edge's one backstop: a member's link silent for 10
   minutes with no rejoin goes back on its base key, journalled when it fires.
-  The edge never cycles keys on a timer.
+  The edge never cycles keys on a timer; it checks for that silence, and
+  that its WireGuard peers still match its store, once a minute, and says so
+  in the log only when it had to act.
 - **Pairs.** Members pair with the hub at once and every two minutes after,
   and again whenever the hub link goes quiet; members pair with each other
   the same way. The new key comes from ML-KEM between the two ends. Each
@@ -532,11 +537,26 @@ and short-lived:
 
 ## Coordinator (`backend/`, Haskell)
 
-- Reads the edge's own WireGuard state through `wg show <interface> dump`
-  (the maintained tool, wrapped, not reimplemented) and picks the hub's peer
-  by its public key.
-- Notices a change of the hub's endpoint as soon as WireGuard records it.
-  Reading local kernel state is cheap; nothing is asked over the network.
+- **One WireGuard sampler per machine.** WireGuard announces nothing about
+  handshakes, so the edge and the hub's agent each read their interface
+  once a second in one place and publish only transitions: a peer's
+  endpoint changed, a new handshake, a link became alive, a link went
+  silent (no handshake for 180 s, WireGuard's reject-after time). A peer
+  first seen without a recent handshake is not silent until it has had
+  those 180 s. Nothing else in the edge or the agent reads handshakes or
+  endpoints; what used to poll waits on those transitions, on netlink or
+  on its stream, with at most one backstop timer per chain, which says in
+  the log when it found something left to do (`docs/reactive.md`). The
+  command-line member reads its link to the edge through a sampler of its
+  own; its pairing with neighbours and its roll-back still read WireGuard
+  themselves, on their own timers, until the member is converted too.
+- Picks the hub's peer by its public key and notices a change of the hub's
+  endpoint at the sampler's next transition. Reading local kernel state is
+  cheap; nothing is asked over the network. `WatchPeers` carries where the
+  edge sees the hub, so the hub's agent hears of a move at once.
+- Puts its WireGuard peers back to what its store says when a device enrols
+  or is removed; a once-a-minute backstop does it again, logged only when
+  it had to change anything.
 - Serves `Island` on the edge's island address only, never on a public
   address, to callers that hold their link's key (the call tag above). Waiting
   devices see only their own entry: no roster, no neighbours, no endpoints.
@@ -548,9 +568,22 @@ and short-lived:
   holds a `WatchPeers` stream from the coordinator, verifies every roster
   itself and keeps the hub's WireGuard peers equal to the roster's members.
   Machines declared in the host's configuration are left alone. It also:
-  - asks two HTTPS services for the home line's address every minute and
-    signs it into the directory when they agree, so the edge never says where
-    the hub is;
+  - asks two HTTPS services at once for the home line's address when it
+    starts, when netlink reports a local address or route change, and when
+    the edge's `WatchPeers` shows the hub's endpoint moved, and signs it
+    into the directory when they agree, so the edge never says where the
+    hub is. Its one backstop asks again a minute after an ask that found no
+    agreed answer, saying in the log that the address is still unknown, and
+    otherwise once an hour, logging only an answer that had changed
+    unnoticed;
+  - publishes its directory to the edge when its members, roster, public
+    address, log drain or a link's state changes, and re-signs it every two
+    minutes so it never ages out;
+  - waits for its WireGuard key at start on netlink link changes, with a
+    logged 30-second backstop, as `island machine` does; reopens a
+    `WatchPeers` stream that ended at once only when it handled messages and
+    lasted at least 30 seconds, and otherwise when the link to the edge
+    handshakes or moves, with a logged 30-second backstop;
   - serves `Hub.Deliver` and `Hub.Current` on the hub's island address, on a
     privileged port, so devices read the current roster from the hub and
     sign on top of it, and a removal reaches the hub whatever the edge does;
@@ -587,14 +620,9 @@ and short-lived:
     a caller opens the stream again, with its new candidates, on every
     network event. `Hub.Directory` stays for the command line and for apps
     that predate the stream;
-  - publishes the directory the edge relays the moment its content changes
-    (a member, an endpoint, a link, the roster's version, the log drain,
-    its public address) and signs it afresh every two minutes, so it never
-    ages out on the edge; a failed publish is tried again on the next
-    change or after 20 s;
-  - reads its WireGuard interface and the log drain's public keys every 2 s
-    for the directory's endpoints, links and drain, and acts only when they
-    changed;
+  - reads the log drain's public key files every 2 s, since the drain
+    announces nothing when it writes them, and acts only when they changed;
+    endpoints and links come from the WireGuard sampler above;
   - signs its own name, when the host gives it one
     (`services.island.agent.name`), into every directory;
   - signs the log drain (`services.island.agent.drain`), its address and its

@@ -1,5 +1,6 @@
 module Island.Server.NetworkEvents
   ( onNetworkEvents
+  , onRouteEvents
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -15,10 +16,12 @@ import Network.Socket (Socket, SocketOption (..), close, setSocketOption, socket
 import Network.Socket.ByteString (recv, sendAll)
 import System.Timeout (timeout)
 
-linkGroup, ipv4AddressGroup, ipv6AddressGroup :: Int
+linkGroup, ipv4AddressGroup, ipv4RouteGroup, ipv6AddressGroup, ipv6RouteGroup :: Int
 linkGroup = 1
 ipv4AddressGroup = 5
+ipv4RouteGroup = 7
 ipv6AddressGroup = 9
+ipv6RouteGroup = 11
 
 addMembership :: SocketOption
 addMembership = SockOpt 270 1
@@ -30,9 +33,15 @@ settleFor :: Int
 settleFor = 1_000_000
 
 onNetworkEvents :: Journal -> IO () -> IO ()
-onNetworkEvents journal react = do
+onNetworkEvents journal = onEvents journal [linkGroup, ipv4AddressGroup, ipv6AddressGroup]
+
+onRouteEvents :: Journal -> IO () -> IO ()
+onRouteEvents journal = onEvents journal [ipv4AddressGroup, ipv4RouteGroup, ipv6AddressGroup, ipv6RouteGroup]
+
+onEvents :: Journal -> [Int] -> IO () -> IO ()
+onEvents journal groups react = do
   outcome <- try @IOException $ bracket (socket (GeneralFamily 16) Raw 0) close \events -> do
-    for_ [linkGroup, ipv4AddressGroup, ipv6AddressGroup] (setSocketOption events addMembership)
+    for_ groups (setSocketOption events addMembership)
     sendAll events (encodeMessage Message{kind = noop, flags = requestFlag .|. ackFlag, sequence = 1, port = 0, payload = mempty})
     void (recv events 65536)
     forever (void (try @IOException (recv events 65536)) >> settled events >> react)

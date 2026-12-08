@@ -68,6 +68,7 @@ library
         Island.Core.Rejoin
         Island.Core.Roster
         Island.Core.Route
+        Island.Core.Sampler
         Island.Core.Ssh
         Island.Core.Streams
         Island.Core.WireGuard
@@ -187,6 +188,20 @@ test-suite island-core-rejoin-test
     build-depends:
         base,
         base64-bytestring,
+        hedgehog,
+        island-core,
+        text
+
+test-suite island-core-sampler-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Sampler.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        containers,
         hedgehog,
         island-core,
         text

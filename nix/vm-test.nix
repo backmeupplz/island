@@ -270,10 +270,13 @@ in
 
       with subtest("when the hub's address changes, the member follows it within seconds"):
           old = hub.succeed("ip -4 -o addr show eth1 | awk '{print $4}'").strip()
+          network_asks = "journalctl -u island-agent | grep -c 'asking for the hub.s public address after a network change'"
+          asks_before = int(hub.succeed(f"{network_asks} || true").strip())
           hub.succeed(f"ip addr del {old} dev eth1 && ip addr add 192.168.1.50/24 dev eth1 && echo 192.168.1.50 > /run/island-test/address")
           member.succeed("wg set island peer ${hubKey} endpoint 192.168.1.250:51820")
           member.wait_until_succeeds("wg show island endpoints | grep -q '${hubKey}.*192.168.1.50:51820'", timeout=90)
           member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
+          hub.wait_until_succeeds(f"test $({network_asks}) -gt {asks_before}", timeout=30)
 
       with subtest("approved members are named on the hub and reach each other directly"):
           hub.succeed(approve(laptop, laptop_key, "laptop"))

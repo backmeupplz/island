@@ -33,6 +33,7 @@ import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
 
+-- Stream liveness: a long stream speaks every 25 s with or without news, the only sign a peer is gone.
 heartbeat :: Int
 heartbeat = 25_000_000
 
@@ -105,13 +106,14 @@ admittedOf edge current everyone
 watchPeersWith :: Edge -> Rpc.Context -> Wire.WatchPeersRequest -> (Wire.WatchPeersResponse -> IO ()) -> IO ()
 watchPeersWith edge context _ send = do
   require edge HubOnly context
-  let observed = (,) <$> readTVar edge.generation <*> (Map.keys <$> readTVar edge.offers)
+  let observed = (,,) <$> readTVar edge.generation <*> (Map.keys <$> readTVar edge.offers) <*> readTVar edge.sighting
       tell _ = do
         everyone <- edge.store.everyone
         current <- readTVarIO edge.roster
         offers <- atomically (offersFor edge edge.config.hub.publicKey)
         earliest <- edge.store.earliestRoster
-        pure (Just (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest))
+        sighting <- readTVarIO edge.sighting
+        pure (Just (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest & #maybe'hub .~ fmap hubMessage sighting))
   following edge "peers" observed tell send
 
 publishWith :: Edge -> Rpc.Context -> Wire.PublishRequest -> IO Wire.PublishResponse

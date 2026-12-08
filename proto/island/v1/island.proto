@@ -509,6 +509,9 @@ message WatchPeersResponse {
   // The lowest roster version the edge holds, zero when it holds none, so the
   // hub's agent hands it the older ones it lacks.
   uint64 earliest = 4;
+  // Where the edge sees home's packets come from, so home's agent asks for
+  // its public address the moment that changes.
+  WatchHubResponse hub = 5;
 }
 
 message InviteRequest {

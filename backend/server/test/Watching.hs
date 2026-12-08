@@ -13,10 +13,12 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Hedgehog
 import Island.Core.Dump (Endpoint (..))
+import Island.Core.Sampler (Seen (..))
 import Island.Server.DrainFiles (drainPublic)
 import Island.Server.Env (Clock (..))
+import Island.Server.Hub (publishInputs, readDrain)
 import Island.Server.Sightings (live)
-import Island.Server.Watch (Stream (..), Watched (..), changes, sample, stillReporting, streaming, untilChanged)
+import Island.Server.Watch (Stream (..), Watched (..), stillReporting, streaming)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
@@ -55,7 +57,7 @@ prop_news_faster_than_liveness_keeps_the_callers_candidates_past_five_minutes = 
       first <- reached pushed 1
       steps <- for [1 .. 40 :: Int] \step -> do
         modifyIORef' clock (+ 10)
-        atomically (writeTVar watched.links (Map.singleton partner (Just (Endpoint "198.51.100.7" 51820), odd step)))
+        atomically (writeTVar watched.links (Map.singleton partner Seen{endpoint = Just (Endpoint "198.51.100.7" 51820), handshake = started, since = 0, alive = odd step, silent = False}))
         reached pushed (step + 1)
       now <- readIORef clock
       held <- readTVarIO watched.candidates
@@ -70,7 +72,8 @@ prop_a_drain_made_then_rotated_under_an_open_stream_is_pushed_and_wakes_the_publ
     pushed <- newTVarIO 0
     views <- newIORef []
     let keys = drainPublic directory
-        resample = sample Clock{now = pure 0} (pure (Right [])) keys watched
+        resample = readDrain keys watched.drainKeys
+        inputs = publishInputs watched.members watched.current watched.publicEndpoint watched.drainKeys
         write agreement kem = do
           ByteString.writeFile (directory </> "x25519.pub") agreement
           ByteString.writeFile (directory </> "kem.pub") kem
@@ -85,9 +88,9 @@ prop_a_drain_made_then_rotated_under_an_open_stream_is_pushed_and_wakes_the_publ
     resample
     bracket (forkIO (streaming watched stream)) killThread \_ -> do
       void (reached pushed 1)
-      before <- atomically (changes watched)
+      before <- atomically inputs
       publisher <- newEmptyMVar
-      _ <- forkIO (never >>= untilChanged watched before >>= putMVar publisher)
+      _ <- forkIO (atomically (inputs >>= STM.check . (/= before)) >> putMVar publisher ())
       write (ByteString.replicate 32 1) (ByteString.replicate 1184 2)
       resample
       void (reached pushed 2)
@@ -101,4 +104,4 @@ prop_a_drain_made_then_rotated_under_an_open_stream_is_pushed_and_wakes_the_publ
         , Just (ByteString.replicate 32 1, ByteString.replicate 1184 2)
         , Just (ByteString.replicate 32 3, ByteString.replicate 1184 4)
         ]
-  woke === Just False
+  woke === Just ()

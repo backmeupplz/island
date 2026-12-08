@@ -23,7 +23,7 @@ import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
-import Island.Server.Link (Enrolling (..), Link (..), keepRotating, rejoinEdge)
+import Island.Server.Link (Enrolling (..), Link (..), keepLinked, rejoinEdge)
 import Island.Server.Lock (LockPublic (..), Signature (..), verify)
 import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
@@ -126,7 +126,7 @@ followOnce journal Following{..} = do
           , forever (pairNeighbours mesh >> threadDelay 5_000_000)
           , forever (rollBack mesh >> threadDelay 15_000_000)
           , forever (void (trySync (catchUp trust journal hub (Just remote) tables.roster)) >> threadDelay 30_000_000)
-          , keepRotating systemClock journal netlinkWg link
+          , keepLinked systemClock journal netlinkWg link
           , forever (pairWithHub mesh signing hubKey >> threadDelay (every * 1_000_000))
           ]
       )

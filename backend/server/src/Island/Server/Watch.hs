@@ -2,21 +2,19 @@ module Island.Server.Watch
   ( Watched (..)
   , Stream (..)
   , Reported
+  , directoryWith
   , watchDirectoryWith
   , watchedOf
   , streaming
   , stillReporting
-  , sample
-  , keepSampling
   , changes
   , untilChanged
   , after
   , liveness
   ) where
 
-import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (STM, TVar, atomically, modifyTVar', readTVar, readTVarIO, registerDelay, retry, writeTVar)
-import Control.Monad (forever, unless, when, (>=>))
+import Control.Monad (unless, (>=>))
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -24,17 +22,17 @@ import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
 import Data.Word (Word64)
-import Island.Core.Dump (Endpoint, PeerState (..))
-import Island.Core.Mesh (direct, fresh)
+import Island.Core.Dump (Endpoint)
+import Island.Core.Mesh (direct)
 import Island.Core.News qualified as News
 import Island.Core.Roster (Admitted, Roster (..))
-import Island.Server.Config (Agent (..), AgentDrain (..), Service (..))
-import Island.Server.DrainFiles (drainPublic)
+import Island.Core.Sampler (Sampled, Seen (..))
+import Island.Server.Config (Agent (..), Service (..))
 import Island.Server.Env (Clock (..), systemClock)
 import Island.Server.Hub (Hub (..))
 import Island.Server.Roster (Verified (..))
-import Island.Server.Sightings (Drained (..), Sighting (..), View (..), limitedKeys, reportedBy, shownView, signedFor)
-import Island.Server.Wg (Wg (..))
+import Island.Server.Sampler (Sampler (..))
+import Island.Server.Sightings (Drained (..), Sighting (..), View (..), directoryWith, limitedKeys, reportedBy, shownView, signedFor)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
@@ -45,7 +43,7 @@ data Watched = Watched
   { members :: TVar [Admitted]
   , publicEndpoint :: TVar (Maybe (T.Text, Int))
   , candidates :: TVar Reported
-  , links :: TVar (Map.Map T.Text (Maybe Endpoint, Bool))
+  , links :: TVar Sampled
   , drainKeys :: TVar (Maybe (ByteString.ByteString, ByteString.ByteString))
   , current :: TVar (Maybe Verified)
   }
@@ -59,7 +57,7 @@ data Stream view = Stream
   }
 
 watchedOf :: Hub -> TVar (Maybe Verified) -> Watched
-watchedOf hub current = Watched{members = hub.members, publicEndpoint = hub.publicEndpoint, candidates = hub.candidates, links = hub.links, drainKeys = hub.drainKeys, current}
+watchedOf hub current = Watched{members = hub.members, publicEndpoint = hub.publicEndpoint, candidates = hub.candidates, links = hub.sampler.sampled, drainKeys = hub.drainKeys, current}
 
 watchDirectoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.WatchDirectoryRequest -> (Wire.WatchDirectoryResponse -> IO ()) -> IO ()
 watchDirectoryWith hub current context request send = do
@@ -124,7 +122,7 @@ changes watched = do
   endpoint <- readTVar watched.publicEndpoint
   reported <- fmap (\(offered, start, _) -> (offered, start)) <$> readTVar watched.candidates
   version <- fmap (.roster.version) <$> readTVar watched.current
-  links <- readTVar watched.links
+  links <- fmap (\seen -> (seen.endpoint, seen.alive)) <$> readTVar watched.links
   drained <- readTVar watched.drainKeys
   pure (members, endpoint, reported, version, links, drained)
 
@@ -137,22 +135,6 @@ untilChanged watched before timer = atomically do
 
 after :: Integer -> IO (TVar Bool)
 after seconds = registerDelay (fromIntegral seconds * 1_000_000)
-
-sample :: Clock -> IO (Either failure [PeerState]) -> IO (Maybe (ByteString.ByteString, ByteString.ByteString)) -> Watched -> IO ()
-sample clock peers drain watched = do
-  now <- clock.now
-  peers >>= \case
-    Left _ -> pure ()
-    Right states -> do
-      let links = Map.fromList [(state.publicKey, (state.endpoint, fresh now state.latestHandshake)) | state <- states]
-      atomically (readTVar watched.links >>= \held -> when (held /= links) (writeTVar watched.links links))
-  drained <- drain
-  atomically (readTVar watched.drainKeys >>= \held -> when (held /= drained) (writeTVar watched.drainKeys drained))
-
-keepSampling :: Hub -> TVar (Maybe Verified) -> IO ()
-keepSampling hub current = forever do
-  sample systemClock (hub.wg.peers hub.config.interface) (maybe (pure Nothing) (drainPublic . (.keys)) hub.config.drain) (watchedOf hub current)
-  threadDelay 2_000_000
 
 liveness :: Integer
 liveness = 20
