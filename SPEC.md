@@ -541,7 +541,12 @@ and short-lived:
   handshakes, so the edge and the hub's agent each read their interface
   once a second in one place and publish only transitions: a peer's
   endpoint changed, a new handshake, a link became alive, a link went
-  silent (no handshake for 180 s, WireGuard's reject-after time). A peer
+  silent (no handshake for 180 s, WireGuard's reject-after time), and a
+  peer forgotten (gone from the interface, or its endpoint cleared), each
+  once. A forgotten peer is not a link coming alive or moving, so it does
+  not retry a failed publish. Within one sample of a peer being forgotten
+  the edge no longer offers its old endpoint as a pairing hint, also when
+  the same key enrols again and has not handshaken yet. A peer
   first seen without a recent handshake is not silent until it has had
   those 180 s. Nothing else in the edge or the agent reads handshakes or
   endpoints; what used to poll waits on those transitions, on netlink or
