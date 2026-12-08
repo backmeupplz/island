@@ -4,6 +4,7 @@ import "package:caffeine/caffeine.dart";
 import "package:island/follow/follower.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/held.dart";
+import "package:island/island/store/sampler.dart";
 import "package:island/logs/model/shipped.dart";
 import "package:island/logs/shipper.dart";
 
@@ -27,18 +28,52 @@ final logDrain = Store<LogDrain?>.accum((ctx) {
 }, debugLabel: "logDrain");
 
 final logShipping = Store<String?>.accum((ctx) {
-  final timer = Timer.periodic(
-    const Duration(minutes: 1),
-    (_) => shippingDue(ctx),
-  );
-  final first = Timer(const Duration(seconds: 10), () => shippingDue(ctx));
+  Timer? burst;
+  Timer? backstop;
+  var retried = false;
+  void failed() {
+    if (backstop != null || retried) {
+      return;
+    }
+    // The log chain's one backstop: a failed send goes again on the next
+    // network event or line written, and only if none comes, once after a
+    // minute.
+    backstop = Timer(Shipped.backstop, () {
+      backstop = null;
+      retried = true;
+      shippingDue(ctx);
+    });
+  }
+
+  void sent() {
+    backstop?.cancel();
+    backstop = null;
+    retried = false;
+  }
+
+  void due() {
+    burst?.cancel();
+    burst = null;
+    shippingDue(ctx);
+  }
+
   ctx
     ..read(held)
     ..read(ownKey)
     ..read(logDrain)
     ..on(ctx.dispose, (_) async* {
-      timer.cancel();
-      first.cancel();
+      burst?.cancel();
+      backstop?.cancel();
+    })
+    ..on(logWritten, (_) async* {
+      burst?.cancel();
+      // A burst of lines goes in one send, a moment after its last line.
+      burst = Timer(Shipped.burstFor, due);
+    })
+    ..on(logDrain, (drain) async* {
+      if (drain != null) {
+        due();
+      }
     })
     ..on(shippingDue, (_) async* {
       final drain = ctx.read(logDrain);
@@ -64,11 +99,13 @@ final logShipping = Store<String?>.accum((ctx) {
               return after;
             },
           );
+          sent();
           if (ctx.current != null) {
             note(ctx, "follow", "logs reach home");
           }
           yield null;
         } on Object catch (error) {
+          failed();
           final reason = described(error);
           if (reason != ctx.current) {
             note(ctx, "follow", "logs could not be sent: $reason", error: true);

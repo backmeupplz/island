@@ -6,9 +6,11 @@ import "package:crypto/crypto.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:grpc/grpc.dart";
 import "package:island/follow/follower.dart";
+import "package:island/follow/local.dart";
 import "package:island/follow/model/rotation.dart";
 import "package:island/follow/pairer.dart";
 import "package:island/follow/rotator.dart";
+import "package:island/follow/wake.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/keys.dart";
@@ -34,8 +36,10 @@ final kept = Store<({String edge, String hub})?>.accum((ctx) {
 }, debugLabel: "kept");
 
 final rotation = Store<Rotation>.accum((ctx) {
+  // Key freshness policy (docs/reactive.md, the clocks that stay): the edge
+  // key is rotated every two minutes so a recorded session is undone up to
+  // the last fresh key. It never stands in for noticing anything.
   final timer = Timer.periodic(Rotation.every, (_) => rotationDue(ctx));
-  DateTime? unheardSince;
   ctx
     ..on(ctx.dispose, (_) async* {
       timer.cancel();
@@ -46,6 +50,10 @@ final rotation = Store<Rotation>.accum((ctx) {
           yield Rotation(fallback: left, switched: DateTime.now());
         }
       }
+    })
+    ..on(edgeRejoined, (_) async* {
+      await keeper(ctx).keepPendingEdge(null);
+      yield const Rotation();
     })
     ..on(rotationDue, (_) async* {
       final current = ctx.read(plan);
@@ -84,39 +92,14 @@ final rotation = Store<Rotation>.accum((ctx) {
         }
       }
     }, concurrency: Concurrency.drop)
-    ..on(active, (_) async* {
-      unheardSince = null;
-    })
     ..on(handshakesRead, (handshakes) async* {
       final current = ctx.read(plan);
       if (current == null || !ctx.read(active)) {
         return;
       }
-      final handshake = handshakes[current.edge.publicKey] ?? 0;
-      final now = DateTime.now();
-      final unheard = handshake > 0 ? null : unheardSince ?? now;
-      unheardSince = unheard;
-      final judged = unheard?.millisecondsSinceEpoch ?? handshake;
-      if (ctx.current.heard(handshake)) {
+      if (ctx.current.heard(handshakes[current.edge.publicKey] ?? 0)) {
         await keeper(ctx).keepPendingEdge(null);
         yield const Rotation();
-      } else if (held(ctx) case HeldMember(:final edgeBase)
-          when ctx.current.stale(judged, now)) {
-        final turned = ctx.current.cycled(
-          current.edge.presharedKey,
-          edgeBase,
-          now,
-        );
-        note(
-          ctx,
-          "follow",
-          "no handshake with the edge for "
-              "${Rotation.staleAfter.inSeconds} s: trying key "
-              "${turned.next.cycle.indexOf(turned.key) + 1} of "
-              "${turned.next.cycle.length}",
-        );
-        edgeRekeyed(ctx, turned.key);
-        yield turned.next;
       }
     });
   return const Rotation();
@@ -128,9 +111,10 @@ final pairing = Store<String?>.accum((ctx) {
   final confirmed = <String, String>{};
   unawaited(keeper(ctx).confirmed().then(confirmed.addAll));
   var handshakeTimes = const <String, int>{};
+  // Re-pairing policy (docs/reactive.md, the clocks that stay): every link
+  // gets a fresh key every two minutes. Pairing because something changed
+  // happens on the event itself: the wake chain, a silent home link.
   final timer = Timer.periodic(Rotation.every, (_) => pairingDue(ctx));
-  final first = Timer(const Duration(seconds: 2), () => pairingDue(ctx));
-  var tried = DateTime.fromMillisecondsSinceEpoch(0);
   Pairer? pairer() {
     final at = ctx.read(deployment);
     final own = ctx.read(ownKey);
@@ -193,27 +177,61 @@ final pairing = Store<String?>.accum((ctx) {
         return;
       }
       final failed = failures[peer] = (failures[peer] ?? 0) + 1;
-      final wait = Rotation.retryAfter(failed);
       retries[peer]?.cancel();
-      retries[peer] = Timer(wait, () => fellowPairingDue(ctx, peer));
+      // The retry chain's one backstop: a failed pairing is tried again on
+      // the next network event or when the peer is named or heard again, and
+      // only if none of those comes, once after a minute.
+      retries[peer] = Timer(Rotation.backstop, () {
+        note(
+          ctx,
+          "follow",
+          "pairing with ${fellow.name}: no event in "
+              "${Rotation.backstop.inSeconds} s, trying again (backstop)",
+        );
+        fellowPairingDue(ctx, peer);
+      });
       fellowUnconfirmed(ctx, peer);
       if (fellow.machine) {
         note(
           ctx,
           "follow",
-          "pairing with ${fellow.name} failed: ${described(error)}; "
-              "trying again in ${wait.inSeconds} s",
+          "pairing with ${fellow.name} failed (attempt $failed): "
+              "${described(error)}; again on the next event",
         );
       }
+    }
+  }
+
+  void retryFailed(bool Function(String peer) named) {
+    for (final peer in retries.keys.where(named).toList()) {
+      retries.remove(peer)?.cancel();
+      fellowPairingDue(ctx, peer);
     }
   }
 
   ctx
     ..on(ctx.dispose, (_) async* {
       timer.cancel();
-      first.cancel();
       for (final retry in retries.values) {
         retry.cancel();
+      }
+    })
+    ..on(networkChanged, (_) async* {
+      retryFailed((_) => true);
+    })
+    ..on(approved, (yes) async* {
+      if (yes) {
+        pairingDue(ctx);
+      }
+    })
+    ..on(links, (alive) async* {
+      retryFailed(alive.contains);
+      final current = ctx.read(plan);
+      if (ctx.current != null &&
+          current != null &&
+          (alive.contains(current.hub.publicKey) ||
+              alive.contains(current.edge.publicKey))) {
+        pairingDue(ctx);
       }
     })
     ..on(handshakesRead, (read) async* {
@@ -265,11 +283,6 @@ final pairing = Store<String?>.accum((ctx) {
               Plan.freshFor) {
         yield null;
       }
-      if (current != null &&
-          !current.hubFresh &&
-          now.difference(tried) > const Duration(seconds: 30)) {
-        pairingDue(ctx);
-      }
     })
     ..on(pairingDue, (_) async* {
       final current = ctx.read(plan);
@@ -283,7 +296,6 @@ final pairing = Store<String?>.accum((ctx) {
         return;
       }
       final now = DateTime.now();
-      tried = now;
       try {
         final previous = current.hub.presharedKey;
         adopted(
@@ -344,7 +356,9 @@ final pairing = Store<String?>.accum((ctx) {
       await pairWith(made, fellow);
     }, concurrency: Concurrency.queue)
     ..on(neighboursMet, (listed) async* {
-      refused.removeAll(listed.map((neighbour) => neighbour.publicKey));
+      final named = listed.map((neighbour) => neighbour.publicKey).toSet();
+      refused.removeAll(named);
+      retryFailed(named.contains);
     })
     ..on(pairsOffered, (offers) async* {
       final known = ctx

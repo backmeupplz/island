@@ -1,14 +1,19 @@
 import "dart:convert";
 
+import "package:caffeine/caffeine.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
+import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
+import "package:island/follow/follower.dart" as follow;
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/facts.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/status.dart";
+import "package:island/island/store/sampler.dart";
+import "package:island_tunnel/island_tunnel.dart";
 
 void main() {
   const psk = "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=";
@@ -246,6 +251,27 @@ void main() {
     },
   );
 
+  test("an exhausted ladder is walked once more by its backstop, then waits "
+      "for an event", () {
+    final start = DateTime(2026, 11, 28, 12);
+    const ladder = Ladder(tries: IListConst(["a:1"]), rest: "a:1");
+    Trial walk(Trial from, DateTime at, [Ladder wanted = ladder]) =>
+        Trial.step(at, 0, wanted, from)!;
+    final resting = walk(
+      Trial.step(start, 0, ladder, null)!,
+      start.add(Trial.tryFor),
+    );
+    expect(resting.index, 1);
+    final backstop = start.add(Trial.tryFor + Trial.restFor);
+    final again = walk(resting, backstop);
+    expect((again.index, again.backstopped), (0, true));
+    final exhausted = walk(again, backstop.add(Trial.tryFor));
+    expect(exhausted.index, 1);
+    expect(walk(exhausted, backstop.add(const Duration(hours: 6))), exhausted);
+    const moved = Ladder(tries: IListConst(["b:1"]), rest: "b:1");
+    final event = walk(exhausted, backstop.add(Trial.tryFor * 2), moved);
+    expect((event.chosen, event.backstopped), ("b:1", false));
+  });
   test("a machine taking part becomes a neighbour reached on its LAN", () {
     final met = plan
         .sited(const IListConst(["192.168.1.40"]))
@@ -368,4 +394,167 @@ void main() {
     expect(status.seen, isTrue);
     expect(Status.saved("not json"), const Status.stopped());
   });
+
+  test("a link is alive for 180 s after its handshake, then silent", () {
+    final now = DateTime(2026, 12, 8, 12);
+    int ago(int seconds) =>
+        now.subtract(Duration(seconds: seconds)).millisecondsSinceEpoch;
+    expect(
+      Plan.alive({"home": ago(10), "edge": ago(179), "gone": ago(180)}, now),
+      {"home", "edge"}.toISet(),
+    );
+    expect(Plan.alive({"never": 0}, now), isEmpty);
+  });
+
+  test("a directory naming a newer roster asks for it, never an older", () {
+    expect(SignedDirectoryCheck.newerRoster(Int64(5), Int64(4)), isTrue);
+    expect(SignedDirectoryCheck.newerRoster(Int64(1), null), isTrue);
+    expect(SignedDirectoryCheck.newerRoster(Int64(4), Int64(4)), isFalse);
+    expect(SignedDirectoryCheck.newerRoster(Int64(3), Int64(4)), isFalse);
+  });
+
+  group("a neighbour that never answers, on a tunnel that pushes", () {
+    late DateTime now;
+    late Scope scope;
+    Plan start() => plan
+        .sited(const IListConst(["10.0.0.5"]))
+        .located(
+          seen(
+            candidates: {
+              serverKey: ["192.168.1.20:41000"],
+            },
+          ),
+          machines: [server],
+          kept: {serverKey: psk},
+        )
+        .routed(const {}, now);
+    Trial trial() => scope.read(follow.plan)!.neighbours.single.trial!;
+
+    Future<void> after(WidgetTester tester, Duration wait) async {
+      now = now.add(wait);
+      await tester.pump(wait);
+    }
+
+    setUp(() {
+      IslandTunnel.platform = _Pushing();
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+
+    void made() {
+      now = DateTime(2026, 12, 8, 12);
+      final fixed = start();
+      scope = Scope(
+        overrides: {
+          MappingStoreOverride(
+            from: follow.wallClock,
+            to: Store<DateTime Function()>.accum(
+              (_) =>
+                  () => now,
+              debugLabel: "testClock",
+            ),
+          ),
+          MappingStoreOverride(
+            from: follow.plan,
+            to: Store<Plan?>.accum((ctx) {
+              ctx
+                ..on(follow.ladderDue, (due) async* {
+                  yield follow.routedWhenDue(
+                    ctx.current,
+                    due,
+                    ctx.read(follow.wallClock)(),
+                  );
+                })
+                ..on(follow.handshakesRead, (read) async* {
+                  yield ctx.current?.routed(read, ctx.read(follow.wallClock)());
+                });
+              return fixed;
+            }, debugLabel: "testPlan"),
+          ),
+        },
+      )..read(linkSampler);
+    }
+
+    testWidgets("walks every rung, is walked once more by its backstop, "
+        "then waits for an event", (tester) async {
+      made();
+      scope
+        ..read(follow.active)
+        ..read(follow.ladderClock);
+      follow.activeSet(scope, true);
+      await tester.pump();
+      expect(scope.read(linkSampler), isTrue);
+      expect(trial().index, 0);
+      await after(tester, Trial.tryFor);
+      expect(trial().chosen, "192.168.1.20:41000");
+      await after(tester, Trial.tryFor);
+      expect(trial().index, 2);
+      await after(tester, Trial.restFor);
+      expect((trial().index, trial().backstopped), (0, true));
+      await after(tester, Trial.tryFor);
+      await after(tester, Trial.tryFor);
+      final resting = trial();
+      expect(resting.index, 2);
+      await after(tester, const Duration(hours: 6));
+      expect(trial(), resting);
+      scope.dispose();
+    });
+
+    testWidgets("a deadline that fires before the wall clock reaches it "
+        "still moves the ladder", (tester) async {
+      made();
+      scope
+        ..read(follow.active)
+        ..read(follow.ladderClock);
+      follow.activeSet(scope, true);
+      await tester.pump();
+      now = now.add(Trial.tryFor - const Duration(milliseconds: 1));
+      await tester.pump(Trial.tryFor);
+      expect(trial().index, 1);
+      now = now.add(Trial.tryFor);
+      await tester.pump(Trial.tryFor + const Duration(milliseconds: 1));
+      expect(trial().index, 2);
+      scope.dispose();
+    });
+
+    testWidgets("an answer or switching off cancels what was due", (
+      tester,
+    ) async {
+      made();
+      scope
+        ..read(follow.active)
+        ..read(follow.ladderClock);
+      follow.activeSet(scope, true);
+      await tester.pump();
+      follow.handshakesRead(scope, {serverKey: now.millisecondsSinceEpoch});
+      await tester.pump();
+      final answered = trial();
+      await after(tester, const Duration(seconds: 170));
+      expect(trial(), answered);
+      follow.activeSet(scope, false);
+      await after(tester, const Duration(hours: 1));
+      expect(trial(), answered);
+      scope.dispose();
+    });
+  });
+}
+
+final class _Pushing implements TunnelPlatform, TunnelSystem, TunnelEvents {
+  @override
+  Future<bool> pushes() async => true;
+
+  @override
+  Stream<TunnelEvent> events() => const Stream.empty();
+
+  @override
+  Future<TunnelState?> state() async => TunnelState.connected;
+
+  @override
+  Future<bool> wanted() async => true;
+
+  @override
+  Future<void> log(String category, String message, {bool error = false}) =>
+      Future.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -12,7 +12,7 @@ void main() {
     ),
     iosNotificationOptions: const IOSNotificationOptions(),
     foregroundTaskOptions: ForegroundTaskOptions(
-      eventAction: ForegroundTaskEventAction.repeat(5000),
+      eventAction: ForegroundTaskEventAction.nothing(),
       autoRunOnBoot: true,
       autoRunOnMyPackageReplaced: true,
       allowWifiLock: true,

@@ -1,4 +1,3 @@
-import "dart:async";
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
@@ -8,8 +7,10 @@ import "package:island/follow/keys.dart";
 import "package:island/follow/local.dart";
 import "package:island/follow/streams.dart";
 import "package:island/follow/task.dart";
+import "package:island/follow/wake.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/status.dart";
+import "package:island/island/store/sampler.dart";
 import "package:island/logs/store/shipping.dart";
 import "package:island/ssh/store/ssh_store.dart";
 import "package:island_tunnel/island_tunnel.dart";
@@ -19,46 +20,46 @@ const followStopped = Event<void>(debugLabel: "followStopped");
 const leaveAsked = Event<void>(debugLabel: "leaveAsked");
 const statusReceived = Event<Object>(debugLabel: "statusReceived");
 const statusAsked = Event<void>(debugLabel: "statusAsked");
-const systemRead = Event<({TunnelState? state})>(debugLabel: "systemRead");
+const systemAsked = Event<void>(debugLabel: "systemAsked");
 
 final system = Store<TunnelState?>.accum((ctx) {
-  var looking = false;
-  Future<void> look() async {
-    if (looking) {
-      return;
-    }
-    looking = true;
-    try {
-      final state = await tunnel(ctx).state();
-      systemRead(ctx, (state: state));
-      if (state != null && state.up && !await tunnel(ctx).wanted()) {
-        note(
-          ctx,
-          "follow",
-          "the system shows the tunnel ${state.name} while island is off: "
-              "stopping it",
-        );
-        await tunnel(ctx).down();
-      }
-    } on Object catch (error) {
-      note(ctx, "follow", "reading the system's tunnel: ${described(error)}");
-    } finally {
-      looking = false;
-    }
-  }
-
-  final timer = Timer.periodic(
-    const Duration(seconds: 3),
-    (_) => unawaited(look()),
-  );
   ctx
-    ..on(ctx.dispose, (_) async* {
-      timer.cancel();
+    ..read(linkSampler)
+    ..on(systemAsked, (_) async* {
+      try {
+        systemRead(ctx, (state: await tunnel(ctx).state()));
+      } on Object catch (error) {
+        note(ctx, "follow", "reading the system's tunnel: ${described(error)}");
+      }
+    }, concurrency: Concurrency.drop)
+    ..on(statusAsked, (_) async* {
+      systemAsked(ctx);
+    })
+    ..on(deviceWoke, (_) async* {
+      systemAsked(ctx);
+    })
+    ..on(tunnelRead, (_) async* {
+      systemAsked(ctx);
     })
     ..on(systemRead, (read) async* {
-      yield read.state;
-    });
-  unawaited(look());
+      final state = read.state;
+      yield state;
+      try {
+        if (state != null && state.up && !await tunnel(ctx).wanted()) {
+          note(
+            ctx,
+            "follow",
+            "the system shows the tunnel ${state.name} while island is off: "
+                "stopping it",
+          );
+          await tunnel(ctx).down();
+          systemAsked(ctx);
+        }
+      } on Object catch (error) {
+        note(ctx, "follow", "reading the system's tunnel: ${described(error)}");
+      }
+    }, concurrency: Concurrency.queue);
+  systemAsked(ctx);
   return null;
 }, debugLabel: "system");
 
@@ -68,19 +69,12 @@ final following = Store<Status>.accum((ctx) {
   if (!inProcess) {
     FlutterForegroundTask.addTaskDataCallback(received);
   }
-  Timer? ticking;
+  ctx.read(linkSampler);
   var none = false;
   var on = false;
-  Future<void> tick() async {
-    switch (await tunnel(ctx).handshakes()) {
-      case final Map<String, int> read:
-        handshakesRead(ctx, read);
-      case null:
-        handshakesMissed(ctx);
-    }
-    tunnelRead(ctx, (digest: await tunnel(ctx).running()));
+  void shown() {
     final current = ctx.read(plan);
-    if (current != null) {
+    if (on && inProcess && current != null) {
       statusReceived(
         ctx,
         current.message(
@@ -94,10 +88,21 @@ final following = Store<Status>.accum((ctx) {
 
   ctx
     ..on(ctx.dispose, (_) async* {
-      ticking?.cancel();
       if (!inProcess) {
         FlutterForegroundTask.removeTaskDataCallback(received);
       }
+    })
+    ..on(plan, (_) async* {
+      shown();
+    })
+    ..on(applied, (_) async* {
+      shown();
+    })
+    ..on(pairing, (_) async* {
+      shown();
+    })
+    ..on(restart, (_) async* {
+      shown();
     })
     ..on(held, (kept) async* {
       if (kept is! HeldMember) {
@@ -117,7 +122,8 @@ final following = Store<Status>.accum((ctx) {
         return;
       }
       if (inProcess) {
-        await tick();
+        sampleAsked(ctx);
+        shown();
       } else {
         FlutterForegroundTask.sendDataToTask(Status.asked);
       }
@@ -142,11 +148,15 @@ final following = Store<Status>.accum((ctx) {
       await tunnel(ctx).setWanted(on: true);
       on = true;
       if (inProcess) {
-        ctx.read(active);
+        ctx
+          ..read(active)
+          ..read(linkSampler)
+          ..read(wakeChain);
         activeSet(ctx, true);
         ctx
           ..read(streams)
           ..read(applied)
+          ..read(ladderClock)
           ..read(kept)
           ..read(rotation)
           ..read(pairing)
@@ -155,12 +165,7 @@ final following = Store<Status>.accum((ctx) {
           ..read(homeDirectory)
           ..read(sshAccess)
           ..read(logShipping);
-        ticking?.cancel();
-        ticking = Timer.periodic(
-          const Duration(seconds: 5),
-          (_) => unawaited(tick()),
-        );
-        unawaited(tick());
+        shown();
       } else if (await FlutterForegroundTask.isRunningService) {
         final saved = await FlutterForegroundTask.getData<String>(
           key: Status.savedAs,
@@ -178,17 +183,18 @@ final following = Store<Status>.accum((ctx) {
           callback: followTask,
         );
       }
+      sampleAsked(ctx);
     }, concurrency: Concurrency.drop)
     ..on(followStopped, (_) async* {
       yield const Status.working("Disconnecting…");
       on = false;
       await tunnel(ctx).setWanted(on: false);
       activeSet(ctx, false);
-      ticking?.cancel();
       if (!inProcess) {
         await FlutterForegroundTask.stopService();
       }
       await tunnel(ctx).down();
+      sampleAsked(ctx);
       yield const Status.stopped();
     }, concurrency: Concurrency.drop);
   ctx.on(leaveAsked, (_) async* {
@@ -196,11 +202,11 @@ final following = Store<Status>.accum((ctx) {
     on = false;
     await tunnel(ctx).setWanted(on: false);
     activeSet(ctx, false);
-    ticking?.cancel();
     if (!inProcess) {
       await FlutterForegroundTask.stopService();
     }
     await tunnel(ctx).down();
+    sampleAsked(ctx);
     await keeper(ctx).forget();
     heldChanged(ctx, const Held.none());
     yield const Status.stopped();

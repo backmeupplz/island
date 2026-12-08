@@ -469,6 +469,27 @@ abstract class Plan with _$Plan {
     _ => hubLocal == null,
   };
 
+  DateTime? ladderDue(DateTime now) => neighbours
+      .where((fellow) => fellow.presharedKey.wireGuardKey)
+      .map(
+        (fellow) => switch ((fellow.trial, heard[fellow.publicKey] ?? 0)) {
+          (null, _) => null,
+          (_, final int handshake) when _fresh(handshake, now) => null,
+          (final Trial trial, _) => trial.due,
+        },
+      )
+      .nonNulls
+      .fold<DateTime?>(
+        null,
+        (soonest, due) =>
+            soonest == null || due.isBefore(soonest) ? due : soonest,
+      );
+
+  static ISet<String> alive(Map<String, int> handshakes, DateTime now) => {
+    for (final MapEntry(:key, :value) in handshakes.entries)
+      if (_fresh(value, now)) key,
+  }.toISet();
+
   static bool _fresh(int millis, DateTime now) =>
       millis > 0 &&
       now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) < freshFor;

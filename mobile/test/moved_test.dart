@@ -2,7 +2,6 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
-import "package:island/follow/model/rotation.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 
@@ -293,16 +292,6 @@ void main() {
     expect(
       before.located(listed(now, local, {laptopKey: "dGhyZWU="})).direct,
       hasLength(2),
-    );
-  });
-
-  test("a failed pairing is tried again soon, waiting longer each time", () {
-    expect(
-      [for (var failed = 1; failed <= 7; failed++) Rotation.retryAfter(failed)],
-      [
-        for (final seconds in [5, 10, 20, 40, 60, 60, 60])
-          Duration(seconds: seconds),
-      ],
     );
   });
 

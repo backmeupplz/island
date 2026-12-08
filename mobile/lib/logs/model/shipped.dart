@@ -22,6 +22,10 @@ abstract class Shipped with _$Shipped {
 
   static const batchBytes = 120000;
 
+  static const burstFor = Duration(seconds: 2);
+
+  static const backstop = Duration(minutes: 1);
+
   static DateTime? stampOf(String line) =>
       DateTime.tryParse(line.split(" ").first)?.toUtc();
 

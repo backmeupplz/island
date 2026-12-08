@@ -17,6 +17,7 @@ import "package:island/island/model/network.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/join/model/joining.dart";
 import "package:island/lock/model/roster_check.dart";
+import "package:island/members/store/calls.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 final class _Signatures implements TunnelPlatform {
@@ -580,6 +581,64 @@ void main() {
       await settled.timeout(const Duration(seconds: 10));
       expect(scope.read(trusted)?.roster.version, Int64(4));
       expect((await const Keeper().roster())?.roster, admitting.roster);
+    });
+
+    Future<SignedRoster> walked(
+      List<SignedRoster> history, {
+      SignedRoster? from,
+      SignedRoster? to,
+    }) => IslandCalls.walked(
+      from: from,
+      to: to ?? history.last,
+      history: (after) async => [
+        for (final signed in history)
+          if (Roster.fromBuffer(signed.roster).version > after) signed,
+      ],
+      verifies: (signed, current) async =>
+          await signed.verified(
+            current: current,
+            deployment: start,
+            tunnel: tunnel,
+          ) !=
+          null,
+    );
+
+    test("a member call walks home's history from what it trusts", () async {
+      expect(
+        (await walked([first, recovering, admitting])).roster,
+        admitting.roster,
+      );
+      expect(
+        (await walked([first, recovering, admitting], from: recovering)).roster,
+        admitting.roster,
+      );
+      expect(await walked([first], from: first), first);
+    });
+
+    test("a member call refuses a link it cannot verify", () async {
+      final forged = _signed(
+        Roster.fromBuffer(recovering.roster)..lockKeys.removeLast(),
+        [phone],
+      );
+      final skipped = _signed(
+        Roster.fromBuffer(admitting.roster)..version = Int64(5),
+        [phone],
+      );
+      await expectLater(
+        walked([first, forged, admitting]),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        walked([first, recovering, skipped]),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test("a member call never goes back to an older roster", () async {
+      await expectLater(
+        walked([first, recovering], from: admitting, to: recovering),
+        throwsA(isA<FormatException>()),
+      );
     });
   });
 }

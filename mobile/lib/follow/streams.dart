@@ -5,6 +5,9 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:grpc/grpc.dart";
 import "package:island/follow/follower.dart";
 import "package:island/follow/keys.dart";
+import "package:island/follow/local.dart";
+import "package:island/follow/model/rotation.dart";
+import "package:island/follow/wake.dart";
 import "package:island/gen/island/v1/island.pbgrpc.dart";
 import "package:island/island/edge.dart";
 import "package:island/island/model/deployment.dart";
@@ -14,9 +17,11 @@ final streams = Store<void>.accum((ctx) {
   final subscriptions = <StreamSubscription<Object>>[];
   ClientChannel? channel;
   ResponseStream<WatchMembersResponse>? call;
-  Timer? retry;
+  Timer? backstop;
+  var broken = false;
   void close() {
-    retry?.cancel();
+    backstop?.cancel();
+    backstop = null;
     unawaited(call?.cancel());
     call = null;
     for (final subscription in subscriptions) {
@@ -29,6 +34,7 @@ final streams = Store<void>.accum((ctx) {
 
   void open(Deployment at) {
     close();
+    broken = false;
     final kept = ctx.read(held);
     if (!ctx.read(active) || kept is! HeldMember) {
       return;
@@ -37,8 +43,14 @@ final streams = Store<void>.accum((ctx) {
     channel = opened;
     final client = Edge.client(opened, kept.edgeBase);
     void again(Object _) {
-      retry?.cancel();
-      retry = Timer(const Duration(seconds: 3), () => open(at));
+      if (broken) {
+        return;
+      }
+      broken = true;
+      // The edge stream's one backstop: a broken stream is opened again on
+      // the next network event, rejoin or edge link coming alive, and only
+      // if none comes, once after a minute.
+      backstop = Timer(Rotation.backstop, () => open(at));
     }
 
     final watching = client.watchMembers(WatchMembersRequest());
@@ -78,6 +90,12 @@ final streams = Store<void>.accum((ctx) {
     }
   }
 
+  void reopenBroken() {
+    if (broken || channel == null) {
+      reopen();
+    }
+  }
+
   ctx
     ..on(deployment, (_) async* {
       reopen();
@@ -87,6 +105,18 @@ final streams = Store<void>.accum((ctx) {
     })
     ..on(active, (on) async* {
       on ? reopen() : close();
+    })
+    ..on(networkChanged, (_) async* {
+      reopen();
+    })
+    ..on(edgeRejoined, (_) async* {
+      reopenBroken();
+    })
+    ..on(links, (alive) async* {
+      if (ctx.read(plan) case final current?
+          when alive.contains(current.edge.publicKey)) {
+        reopenBroken();
+      }
     })
     ..on(ctx.dispose, (_) async* {
       close();
