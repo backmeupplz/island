@@ -1,0 +1,108 @@
+package org.purplenoodlesoop.island.island_tunnel
+
+import org.purplenoodlesoop.island.island_tunnel.Sampler.Peer
+import org.purplenoodlesoop.island.island_tunnel.Sampler.SILENT_AFTER
+import org.purplenoodlesoop.island.island_tunnel.Sampler.Transition.Alive
+import org.purplenoodlesoop.island.island_tunnel.Sampler.Transition.Forgotten
+import org.purplenoodlesoop.island.island_tunnel.Sampler.Transition.Handshook
+import org.purplenoodlesoop.island.island_tunnel.Sampler.Transition.Moved
+import org.purplenoodlesoop.island.island_tunnel.Sampler.Transition.Silent
+import org.purplenoodlesoop.island.island_tunnel.Sampler.sample
+
+// The core's backend/core/test/Sampler.hs, case for case, in milliseconds. Plain
+// Kotlin with no Android or test library, so it runs with kotlinc alone:
+//   kotlinc src/main/kotlin/.../Sampler.kt src/test/kotlin/.../SamplerTest.kt -include-runtime -d sampler.jar && java -jar sampler.jar
+private val cases = mutableListOf<Pair<String, () -> Unit>>()
+
+private fun case(name: String, body: () -> Unit) {
+    cases += name to body
+}
+
+private fun <T> expect(actual: T, expected: T) = check(actual == expected) { "expected $expected, got $actual" }
+
+private val peers =
+    listOf(
+        Peer("peer1", 0, "192.0.2.1:51820"),
+        Peer("peer2", 99_000_000, null),
+        Peer("peer3", 40_000_000, "[2001:db8::1]:7"),
+        Peer("peer4", 0, null),
+    )
+
+fun main() {
+    case("the sampler publishes nothing when nothing changed") {
+        listOf(100_000_000L, 100_500_000L).forEach { now ->
+            val first = sample(now, peers, emptyMap()).first
+            expect(sample(now, peers, first).second, emptyList())
+        }
+    }
+    case("a handshake after silence is alive") {
+        val before = 5_000_000L
+        val now = before + 3 * SILENT_AFTER
+        val fresh = now - SILENT_AFTER + 1
+        val silent = sample(now, listOf(Peer("home", before)), emptyMap()).first
+        expect(sample(now, listOf(Peer("home", fresh)), silent).second, listOf(Handshook("home", fresh), Alive("home")))
+    }
+    case("180 s without a handshake is silent") {
+        val handshake = 7_000_000L
+        val peer = Peer("edge", handshake)
+        val alive = sample(handshake + 1_000, listOf(peer), emptyMap()).first
+        expect(sample(handshake + SILENT_AFTER - 1, listOf(peer), alive).second, emptyList())
+        val late = handshake + SILENT_AFTER
+        val (silent, transitions) = sample(late, listOf(peer), alive)
+        expect(transitions, listOf(Silent("edge")))
+        expect(sample(late + 1, listOf(peer), silent).second, emptyList())
+    }
+    case("a new endpoint is published once") {
+        val now = 1_000_000L
+        val sampled = sample(now, listOf(Peer("hub", 0, "192.0.2.1:1")), emptyMap()).first
+        val (moved, transitions) = sample(now, listOf(Peer("hub", 0, "198.51.100.7:2")), sampled)
+        expect(transitions, listOf(Moved("hub", "198.51.100.7:2")))
+        expect(sample(now + 1, listOf(Peer("hub", 0, "198.51.100.7:2")), moved).second, emptyList())
+    }
+    case("a peer first seen without a handshake has 180 s before it is silent") {
+        val first = 15_000_000L
+        listOf(0L, first - SILENT_AFTER).forEach { handshake ->
+            val peer = Peer("member", handshake)
+            val (seen, transitions) = sample(first, listOf(peer), emptyMap())
+            expect(transitions, if (handshake > 0) listOf(Handshook("member", handshake)) else emptyList())
+            val (waiting, quiet) = sample(first + SILENT_AFTER - 1, listOf(peer), seen)
+            expect(quiet, emptyList())
+            expect(sample(first + SILENT_AFTER, listOf(peer), waiting).second, listOf(Silent("member")))
+        }
+    }
+    case("a recreated peer has the 180 s again") {
+        val handshake = 3_000_000L
+        val recreated = handshake + 2 * SILENT_AFTER
+        val alive = sample(handshake, listOf(Peer("member", handshake)), emptyMap()).first
+        val (fresh, transitions) = sample(recreated, listOf(Peer("member", 0)), alive)
+        expect(transitions, emptyList())
+        expect(sample(recreated + SILENT_AFTER - 1, listOf(Peer("member", 0)), fresh).second, emptyList())
+        expect(sample(recreated + SILENT_AFTER, listOf(Peer("member", 0)), fresh).second, listOf(Silent("member")))
+    }
+    case("a removed peer is published once as forgotten") {
+        val now = 100_000_000L
+        peers.forEach { gone ->
+            val rest = peers.filter { it.key != gone.key }
+            val (removed, transitions) = sample(now, rest, sample(now, peers, emptyMap()).first)
+            expect(transitions, listOf(Forgotten(gone.key)))
+            expect(sample(now, rest, removed).second, emptyList())
+        }
+    }
+    case("a cleared endpoint is published once as forgotten") {
+        val now = 100_000_000L
+        listOf(0L, 50_000_000L, now).forEach { handshake ->
+            val known = sample(now, listOf(Peer("member", handshake, "192.0.2.1:9")), emptyMap()).first
+            val (cleared, transitions) = sample(now, listOf(Peer("member", handshake)), known)
+            expect(transitions, listOf(Forgotten("member")))
+            expect(sample(now, listOf(Peer("member", handshake)), cleared).second, emptyList())
+        }
+    }
+    var failed = 0
+    cases.forEach { (name, body) ->
+        val outcome = runCatching(body)
+        println("${if (outcome.isSuccess) "ok  " else "FAIL"} $name${outcome.exceptionOrNull()?.let { ": ${it.message}" }.orEmpty()}")
+        if (outcome.isFailure) failed++
+    }
+    println("${cases.size - failed} of ${cases.size} passed")
+    if (failed > 0) kotlin.system.exitProcess(1)
+}

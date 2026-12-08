@@ -21,6 +21,9 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
     private var best: Network? = null
     private var reported: List<String>? = null
     private val report = Runnable { publish() }
+    // The network chain's one backstop (docs/reactive.md, clock 5): a network
+    // the system dropped without a callback still counts as gone within a
+    // minute. It changes nothing when every callback came.
     private val sweep =
         object : Runnable {
             override fun run() {
@@ -169,6 +172,6 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
 
     private companion object {
         const val SETTLE = 300L
-        const val SWEEP = 5000L
+        const val SWEEP = 60_000L
     }
 }
