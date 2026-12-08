@@ -121,10 +121,10 @@ prop_a_re_enrolled_key_without_a_handshake_is_no_longer_a_pairing_hint_after_the
       again = PeerState "member" Nothing 0
       readings = [[member]] <> [[] | removedFirst] <> [[again]]
       -- Edge.watchSightings: the hints are refreshed from the latest reading whenever a sample publishes a transition.
-      edge (sampled, hints) (at, peers) =
+      edge (sampled, held) (at, peers) =
         let (after, transitions) = sample at peers sampled
-         in (after, if null transitions then hints else pairingHints ["hub"] peers)
-      (_, hints) = foldl' edge (Map.empty, Map.empty) (zip [now ..] readings)
+         in (after, if null transitions then held else pairingHints ["hub"] peers)
+      (_, hints) = foldl' edge (Map.empty, Map.empty) [(now, reading) | reading <- readings]
   hints === Map.empty
 
 prop_only_a_link_coming_alive_or_moving_revives_a_failed_publish :: Property
