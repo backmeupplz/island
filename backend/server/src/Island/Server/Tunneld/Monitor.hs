@@ -37,8 +37,8 @@ monitor :: Daemon -> IO ()
 monitor daemon = forever do
   try @SomeException (announce daemon >> look daemon >> announce daemon) >>= either (\failure -> daemon.journal.write ("looking at the tunnel failed: " <> T.pack (show failure))) pure
   sampled <- registerDelay (lookEvery * 1_000_000)
-  atomically ((readTVar daemon.nudged >>= check) `orElse` (readTVar sampled >>= check))
-  atomically (writeTVar daemon.nudged False)
+  atomically ((readTVar daemon.pushing.nudged >>= check) `orElse` (readTVar sampled >>= check))
+  atomically (writeTVar daemon.pushing.nudged False)
 
 currentState :: Daemon -> IO T.Text
 currentState daemon = do
@@ -50,7 +50,7 @@ currentState daemon = do
 announce :: Daemon -> IO ()
 announce daemon = do
   now <- currentState daemon
-  before <- atomicModifyIORef' daemon.shown (Just now,)
+  before <- atomicModifyIORef' daemon.pushing.shown (Just now,)
   unless (before == Just now) (push daemon Nothing (StateChanged now))
 
 look :: Daemon -> IO ()
@@ -68,7 +68,7 @@ forgetDns :: Daemon -> IO ()
 forgetDns daemon = do
   writeIORef daemon.dns Nothing
   writeIORef daemon.links Map.empty
-  writeIORef daemon.handshook Map.empty
+  writeIORef daemon.pushing.handshook Map.empty
 
 edgeOf :: Applied -> Maybe Word32
 edgeOf each = (.address) <$> each.edge
@@ -110,7 +110,7 @@ watchLinks daemon each index =
           at peer = Map.findWithDefault 0 peer.publicKey heard
           name = named each.quick (edgeOf each)
       known <- readIORef daemon.links
-      told <- readIORef daemon.handshook
+      told <- readIORef daemon.pushing.handshook
       for_ each.quick.peers \peer -> do
         let living = alive now (at peer)
             before = Map.lookup peer.publicKey known
@@ -119,7 +119,7 @@ watchLinks daemon each index =
           note daemon each.owner "tunnel" False (name peer <> " is " <> (if living then "alive" else "silent") <> ": last handshake " <> age now (at peer))
         when (flipped || Map.lookup peer.publicKey told /= Just (at peer)) (push daemon (Just each.owner) (LinkChanged peer.publicKey (at peer)))
       writeIORef daemon.links (Map.fromList [(peer.publicKey, alive now (at peer)) | peer <- each.quick.peers])
-      writeIORef daemon.handshook (Map.fromList [(peer.publicKey, at peer) | peer <- each.quick.peers])
+      writeIORef daemon.pushing.handshook (Map.fromList [(peer.publicKey, at peer) | peer <- each.quick.peers])
       current <- readIORef daemon.dns
       let onHome = current == Just (index, each.quick.dns)
       clock <- getMonotonicTime
@@ -158,7 +158,7 @@ watchdog daemon = forever do
   threadDelay (min 60 daemon.settings.forgetAfter * 1_000_000)
   now <- getMonotonicTime
   last' <- readIORef daemon.heard
-  watching <- readTVarIO daemon.watchers
+  watching <- readTVarIO daemon.pushing.watchers
   when (watching == 0 && now - last' > fromIntegral daemon.settings.forgetAfter) do
     modifyMVar_ daemon.applied \case
       Just current

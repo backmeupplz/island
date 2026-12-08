@@ -3,39 +3,31 @@ module Island.Server.Tunneld.Serve
   , runTunneld
   , ask
   , receiveFrame
-  , watchEvents
   ) where
 
-import Control.Applicative ((<|>))
-import Control.Concurrent (forkIO)
-import Control.Concurrent.Async (race_)
-import Control.Concurrent.MVar (newMVar, readMVar)
-import Control.Concurrent.STM (atomically, dupTChan, modifyTVar', newBroadcastTChanIO, newTVarIO, readTChan)
+import Control.Concurrent (forkIO, newMVar, readMVar)
 import Control.Exception (IOException, SomeException, bracket, finally, try)
-import Control.Monad (forever, unless, void, when)
+import Control.Monad (forever, void, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Foldable (traverse_)
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Word (Word32)
 import GHC.Clock (getMonotonicTime)
 import Island.Server.Env (Journal (..))
-import Island.Server.NetworkEvents (onInterfaceEvents)
 import Island.Server.Tunneld.Control (applying, choosing, stateOf, stopping)
 import Island.Server.Tunneld.Crypto
 import Island.Server.Tunneld.Daemon
 import Island.Server.Tunneld.Device (Caller (..), Device (..), deviceCreate, devicePublic, deviceSign)
+import Island.Server.Tunneld.Events (listening, watching)
 import Island.Server.Tunneld.Interface (handshakesOf)
 import Island.Server.Tunneld.Logbook (Entry (..), newLogbook, readLog, record, wantedBy)
 import Island.Server.Tunneld.Message
-import Island.Server.Tunneld.Monitor (announce, currentState, monitor, watchdog)
+import Island.Server.Tunneld.Monitor (announce, monitor, watchdog)
 import Island.Server.Tunneld.Secrets (secretDelete, secretRead, secretWrite)
-import Island.Server.Tunneld.Wake (onResume)
 import Network.Socket
 import Network.Socket.ByteString (recv)
 import Network.Socket.ByteString.Lazy (sendAll)
@@ -63,16 +55,10 @@ runTunneld journal settings = do
       <*> newIORef 0
       <*> newIORef (0, fromIntegral lookEvery)
       <*> newIORef Nothing
-      <*> newBroadcastTChanIO
-      <*> newTVarIO 0
-      <*> newIORef Nothing
-      <*> newIORef Map.empty
-      <*> newTVarIO False
+      <*> newPushing
   void (forkIO (watchdog daemon))
   void (forkIO (monitor daemon))
-  remembered <- ifNameToIndex (T.unpack settings.interface) >>= newIORef . fmap fromIntegral
-  void (forkIO (onInterfaceEvents journal (changed daemon remembered)))
-  void (forkIO (onResume journal (woke daemon "the machine woke from sleep")))
+  listening daemon
   removePathForcibly settings.socket
   bracket (Network.Socket.socket AF_UNIX Stream defaultProtocol) close \listener -> do
     bind listener (SockAddrUnix settings.socket)
@@ -112,35 +98,6 @@ talk daemon connection = do
     Down -> True
     SetWanted _ -> True
     _ -> False
-
-watching :: Daemon -> Caller -> Socket -> IO ()
-watching daemon caller connection = do
-  events <- atomically (modifyTVar' daemon.watchers (+ 1) >> dupTChan daemon.pushed)
-  state <- currentState daemon
-  owner <- fmap (.owner) <$> readMVar daemon.applied
-  known <- if owner == Just caller.uid then Map.toList <$> readIORef daemon.handshook else pure []
-  let send = sendAll connection . frame
-      pushing = forever do
-        (to, event) <- atomically (readTChan events)
-        when (all (== caller.uid) to) (send (encodePushed event))
-      closed = recv connection 4096 >>= \received -> unless (ByteString.null received) closed
-      opening = send (encodeReply Watching) >> traverse_ (send . encodePushed) (StateChanged state : fmap (uncurry LinkChanged) known)
-  void (try @IOException (opening >> race_ closed pushing))
-    `finally` (atomically (modifyTVar' daemon.watchers (subtract 1)) >> getMonotonicTime >>= writeIORef daemon.heard)
-
-changed :: Daemon -> IORef (Maybe Word32) -> [Word32] -> IO ()
-changed daemon remembered indices = do
-  current <- fmap fromIntegral <$> ifNameToIndex (T.unpack daemon.settings.interface)
-  previous <- atomicModifyIORef' remembered \held -> (current <|> held, held)
-  writeIORef daemon.retry (0, fromIntegral lookEvery)
-  nudge daemon
-  unless (all (\index -> Just index `elem` [current, previous]) indices) (woke daemon "the network changed")
-
-woke :: Daemon -> T.Text -> IO ()
-woke daemon why = do
-  daemon.journal.write (why <> ": telling the app")
-  push daemon Nothing Woke
-  nudge daemon
 
 receiveFrame :: Socket -> IO (Maybe ByteString.ByteString)
 receiveFrame connection =
@@ -204,20 +161,3 @@ ask path body =
       Left failure -> pure (Left (T.pack (show failure)))
       Right Nothing -> pure (Left "the helper closed the connection")
       Right (Just reply) -> pure (Right (Lazy.fromStrict reply))
-
-watchEvents :: FilePath -> (Lazy.ByteString -> IO ()) -> IO (Either T.Text ())
-watchEvents path each =
-  try @IOException
-    ( bracket (Network.Socket.socket AF_UNIX Stream defaultProtocol) close \connection -> do
-        connect connection (SockAddrUnix path)
-        sendAll connection (frame (encodeRequest Watch))
-        receiveFrame connection >>= \case
-          Just reply | decodeReply (Lazy.fromStrict reply) == Right Watching -> do
-            let go = receiveFrame connection >>= traverse_ (\event -> each (Lazy.fromStrict event) >> go)
-            Right <$> go
-          Just reply -> pure (Left (T.pack (show reply)))
-          Nothing -> pure (Left "the helper closed the connection")
-    )
-    >>= \case
-      Left failure -> pure (Left (T.pack (show failure)))
-      Right outcome -> pure outcome

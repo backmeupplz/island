@@ -2,6 +2,8 @@ module Island.Server.Tunneld.Daemon
   ( Settings (..)
   , Applied (..)
   , Daemon (..)
+  , Pushing (..)
+  , newPushing
   , note
   , push
   , nudge
@@ -9,8 +11,8 @@ module Island.Server.Tunneld.Daemon
   ) where
 
 import Control.Concurrent.MVar (MVar)
-import Control.Concurrent.STM (TChan, TVar, atomically, writeTChan, writeTVar)
-import Data.IORef (IORef)
+import Control.Concurrent.STM (TChan, TVar, atomically, newBroadcastTChanIO, newTVarIO, writeTChan, writeTVar)
+import Data.IORef (IORef, newIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Word (Word32)
@@ -39,6 +41,17 @@ data Applied = Applied
   , owner :: Word32
   }
 
+data Pushing = Pushing
+  { pushed :: TChan (Maybe Word32, Pushed)
+  , watchers :: TVar Int
+  , shown :: IORef (Maybe T.Text)
+  , handshook :: IORef (Map.Map T.Text Integer)
+  , nudged :: TVar Bool
+  }
+
+newPushing :: IO Pushing
+newPushing = Pushing <$> newBroadcastTChanIO <*> newTVarIO 0 <*> newIORef Nothing <*> newIORef Map.empty <*> newTVarIO False
+
 data Daemon = Daemon
   { settings :: Settings
   , journal :: Journal
@@ -53,11 +66,7 @@ data Daemon = Daemon
   , aged :: IORef Double
   , retry :: IORef (Double, Double)
   , failure :: IORef (Maybe T.Text)
-  , pushed :: TChan (Maybe Word32, Pushed)
-  , watchers :: TVar Int
-  , shown :: IORef (Maybe T.Text)
-  , handshook :: IORef (Map.Map T.Text Integer)
-  , nudged :: TVar Bool
+  , pushing :: Pushing
   }
 
 {- | How often the helper reads WireGuard: the tunnel's one sampler, as neither the kernel nor wireguard-go announces a
@@ -70,7 +79,7 @@ note :: Daemon -> Word32 -> T.Text -> Bool -> T.Text -> IO ()
 note daemon uid category failed message = recorded daemon.logbook Entry{uid, origin = "tunnel", category, failed, message} >>= push daemon (Just uid) . LogWritten
 
 push :: Daemon -> Maybe Word32 -> Pushed -> IO ()
-push daemon to event = atomically (writeTChan daemon.pushed (to, event))
+push daemon to event = atomically (writeTChan daemon.pushing.pushed (to, event))
 
 nudge :: Daemon -> IO ()
-nudge daemon = atomically (writeTVar daemon.nudged True)
+nudge daemon = atomically (writeTVar daemon.pushing.nudged True)
