@@ -10,7 +10,7 @@ import Control.Concurrent.Async (mapConcurrently_, race)
 import Control.Exception (throwIO)
 import Control.Monad (forever, replicateM_, unless, void)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (fold, for_)
+import Data.Foldable (fold)
 import Data.Map.Strict qualified as Map
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
@@ -23,14 +23,11 @@ import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
-import Island.Server.Link (Link (..), keepRotating)
+import Island.Server.Link (Enrolling (..), Link (..), keepRotating, rejoinEdge, rejoinOnEvents)
 import Island.Server.Lock (LockPublic (..), Signature (..), verify)
-import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
-import Island.Server.Pinned (edgewardOf)
 import Island.Server.Reach (choose, located, route)
-import Island.Server.Rejoin (Enrolling (..), rejoinEdge)
 import Island.Server.Roster (checkTrust)
 import Island.Server.Tagged (Edgeward (..), Remote (..), briefly, calling)
 import Island.Server.Trust (trustOf)
@@ -92,7 +89,7 @@ pinnedOf = \case
         , machines = Map.fromList [(machine.publicKey, machine.address) | machine <- network.machines]
         , edgeward = if ByteString.null network.certificate then Clear else PinnedTo network.certificate
         , descriptor = Just (encodeNetwork network)
-        , enrolling = Just Enrolling{host = network.host, port = fromIntegral network.port, edgeward = edgewardOf network.certificate}
+        , enrolling = Just Enrolling{host = network.host, port = fromIntegral network.port}
         }
 
 follow :: Journal -> Following -> IO ()
@@ -113,12 +110,11 @@ followOnce journal Following{..} = do
   own <- netlinkWg.ownKey interface >>= either (throwIO . userError . T.unpack . describeWgError) pure
   tables <- newTables
   let remote = Remote{host, port, base = edgeBase, edgeward}
-      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward}
+      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = enrolling}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
-      rejoin = for_ enrolling (rejoinEdge journal netlinkWg interface own edgeKey edgeBase)
       mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}
-  rejoin
+  rejoinEdge journal netlinkWg link own
   either Just (const Nothing)
     <$> race
       (maybe (forever (threadDelay maxBound)) (movedFrom tables.roster) descriptor)
@@ -131,7 +127,7 @@ followOnce journal Following{..} = do
           , forever (rollBack mesh >> threadDelay 15_000_000)
           , forever (void (trySync (catchUp trust journal hub (Just remote) tables.roster)) >> threadDelay 30_000_000)
           , keepRotating systemClock journal netlinkWg link
-          , onNetworkEvents journal rejoin
+          , rejoinOnEvents journal netlinkWg link own
           , forever (pairWithHub mesh signing hubKey >> threadDelay (every * 1_000_000))
           ]
       )

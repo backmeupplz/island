@@ -5,7 +5,7 @@ module Island.Server.NetworkEvents
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, bracket, try)
 import Control.Monad (forever, void)
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Text qualified as T
 import Island.Server.Env (Journal (..))
 import Network.Socket (Socket, SocketOption (..), close, setSocketOption, socket, pattern GeneralFamily, pattern Raw)
@@ -27,10 +27,10 @@ onNetworkEvents :: Journal -> IO () -> IO ()
 onNetworkEvents journal react = do
   outcome <- try @IOException $ bracket (socket (GeneralFamily 16) Raw 0) close \events -> do
     for_ [linkGroup, ipv4AddressGroup, ipv6AddressGroup] (setSocketOption events addMembership)
-    forever (void (recv events 65536) >> settled events >> react)
+    forever (void (try @IOException (recv events 65536)) >> settled events >> react)
   for_ (either Just (const Nothing) outcome) \failure -> do
     journal.write ("network events are not watched: " <> T.pack (show failure))
     forever (threadDelay maxBound)
 
 settled :: Socket -> IO ()
-settled events = timeout settleFor (recv events 65536) >>= maybe (pure ()) (const (settled events))
+settled events = timeout settleFor (try @IOException (recv events 65536)) >>= traverse_ (const (settled events))

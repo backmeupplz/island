@@ -96,7 +96,6 @@ library
         Island.Server.Qr
         Island.Server.Random
         Island.Server.Reach
-        Island.Server.Rejoin
         Island.Server.Relay
         Island.Server.Roster
         Island.Server.Rotation

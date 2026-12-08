@@ -1,6 +1,9 @@
 module Island.Server.Link
   ( Link (..)
+  , Enrolling (..)
   , keepRotating
+  , rejoinEdge
+  , rejoinOnEvents
   , staleAfter
   ) where
 
@@ -18,15 +21,19 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Keys (rotated)
-import Island.Server.Env (Clock (..), Journal (..), trySync)
-import Island.Server.IslandService (IslandClient (..))
+import Island.Core.Rejoin (rejoinProof)
+import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
+import Island.Server.IslandService (EnrolmentClient (..), IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
+import Island.Server.NetworkEvents (onNetworkEvents)
+import Island.Server.Pinned (withEdge)
 import Island.Server.Tagged (Edgeward, Remote (..), briefly, calling)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
 import System.Directory (removeFile)
+import System.Timeout (timeout)
 
 data Link = Link
   { interface :: T.Text
@@ -38,6 +45,12 @@ data Link = Link
   , baseIsFallback :: Bool
   , pending :: Maybe FilePath
   , edgeward :: Edgeward
+  , enrolment :: Maybe Enrolling
+  }
+
+data Enrolling = Enrolling
+  { host :: T.Text
+  , port :: Int
   }
 
 data Rotating = Rotating
@@ -152,3 +165,18 @@ linkState wg link = do
 
 install :: Journal -> Wg -> Link -> T.Text -> IO ()
 install journal wg link key = wg.setKey link.interface link.edgeKey key >>= either (journal.write . describeWgError) pure
+
+rejoinEdge :: Journal -> Wg -> Link -> T.Text -> IO ()
+rejoinEdge journal wg link own = for_ link.enrolment \enrolling -> do
+  outcome <- trySync do
+    now <- systemClock.now
+    proof <- either (throwIO . userError . show) pure (rejoinProof link.base own now)
+    answered <- timeout 15_000_000 $ withEdge link.edgeward enrolling.host enrolling.port \transport -> do
+      let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 10)} transport :: EnrolmentClient
+      void (remote.rejoin (defMessage & #publicKey .~ own & #issuedUnix .~ fromIntegral now & #proof .~ proof))
+    maybe (throwIO (userError "the edge did not answer")) pure answered
+    wg.setKey link.interface link.edgeKey link.base >>= either (throwIO . userError . T.unpack . describeWgError) pure
+  journal.write (either (("the edge was not rejoined: " <>) . T.pack . show) (const "rejoined the edge on the base key") outcome)
+
+rejoinOnEvents :: Journal -> Wg -> Link -> T.Text -> IO ()
+rejoinOnEvents journal wg link own = for_ link.enrolment \_ -> onNetworkEvents journal (rejoinEdge journal wg link own)

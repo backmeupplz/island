@@ -9,7 +9,6 @@ import Control.Concurrent (withMVar)
 import Control.Concurrent.STM (atomically, modifyTVar', readTVar, writeTVar)
 import Control.Monad (unless, when)
 import Data.Either.Extra (eitherToMaybe)
-import Data.Foldable (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
@@ -75,8 +74,8 @@ rejoinWith edge _ request = do
   let rejoin = Rejoin{publicKey = request ^. #publicKey, issued = fromIntegral (request ^. #issuedUnix), proof = request ^. #proof}
   taken <- withMVar edge.writing \_ -> do
     everyone <- edge.store.everyone
-    case find (\stored -> stored.publicKey == rejoin.publicKey) everyone of
-      Just stored | Right () <- checkRejoin stored.edgeBase stored.rejoined now rejoin -> do
+    case [stored | stored <- everyone, stored.publicKey == rejoin.publicKey] of
+      stored : _ | Right () <- checkRejoin stored.edgeBase stored.rejoined now rejoin -> do
         edge.store.rejoin stored.publicKey rejoin.issued
         edge.wg.setKey edge.config.interface stored.publicKey stored.edgeBase >>= either (edge.journal.write . describeWgError) pure
         pure (Just stored)

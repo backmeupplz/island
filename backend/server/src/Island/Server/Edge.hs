@@ -170,7 +170,7 @@ healMembers edge = withMVar edge.writing \_ -> do
   everyone <- edge.store.everyone
   states <- edge.wg.peers edge.config.interface
   for_ everyone \stored -> for_ (either (const Nothing) (find (\state -> state.publicKey == stored.publicKey)) states) \state -> do
-    let heard = maximum [stored.joined, state.latestHandshake, stored.rejoined]
+    let heard = stored.joined `max` state.latestHandshake `max` stored.rejoined
     when (stored.edgeKey /= stored.edgeBase && now - heard > 600) do
       edge.wg.setKey edge.config.interface stored.publicKey stored.edgeBase >>= either (edge.journal.write . describeWgError) pure
       edge.store.rekeyEdge stored.publicKey stored.edgeBase
