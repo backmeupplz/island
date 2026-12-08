@@ -7,7 +7,7 @@ module Island.Server.Directory
 import Control.Concurrent.Async (mapConcurrently, withAsync)
 import Control.Concurrent.STM (TVar, atomically, check, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Exception (throwIO)
-import Control.Monad (forever, void, when)
+import Control.Monad (void, when)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.ProtoLens (defMessage)
@@ -67,8 +67,8 @@ keepPublishing hub current = listen hub.sampler >>= go Nothing 0
     either (\failure -> hub.journal.write ("the directory was not published: " <> T.pack (show failure))) pure outcome
     let (previous', published') = if due && isRight outcome then (Just undated, view.issued) else (previous, published)
     -- Directory freshness: re-signed every resignAfter seconds so no reader ages it out. A failed publish is
-    -- tried again on the next change, with that as its one backstop. Otherwise it waits for a change.
-    resign <- registerDelay (fromIntegral (max 1 (published' + resignAfter - view.issued)) * 1_000_000)
+    -- tried again on the next change, with a 30 s retry as its one backstop. Otherwise it waits for a change.
+    resign <- registerDelay (fromIntegral (if isRight outcome then max 1 (published' + resignAfter - view.issued) else 30) * 1_000_000)
     atomically (void (heard listener) `orElse` (observed >>= check . (/= inputs)) `orElse` (readTVar resign >>= check))
     go previous' published' listener
   publish view = do
@@ -83,22 +83,25 @@ keepLearning hub = do
   fetcher <- newFetcher
   let asked = atomically (writeTVar hub.asking True)
       watched = watchChanges addressGroups asked >>= either (hub.journal.write . ("address changes could not be watched: " <>) . T.pack . show) pure
-  withAsync watched \_ -> forever do
-    -- Asked when netlink reports a local address or route change, or the edge sees home's endpoint move. The one
-    -- backstop asks once an hour and says so if the answer had changed unnoticed.
-    backstop <- registerDelay 3_600_000_000
-    late <- atomically ((False <$ (readTVar hub.asking >>= check >> writeTVar hub.asking False)) `orElse` (True <$ (readTVar backstop >>= check)))
-    answers <- mapConcurrently (ask fetcher) hub.config.publicAddressSources
-    case answers of
-      first : rest
-        | Just address <- first
-        , all (== first) rest -> do
-            before <- readTVarIO hub.publicEndpoint
-            let endpoint = (address, hub.config.hubPort)
-            when (before /= Just endpoint) do
-              atomically (writeTVar hub.publicEndpoint (Just endpoint))
-              hub.journal.write (if late then "the backstop found the hub's public address changed unnoticed" else "the hub's public address changed")
-      _ -> pure ()
+      learn settled = do
+        -- Asked when netlink reports a local address or route change, or the edge sees home's endpoint move. The one
+        -- backstop asks once an hour, or after a minute when the last ask found no agreed answer, and says so.
+        backstop <- registerDelay (if settled then 3_600_000_000 else 60_000_000)
+        late <- atomically ((False <$ (readTVar hub.asking >>= check >> writeTVar hub.asking False)) `orElse` (True <$ (readTVar backstop >>= check)))
+        when (late && not settled) (hub.journal.write "the hub's public address is still unknown; asking again")
+        answers <- mapConcurrently (ask fetcher) hub.config.publicAddressSources
+        case answers of
+          first : rest
+            | Just address <- first
+            , all (== first) rest -> do
+                before <- readTVarIO hub.publicEndpoint
+                let endpoint = (address, hub.config.hubPort)
+                when (before /= Just endpoint) do
+                  atomically (writeTVar hub.publicEndpoint (Just endpoint))
+                  hub.journal.write (if late && settled then "the backstop found the hub's public address changed unnoticed" else "the hub's public address changed")
+                learn True
+          _ -> learn False
+  withAsync watched \_ -> learn True
  where
   ask :: Fetcher -> T.Text -> IO (Maybe T.Text)
   ask fetcher source =
