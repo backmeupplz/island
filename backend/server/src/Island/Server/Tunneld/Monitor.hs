@@ -28,7 +28,7 @@ import Island.Server.Kernel (deviceOf, encodeKey)
 import Island.Server.Tunneld.Daemon
 import Island.Server.Tunneld.Interface (applyQuick, describeApplyError)
 import Island.Server.Tunneld.Logbook (wantedBy)
-import Island.Server.Tunneld.Message (Pushed (..))
+import Island.Server.Tunneld.Message (Pushed (..), linkAt)
 import Network.Socket (ifNameToIndex)
 import System.Exit (ExitCode (..))
 import System.Process (readProcessWithExitCode)
@@ -117,7 +117,7 @@ watchLinks daemon each index =
             flipped = before /= Just living && (isJust before || living)
         when flipped do
           note daemon each.owner "tunnel" False (name peer <> " is " <> (if living then "alive" else "silent") <> ": last handshake " <> age now (at peer))
-        when (flipped || Map.lookup peer.publicKey told /= Just (at peer)) (push daemon (Just each.owner) (LinkChanged peer.publicKey (at peer)))
+        when (flipped || Map.lookup peer.publicKey told /= Just (at peer)) (push daemon (Just each.owner) (linkAt peer.publicKey (at peer)))
       writeIORef daemon.links (Map.fromList [(peer.publicKey, alive now (at peer)) | peer <- each.quick.peers])
       writeIORef daemon.pushing.handshook (Map.fromList [(peer.publicKey, at peer) | peer <- each.quick.peers])
       current <- readIORef daemon.dns

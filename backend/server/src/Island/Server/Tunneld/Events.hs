@@ -39,7 +39,7 @@ watching daemon caller connection = do
         (to, event) <- atomically (readTChan events)
         when (all (== caller.uid) to) (send (encodePushed event))
       closed = recv connection 4096 >>= \received -> unless (ByteString.null received) closed
-      opening = send (encodeReply Watching) >> traverse_ (send . encodePushed) (StateChanged state : fmap (uncurry LinkChanged) known)
+      opening = send (encodeReply Watching) >> traverse_ (send . encodePushed) (StateChanged state : fmap (uncurry linkAt) known)
   void (try @IOException (opening >> race_ closed relaying))
     `finally` (atomically (modifyTVar' daemon.pushing.watchers (subtract 1)) >> getMonotonicTime >>= writeIORef daemon.heard)
 
