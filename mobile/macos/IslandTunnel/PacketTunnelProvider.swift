@@ -35,7 +35,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var sampler: DispatchSourceTimer?
     private var backstop: DispatchSourceTimer?
     private var backstopSpent: Set<String>?
-    private var pending: Set<String> = []
+    private var pendingPeers: Set<String> = []
     private var dropping = false
     private var logSource: DispatchSourceFileSystemObject?
     private var logRead: UInt64 = 0
@@ -247,7 +247,7 @@ extension PacketTunnelProvider {
         return running.peers.compactMap { peer in
             let key = peer.publicKey.base64Key
             let role = WgQuick.role(peer, in: running, edge: edge)
-            guard role != "neighbour", links[key] != true, pendingToo || !pending.contains(key) else {
+            guard role != "neighbour", links[key] != true, pendingToo || !pendingPeers.contains(key) else {
                 return nil
             }
             return role
@@ -354,7 +354,7 @@ extension PacketTunnelProvider {
                 push(["event": "link", "key": key, "handshake": at * 1000])
             }
             if alive {
-                pending.remove(key)
+                pendingPeers.remove(key)
             }
             if links[key] != alive {
                 if links[key] != nil || alive {
@@ -366,7 +366,7 @@ extension PacketTunnelProvider {
         let kept = Set(running.peers.map(\.publicKey.base64Key))
         links = links.filter { kept.contains($0.key) }
         pushed = pushed.filter { kept.contains($0.key) }
-        pending = pending.intersection(kept)
+        pendingPeers = pendingPeers.intersection(kept)
         guardSilence(silentChains(running), silentChains(running, pendingToo: false))
         if now.timeIntervalSince(agesLogged) >= Self.agesEvery {
             agesLogged = now
@@ -436,7 +436,7 @@ extension PacketTunnelProvider {
                     self.running = configuration
                     self.runningText = text
                     self.links = [:]
-                    self.pending = Set(configuration.peers.map(\.publicKey.base64Key))
+                    self.pendingPeers = Set(configuration.peers.map(\.publicKey.base64Key))
                     IslandLog.record(.tunnel, "applied the whole tunnel, every handshake starts again: \(why)")
                 }
                 done()
