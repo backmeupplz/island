@@ -122,6 +122,7 @@ library
         Island.Server.Tunneld.Monitor
         Island.Server.Tunneld.Secrets
         Island.Server.Tunneld.Serve
+        Island.Server.Watch
         Island.Server.Wg
     c-sources:        cbits/pq.c cbits/certificate.c
     pkgconfig-depends: libcrypto

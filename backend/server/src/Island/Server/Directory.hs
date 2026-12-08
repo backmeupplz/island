@@ -2,6 +2,7 @@ module Island.Server.Directory
   ( signingKey
   , keepPublishing
   , keepLearning
+  , keepSampling
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -9,6 +10,7 @@ import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
 import Control.Exception (throwIO)
 import Control.Monad (forever, void, when)
 import Data.ByteString qualified as ByteString
+import Data.Either (isRight)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
@@ -23,6 +25,7 @@ import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
 import Island.Server.Roster (Verified)
 import Island.Server.Sightings (View (..), signView, viewOf)
 import Island.Server.Tagged (briefly, calling)
+import Island.Server.Watch (after, changes, keepSampling, liveness, untilChanged)
 import Lens.Family2 ((&), (.~))
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.FilePath ((</>))
@@ -54,13 +57,16 @@ keepPublishing :: Hub -> TVar (Maybe Verified) -> IO ()
 keepPublishing hub current = go Nothing 0
  where
   go previous published = do
+    before <- atomically (changes hub current)
     view <- readTVarIO current >>= \held -> viewOf hub held False []
     let undated = view{issued = 0}
-        due = previous /= Just undated || view.issued - published >= 120
+        due = previous /= Just undated || view.issued - published >= resignEvery
     outcome <- if due then trySync (publish view) else pure (Right ())
     either (\failure -> hub.journal.write ("the directory was not published: " <> T.pack (show failure))) pure outcome
-    threadDelay 10_000_000
-    either (const (go previous published)) (const (if due then go (Just undated) view.issued else go previous published)) outcome
+    let (previous', published') = if due && isRight outcome then (Just undated, view.issued) else (previous, published)
+        wait = either (const liveness) (const (max 1 (published' + resignEvery - view.issued))) outcome
+    void (after wait >>= untilChanged hub current before)
+    go previous' published'
   publish view = do
     signed <- signView hub.signing view >>= maybe (throwIO (userError "the directory could not be signed")) pure
     void (calling hub.remote "Publish" briefly \remote -> remote.publish (defMessage & #directory .~ signed))
@@ -90,3 +96,6 @@ keepLearning hub =
         , renderAddress address == text ->
             pure (Just text)
       _ -> pure Nothing
+
+resignEvery :: Integer
+resignEvery = 120

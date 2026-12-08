@@ -67,7 +67,7 @@ No traffic but the coordinator's messages ever reaches the edge.
   router's address, which leads nowhere from inside, so the hub's view alone
   never links two devices on the same network. Every member, and every
   machine taking part (below), reports its own local candidates to the hub
-  on `Hub.Directory`, over its link to the hub and so bound to the address
+  on `Hub.Directory` or `Hub.WatchDirectory`, over its link to the hub and so bound to the address
   the tunnel authenticated: its private (RFC 1918) and link-local IPv4
   addresses and its unique local or global IPv6 addresses, each with its
   WireGuard listen port. IPv6 link-local addresses are left out, since they
@@ -563,10 +563,30 @@ and short-lived:
   - serves `Hub.Directory` to members and to the machines it declares,
     except the edge, keeping each caller's local candidates for five
     minutes and signing them into the directory it answers with;
+  - serves `Hub.WatchDirectory` to the same callers, the same directory as a
+    stream: signed and sent at once, then again the moment anything in it
+    changes for that caller (a partner's endpoint or candidates, a link alive
+    or silent, the roster's version, its own public address, the services,
+    the log drain), and every 20 s whether or not anything changed, so a
+    quiet stream means home is gone and no directory ages out. A change to a
+    member the caller may not pair with (a limited member's, below) is no
+    news to it. The caller's candidates are kept while its stream is open;
+    a caller opens the stream again, with its new candidates, on every
+    network event. `Hub.Directory` stays for the command line and for apps
+    that predate the stream;
+  - publishes the directory the edge relays the moment its content changes
+    (a member, an endpoint, a link, the roster's version, its public
+    address) and signs it afresh every two minutes, so it never ages out on
+    the edge; a failed publish is tried again on the next change or after
+    20 s;
+  - reads its WireGuard interface every 2 s for the directory's endpoints
+    and links, and acts only when they changed;
   - signs its own name, when the host gives it one
     (`services.island.agent.name`), into every directory;
   - signs the log drain (`services.island.agent.drain`), its address and its
-    X25519 and ML-KEM keys, into the directory it serves itself, and keeps a
+    X25519 and ML-KEM keys, into every directory, the one the edge relays
+    included, so a device that cannot reach home still learns where its logs
+    go, and keeps a
     file of the members' public keys and names for it. The drain is its own
     unit with its own user, on 127.0.0.1, its public keys readable by the agent and its private keys by itself alone, which the host serves at the
     drain's address: it opens a batch only under a member's key, labels the

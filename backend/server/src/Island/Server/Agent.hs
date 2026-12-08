@@ -17,7 +17,7 @@ import Island.Core.Roster (Roster (..))
 import Island.Server.Answer (keepRollingBack)
 import Island.Server.Config (Agent (..), Machine (..))
 import Island.Server.Delivery (delivery, watching)
-import Island.Server.Directory (keepLearning, keepPublishing, signingKey)
+import Island.Server.Directory (keepLearning, keepPublishing, keepSampling, signingKey)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.History (keepHistory)
 import Island.Server.Hub (Hub (..), applyMembers, openAuthority)
@@ -49,13 +49,14 @@ runAgent config journal wg = do
   pairLock <- newMVar ()
   publicEndpoint <- newTVarIO Nothing
   candidates <- newTVarIO Map.empty
+  links <- newTVarIO Map.empty
   started <- systemClock.now
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   authority <- openAuthority journal (config.state </> "ssh")
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
   let remote = Remote{host = config.coordinator, port = config.port, base, edgeward = Clear}
-      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority}
+      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority, links}
       link =
         Link
           { interface = config.interface
@@ -73,7 +74,7 @@ runAgent config journal wg = do
   running
     stop
     [Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.host = config.hubAddress, Rpc.port = config.deliver}) [Rpc.endpoint (delivery hub current)]]
-    [watching hub current, keepRotating systemClock journal wg link, keepPublishing hub current, keepLearning hub, keepRollingBack hub]
+    [watching hub current, keepRotating systemClock journal wg link, keepSampling hub, keepPublishing hub current, keepLearning hub, keepRollingBack hub]
  where
   untilKnown =
     wg.ownKey config.interface >>= \case

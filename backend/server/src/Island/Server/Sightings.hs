@@ -7,6 +7,10 @@ module Island.Server.Sightings
   , verifyDirectory
   , viewOf
   , directoryWith
+  , reportedBy
+  , shownView
+  , signedFor
+  , limitedKeys
   , reachable
   , shownTo
   , islandOf
@@ -123,7 +127,7 @@ viewOf hub held local services = do
   reported <- if local then Map.filter (\(_, _, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
   addresses <- if local then fromRight [] <$> localAddresses hub.config.interface else pure []
   port <- if local then eitherToMaybe <$> hub.wg.listenPort hub.config.interface else pure Nothing
-  drain <- if local then maybe (pure Nothing) drainedOf hub.config.drain else pure Nothing
+  drain <- maybe (pure Nothing) drainedOf hub.config.drain
   let declared = Set.fromList [machine.publicKey | machine <- hub.config.machines, machine.publicKey /= hub.config.edge.publicKey]
       approved = Set.fromList (fmap (.publicKey) members) <> Set.intersection declared (Map.keysSet reported)
       seen =
@@ -155,6 +159,12 @@ sightingOf reported publicKey endpoint = case Map.lookup publicKey reported of
 
 directoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubDirectoryRequest -> IO Wire.HubDirectoryResponse
 directoryWith hub current context request = do
+  reporter <- reportedBy hub context (request ^. #candidates) (request ^. #start)
+  shown <- shownView hub current context reporter
+  (\signed -> defMessage & #directory .~ signed) <$> signedFor hub shown
+
+reportedBy :: Hub -> Rpc.Context -> [Wire.Candidate] -> ByteString.ByteString -> IO T.Text
+reportedBy hub context offers start = do
   members <- readTVarIO hub.members
   let caller = addressOf context
       machines = [machine | machine <- hub.config.machines, machine.address /= hub.config.edge.address, machine.publicKey /= hub.config.edge.publicKey]
@@ -163,12 +173,18 @@ directoryWith hub current context request = do
           <|> (.publicKey) <$> find (\machine -> Just machine.address == caller) machines
   reporter <- maybe (Rpc.throwRpc Rpc.PermissionDenied "this call is for island members") pure key
   now <- systemClock.now
-  let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- request ^. #candidates, candidate ^. #port <= 65535]
-  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, request ^. #start, now) . Map.filter (\(_, _, at) -> now - at < 300)))
-  view <- readTVarIO current >>= \held -> viewOf hub held True (reachable (fromMaybe [] hub.config.services) (fromMaybe Map.empty hub.config.limited) caller)
-  let shown = view{seen = shownTo hub.own (fromMaybe Map.empty hub.config.limited) members reporter view.seen}
-  signed <- signView hub.signing shown >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
-  pure (defMessage & #directory .~ signed)
+  let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- offers, candidate ^. #port <= 65535]
+  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, start, now) . Map.filter (\(_, _, at) -> now - at < 300)))
+  pure reporter
+
+shownView :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> T.Text -> IO View
+shownView hub current context reporter = do
+  members <- readTVarIO hub.members
+  view <- readTVarIO current >>= \held -> viewOf hub held True (reachable (fromMaybe [] hub.config.services) (fromMaybe Map.empty hub.config.limited) (addressOf context))
+  pure view{seen = shownTo hub.own (fromMaybe Map.empty hub.config.limited) members reporter view.seen}
+
+signedFor :: Hub -> View -> IO Wire.SignedDirectory
+signedFor hub shown = signView hub.signing shown >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
 
 reachable :: [Service] -> Map.Map T.Text T.Text -> Maybe T.Text -> [Service]
 reachable services limited caller =
@@ -180,9 +196,10 @@ reachable services limited caller =
   limits = [name | (name, address) <- Map.toList limited, Just address == caller]
 
 shownTo :: T.Text -> Map.Map T.Text T.Text -> [Admitted] -> T.Text -> [Sighting] -> [Sighting]
-shownTo hub limited members reporter = partners hub keys reporter (.publicKey)
- where
-  keys = Set.fromList [member.publicKey | member <- members, member.address `elem` Map.elems limited]
+shownTo hub limited members reporter = partners hub (limitedKeys limited members) reporter (.publicKey)
+
+limitedKeys :: Map.Map T.Text T.Text -> [Admitted] -> Set.Set T.Text
+limitedKeys limited members = Set.fromList [member.publicKey | member <- members, member.address `elem` Map.elems limited]
 
 verifyDirectory :: LockPublic -> Integer -> Wire.SignedDirectory -> IO (Maybe Wire.Directory)
 verifyDirectory public now signed = do

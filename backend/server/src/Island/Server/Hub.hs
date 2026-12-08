@@ -51,6 +51,7 @@ data Hub = Hub
   , started :: Integer
   , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
   , authority :: Authority
+  , links :: TVar (Map.Map T.Text (Maybe Endpoint, Bool))
   }
 
 admittedOf :: Hub -> Wire.WatchPeersResponse -> [Admitted]
