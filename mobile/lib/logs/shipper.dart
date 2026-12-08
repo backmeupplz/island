@@ -31,11 +31,11 @@ final class Shipper {
     final encapsulated = await tunnel.kemEncapsulate(
       Uint8List.fromList(drain.kemPublicKey),
     );
-    final agreed = await tunnel.x25519(
-      private,
-      base64Encode(drain.x25519PublicKey),
+    final agreed = Uint8List.fromList(
+      await tunnel.x25519(private, base64Encode(drain.x25519PublicKey)),
     );
-    final shared = Uint8List.fromList([...encapsulated.secret, ...agreed]);
+    final secret = Uint8List.fromList(encapsulated.secret);
+    final shared = Uint8List.fromList([...secret, ...agreed]);
     try {
       return ShipRequest(
         kemCiphertext: encapsulated.ciphertext,
@@ -47,7 +47,7 @@ final class Shipper {
     } finally {
       shared.fillRange(0, shared.length, 0);
       agreed.fillRange(0, agreed.length, 0);
-      encapsulated.secret.fillRange(0, encapsulated.secret.length, 0);
+      secret.fillRange(0, secret.length, 0);
     }
   }
 
