@@ -1,11 +1,13 @@
 module Island.Server.Reach
   ( located
+  , offering
+  , locate
   , choose
   , route
   ) where
 
 import Control.Concurrent.STM (atomically, modifyTVar', readTVarIO, writeTVar)
-import Control.Monad (unless, when)
+import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight)
@@ -26,18 +28,30 @@ import Island.Server.Neighbours (Mesh (..), Tables (..), handshakes, neighbours,
 import Island.Server.Sightings (Sighting (..), sightingsOf, verifyDirectory)
 import Island.Server.Wg (Wg (..))
 import Lens.Family2 ((&), (.~), (^.))
+import Proto.Island.V1.Island qualified as Wire
 
 located :: Mesh -> IO ()
 located mesh = do
+  offered <- offering mesh
+  response <- uncurry withHub mesh.hub \remote -> remote.directory (defMessage & #candidates .~ offered & #start .~ mesh.tables.start)
+  void (locate mesh (response ^. #directory))
+
+-- | This device's candidates as a directory request carries them; its local addresses are kept for the ladder.
+offering :: Mesh -> IO [Wire.Candidate]
+offering mesh = do
   addresses <- fromRight [] <$> localAddresses mesh.interface
   port <- eitherToMaybe <$> mesh.wg.listenPort mesh.interface
   let offered = foldMap (\at -> candidatesOf mesh.island (fromIntegral at) addresses) port
   atomically (writeTVar mesh.tables.addresses addresses)
-  response <- uncurry withHub mesh.hub \remote -> remote.directory (defMessage & #candidates .~ [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- offered] & #start .~ mesh.tables.start)
+  pure [defMessage & #host .~ candidate.host & #port .~ fromIntegral candidate.port | candidate <- offered]
+
+-- | Takes a signed directory from the hub into the tables: the verified directory, or Nothing when it does not verify.
+locate :: Mesh -> Wire.SignedDirectory -> IO (Maybe Wire.Directory)
+locate mesh signed = do
   now <- systemClock.now
-  verifyDirectory mesh.signing now (response ^. #directory) >>= \case
-    Nothing -> mesh.journal.write "the hub's directory did not verify"
-    Just directory -> do
+  verifyDirectory mesh.signing now signed >>= \case
+    Nothing -> Nothing <$ mesh.journal.write "the hub's directory did not verify"
+    Just directory -> (Just directory <$) do
       let everyone = sightingsOf mesh.island directory
           sightings = [sighting | sighting <- everyone, sighting.publicKey /= mesh.own]
           listed = Map.fromList [(sighting.publicKey, sighting.candidates) | sighting <- everyone]

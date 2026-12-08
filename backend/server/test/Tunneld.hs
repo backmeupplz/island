@@ -12,7 +12,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
 import Island.Core.EdgeFilter (EdgeRule (..), filterBatch, parseEdge)
-import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage)
+import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage, touched)
 import Island.Core.Links (age, alive, changes, homeOf, named, started)
 import Island.Core.Quick (Quick (..), QuickPeer (..), keepPeers, parseQuick, renderQuick)
 import Island.Server.Tunneld.Install (renderTunnelUnit, signPolicy, tunnelUnit)
@@ -20,6 +20,7 @@ import Island.Server.Env (Journal (..))
 import Island.Server.Tunneld.Logbook (Entry (..), logLimit, newLogbook, readLog, record, setWantedBy, wantedBy)
 import Island.Server.Tunneld.Message
 import Island.Server.Tunneld.Secrets (secretDelete, secretFile, secretRead, secretWrite)
+import Island.Server.Tunneld.Wake (resumed)
 import System.IO.Temp (withSystemTempDirectory)
 
 main :: IO ()
@@ -62,6 +63,7 @@ request =
     , Log <$> word <*> Gen.text (Range.linear 0 200) Gen.unicode <*> Gen.bool
     , pure ReadLog
     , pure LastError
+    , pure Watch
     ]
 
 reply :: Gen Reply
@@ -85,6 +87,7 @@ reply =
     , Shown <$> word
     , Logged <$> Gen.text (Range.linear 0 400) Gen.unicode
     , Missed <$> Gen.maybe word
+    , pure Watching
     , Failed <$> Gen.enumBounded <*> Gen.text (Range.linear 0 60) Gen.unicode
     ]
 
@@ -118,6 +121,45 @@ prop_requests_match_the_app = withTests 1 $ property do
   assert (isLeft (decodeRequest "{\"call\":\"format\"}"))
   assert (isLeft (decodeRequest "{\"call\":\"x25519\",\"private\":\"k\"}"))
   assert (isLeft (decodeRequest "[]"))
+
+pushed :: Gen Pushed
+pushed =
+  Gen.choice
+    [ StateChanged <$> word
+    , LinkChanged <$> word <*> Gen.integral (Range.linear 0 4_000_000_000_000)
+    , pure Woke
+    , LogWritten <$> Gen.text (Range.linear 0 400) Gen.unicode
+    ]
+
+prop_the_state_and_log_events_roundtrip :: Property
+prop_the_state_and_log_events_roundtrip = withTests 300 $ property do
+  sent <- forAll pushed
+  decodePushed (encodePushed sent) === Right sent
+
+prop_events_match_the_app :: Property
+prop_events_match_the_app = withTests 1 $ property do
+  decodeRequest "{\"call\":\"watch\"}" === Right Watch
+  decodeReply "{\"reply\":\"watching\"}" === Right Watching
+  decodePushed "{\"event\":\"state\",\"state\":\"connected\"}" === Right (StateChanged "connected")
+  decodePushed "{\"event\":\"link\",\"key\":\"k=\",\"handshake\":1700000000}" === Right (LinkChanged "k=" 1_700_000_000)
+  decodePushed "{\"event\":\"wake\"}" === Right Woke
+  decodePushed "{\"event\":\"log\",\"line\":\"2026-12-08T10:00:00.000+01:00 tunnel tunnel: started\"}" === Right (LogWritten "2026-12-08T10:00:00.000+01:00 tunnel tunnel: started")
+  assert (isLeft (decodePushed "{\"event\":\"sleep\"}"))
+
+prop_logind_waking_is_a_resume :: Property
+prop_logind_waking_is_a_resume = withTests 1 $ property do
+  let signal asleep = "{\"type\":\"signal\",\"sender\":\":1.4\",\"path\":\"/org/freedesktop/login1\",\"interface\":\"org.freedesktop.login1.Manager\",\"member\":\"PrepareForSleep\",\"payload\":{\"type\":\"b\",\"data\":[" <> asleep <> "]}}"
+  assert (resumed (signal "false"))
+  assert (not (resumed (signal "true")))
+  assert (not (resumed "{\"member\":\"PrepareForShutdown\",\"payload\":{\"type\":\"b\",\"data\":[false]}}"))
+  assert (not (resumed "not json"))
+
+prop_link_and_address_changes_name_their_interface :: Property
+prop_link_and_address_changes_name_their_interface = withTests 1 $ property do
+  let announced kind = Message{kind, flags = 0, sequence = 0, port = 0, payload = ByteString.pack [2, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0]}
+  fmap (touched . announced) [16, 17, 20, 21] === replicate 4 (Just 7)
+  touched (announced 24) === Nothing
+  touched Message{kind = 16, flags = 0, sequence = 0, port = 0, payload = ByteString.pack [2, 0, 0]} === Nothing
 
 quickPeer :: Gen QuickPeer
 quickPeer =

@@ -5,6 +5,7 @@ module Island.Server.HubService
   , HubClient (..)
   , withHub
   , withHubAsRoot
+  , withHubWatching
   ) where
 
 import Data.Text qualified as T
@@ -19,3 +20,7 @@ withHub host port call = Rpc.withNativeClient Rpc.Plaintext host port (call . Rp
 withHubAsRoot :: T.Text -> Int -> (HubClient -> IO a) -> IO a
 withHubAsRoot host port call =
   Rpc.connect Rpc.defaultDialing{Rpc.source = Rpc.PrivilegedPort} (Rpc.Tcp host port) (call . Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 15)} . (`Rpc.Http2` Rpc.Grpc))
+
+-- | For a stream: no deadline, as the stream's own liveness message says the hub is still there.
+withHubWatching :: T.Text -> Int -> (HubClient -> IO a) -> IO a
+withHubWatching host port call = Rpc.withNativeClient Rpc.Plaintext host port (call . Rpc.client Rpc.defaultOptions{Rpc.deadline = Nothing})

@@ -6,17 +6,20 @@ module Island.Server.Tunneld.Serve
   ) where
 
 import Control.Concurrent (forkIO)
+import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar (newMVar, readMVar)
+import Control.Concurrent.STM (atomically, dupTChan, modifyTVar', newBroadcastTChanIO, newTVarIO, readTChan)
 import Control.Exception (IOException, SomeException, bracket, finally, try)
-import Control.Monad (forever, void, when)
+import Control.Monad (forever, unless, void, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
-import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Word (Word32)
 import GHC.Clock (getMonotonicTime)
 import Island.Server.Env (Journal (..))
 import Island.Server.Tunneld.Control (applying, choosing, stateOf, stopping)
@@ -26,7 +29,9 @@ import Island.Server.Tunneld.Device (Caller (..), Device (..), deviceCreate, dev
 import Island.Server.Tunneld.Interface (handshakesOf)
 import Island.Server.Tunneld.Logbook (Entry (..), newLogbook, readLog, record, wantedBy)
 import Island.Server.Tunneld.Message
-import Island.Server.Tunneld.Monitor (monitor, watchdog)
+import Island.Server.NetworkEvents (onInterfaceEvents)
+import Island.Server.Tunneld.Monitor (announce, currentState, monitor, watchdog)
+import Island.Server.Tunneld.Wake (onResume)
 import Island.Server.Tunneld.Secrets (secretDelete, secretRead, secretWrite)
 import Network.Socket
 import Network.Socket.ByteString (recv)
@@ -55,8 +60,16 @@ runTunneld journal settings = do
       <*> newIORef 0
       <*> newIORef (0, fromIntegral lookEvery)
       <*> newIORef Nothing
+      <*> newBroadcastTChanIO
+      <*> newTVarIO 0
+      <*> newIORef Nothing
+      <*> newIORef Map.empty
+      <*> newTVarIO False
   void (forkIO (watchdog daemon))
   void (forkIO (monitor daemon))
+  remembered <- newIORef Nothing
+  void (forkIO (onInterfaceEvents journal (changed daemon remembered)))
+  void (forkIO (onResume journal (woke daemon "the machine woke from sleep")))
   removePathForcibly settings.socket
   bracket (Network.Socket.socket AF_UNIX Stream defaultProtocol) close \listener -> do
     bind listener (SockAddrUnix settings.socket)
@@ -82,11 +95,49 @@ talk daemon connection = do
       Nothing -> pure ()
       Just body -> do
         getMonotonicTime >>= writeIORef daemon.heard
-        reply <- case decodeRequest (Lazy.fromStrict body) of
-          Left problem -> pure (Failed BadRequest problem)
-          Right request -> either (\(failure :: SomeException) -> Failed TunnelProblem (T.pack (show failure))) id <$> try (answer daemon caller request)
-        sendAll connection (frame (encodeReply reply))
-        loop caller
+        case decodeRequest (Lazy.fromStrict body) of
+          Right Watch -> watching daemon caller connection
+          decoded -> do
+            reply <- case decoded of
+              Left problem -> pure (Failed BadRequest problem)
+              Right request -> either (\(failure :: SomeException) -> Failed TunnelProblem (T.pack (show failure))) id <$> try (answer daemon caller request)
+            when (either (const False) changesState decoded) (announce daemon)
+            sendAll connection (frame (encodeReply reply))
+            loop caller
+  changesState = \case
+    Apply _ _ -> True
+    Down -> True
+    SetWanted _ -> True
+    _ -> False
+
+-- | The app's watching connection: the tunnel's state at once, then every event for this user or for all, until the
+-- app closes it.
+watching :: Daemon -> Caller -> Socket -> IO ()
+watching daemon caller connection = do
+  events <- atomically (modifyTVar' daemon.watchers (+ 1) >> dupTChan daemon.pushed)
+  state <- currentState daemon
+  let pushing = forever do
+        (to, event) <- atomically (readTChan events)
+        when (all (== caller.uid) to) (sendAll connection (frame (encodePushed event)))
+      closed = recv connection 4096 >>= \received -> unless (ByteString.null received) closed
+  void (try @IOException (sendAll connection (frame (encodeReply Watching)) >> sendAll connection (frame (encodePushed (StateChanged state))) >> race_ closed pushing))
+    `finally` (atomically (modifyTVar' daemon.watchers (subtract 1)) >> getMonotonicTime >>= writeIORef daemon.heard)
+
+-- | A link or address changed: the monitor looks at once, and a failed start is tried again now. A change to the
+-- tunnel's own interface is the helper's doing, not news of the network; any other wakes the app's chain.
+changed :: Daemon -> IORef (Maybe Word32) -> [Word32] -> IO ()
+changed daemon remembered indices = do
+  current <- fmap fromIntegral <$> ifNameToIndex (T.unpack daemon.settings.interface)
+  previous <- atomicModifyIORef' remembered \held -> (maybe held Just current, held)
+  writeIORef daemon.retry (0, fromIntegral lookEvery)
+  nudge daemon
+  unless (all (\index -> Just index `elem` [current, previous]) indices) (woke daemon "the network changed")
+
+woke :: Daemon -> T.Text -> IO ()
+woke daemon why = do
+  daemon.journal.write (why <> ": telling the app")
+  push daemon Nothing Woke
+  nudge daemon
 
 receiveFrame :: Socket -> IO (Maybe ByteString.ByteString)
 receiveFrame connection =
@@ -114,6 +165,7 @@ answer daemon caller = \case
   Log category message failed -> Done <$ record daemon.logbook Entry{uid = caller.uid, origin = "app", category, failed, message}
   ReadLog -> Logged <$> readLog daemon.logbook caller.uid
   LastError -> Missed <$> readIORef daemon.failure
+  Watch -> pure (Failed BadRequest "watch turns the connection into a stream of events")
   Running -> do
     current <- readMVar daemon.applied
     up <- ifNameToIndex (T.unpack daemon.settings.interface)
