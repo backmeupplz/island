@@ -274,7 +274,7 @@ in
           member.succeed("wg set island peer ${hubKey} endpoint 192.168.1.250:51820")
           member.wait_until_succeeds("wg show island endpoints | grep -q '${hubKey}.*192.168.1.50:51820'", timeout=90)
           member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
-          hub.wait_until_succeeds("journalctl -u island-agent | grep -q 'public address changed, asked after a network change'", timeout=30)
+          hub.wait_until_succeeds("journalctl -u island-agent | grep -q 'asking for the hub.s public address after a network change'", timeout=30)
 
       with subtest("approved members are named on the hub and reach each other directly"):
           hub.succeed(approve(laptop, laptop_key, "laptop"))

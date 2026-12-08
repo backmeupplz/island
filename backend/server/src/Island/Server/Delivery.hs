@@ -116,7 +116,7 @@ watching hub current = do
     unless (reopensAtOnce healthy (closed - opened)) do
       -- Opened again when the link to the edge handshakes or moves; a stream that failed or dropped soon is never
       -- reopened at once. The one backstop, logged, is reopenAfter seconds.
-      news <- awaitEdge hub reopenAfter
+      news <- awaitEdge hub opened reopenAfter
       unless news (hub.journal.write "no news from the link to the edge; opening the coordinator's stream again")
 
 noticeHub :: Hub -> TVar (Maybe Wire.WatchHubResponse) -> Wire.WatchPeersResponse -> IO ()

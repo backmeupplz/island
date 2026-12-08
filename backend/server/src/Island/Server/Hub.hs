@@ -104,5 +104,10 @@ reconcile hub members = do
 sampledPeers :: Hub -> IO [PeerState]
 sampledPeers hub = readTVarIO hub.sampler.latest
 
-awaitEdge :: Hub -> Integer -> IO Bool
-awaitEdge hub seconds = listen hub.sampler >>= awaitPeer seconds hub.config.edge.publicKey
+awaitEdge :: Hub -> Integer -> Integer -> IO Bool
+awaitEdge hub since seconds = do
+  listener <- listen hub.sampler
+  peers <- sampledPeers hub
+  if any (\peer -> peer.publicKey == hub.config.edge.publicKey && peer.latestHandshake >= since) peers
+    then pure True
+    else awaitPeer seconds hub.config.edge.publicKey listener

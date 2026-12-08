@@ -10,6 +10,7 @@ import Control.Exception (throwIO)
 import Control.Monad (void, when)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
+import Data.Foldable (for_)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
@@ -88,6 +89,7 @@ keepLearning hub = do
         backstop <- registerDelay (if settled then 3_600_000_000 else 60_000_000)
         reason <- atomically ((Just <$> (readTVar hub.asking >>= maybe retry pure) <* writeTVar hub.asking Nothing) `orElse` (Nothing <$ (readTVar backstop >>= check)))
         when (null reason && not settled) (hub.journal.write "the hub's public address is still unknown; asking again")
+        for_ reason \why -> when (why /= "the agent started") (hub.journal.write ("asking for the hub's public address after " <> why))
         answers <- mapConcurrently (ask fetcher) hub.config.publicAddressSources
         case answers of
           first : rest
