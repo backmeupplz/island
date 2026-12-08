@@ -10,7 +10,7 @@ import Control.Concurrent.Async (mapConcurrently_, race)
 import Control.Exception (throwIO)
 import Control.Monad (forever, replicateM_, unless, void)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (fold)
+import Data.Foldable (fold, for_)
 import Data.Map.Strict qualified as Map
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
@@ -25,9 +25,12 @@ import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Lock (LockPublic (..), Signature (..), verify)
+import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
+import Island.Server.Pinned (edgewardOf)
 import Island.Server.Reach (choose, located, route)
+import Island.Server.Rejoin (Enrolling (..), rejoinEdge)
 import Island.Server.Roster (checkTrust)
 import Island.Server.Tagged (Edgeward (..), Remote (..), briefly, calling)
 import Island.Server.Trust (trustOf)
@@ -66,6 +69,7 @@ data Pinned = Pinned
   , machines :: Map.Map T.Text T.Text
   , edgeward :: Edgeward
   , descriptor :: Maybe ByteString.ByteString
+  , enrolling :: Maybe Enrolling
   }
 
 pinnedOf :: Pins -> IO Pinned
@@ -73,7 +77,7 @@ pinnedOf = \case
   Given Flags{..} -> do
     signing <- LockPublic <$> ByteString.readFile (hubSigning </> "ed25519.pub") <*> ByteString.readFile (hubSigning </> "ml-dsa.pub")
     trusting <- readConfig trustFile >>= either (throwIO . userError . T.unpack) pure
-    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty, edgeward = Clear, descriptor = Nothing}
+    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty, edgeward = Clear, descriptor = Nothing, enrolling = Nothing}
   Described path -> do
     network <- loadNetwork path
     pure
@@ -88,6 +92,7 @@ pinnedOf = \case
         , machines = Map.fromList [(machine.publicKey, machine.address) | machine <- network.machines]
         , edgeward = if ByteString.null network.certificate then Clear else PinnedTo network.certificate
         , descriptor = Just (encodeNetwork network)
+        , enrolling = Just Enrolling{host = network.host, port = fromIntegral network.port, edgeward = edgewardOf network.certificate}
         }
 
 follow :: Journal -> Following -> IO ()
@@ -111,7 +116,9 @@ followOnce journal Following{..} = do
       link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
+      rejoin = for_ enrolling (rejoinEdge journal netlinkWg interface own edgeKey edgeBase)
       mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}
+  rejoin
   either Just (const Nothing)
     <$> race
       (maybe (forever (threadDelay maxBound)) (movedFrom tables.roster) descriptor)
@@ -124,6 +131,7 @@ followOnce journal Following{..} = do
           , forever (rollBack mesh >> threadDelay 15_000_000)
           , forever (void (trySync (catchUp trust journal hub (Just remote) tables.roster)) >> threadDelay 30_000_000)
           , keepRotating systemClock journal netlinkWg link
+          , onNetworkEvents journal rejoin
           , forever (pairWithHub mesh signing hubKey >> threadDelay (every * 1_000_000))
           ]
       )

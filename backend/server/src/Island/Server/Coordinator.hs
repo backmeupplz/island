@@ -18,7 +18,7 @@ import Island.Core.Streams (departed, entered, isCurrent, nothingSent, sending)
 import Island.Server.Caller (addressOf, invitationAddress, isLimited, logged, loggedStream, partnersOf, replacedFor, require, standingOf)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..))
-import Island.Server.Enrol (enrolWith)
+import Island.Server.Enrol (enrolWith, rejoinWith)
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.IslandService (EnrolmentServer (..), IslandServer (..))
 import Island.Server.Lockdown (dismissWith, historyWith, keepWith, membersWith, offerLockKeyWith, revokeWith, signWith)
@@ -59,7 +59,7 @@ island edge =
     }
 
 enrolment :: Edge -> EnrolmentServer
-enrolment edge = EnrolmentServer{enrol = enrolWith edge, network = networkWith edge}
+enrolment edge = EnrolmentServer{enrol = enrolWith edge, network = networkWith edge, rejoin = rejoinWith edge}
 
 watchHubWith :: Edge -> Rpc.Context -> Wire.WatchHubRequest -> (Wire.WatchHubResponse -> IO ()) -> IO ()
 watchHubWith edge context _ send = do

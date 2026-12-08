@@ -2,12 +2,14 @@ module Island.Server.Enrol
   ( enrolWith
   , throttle
   , refuse
+  , rejoinWith
   ) where
 
 import Control.Concurrent (withMVar)
 import Control.Concurrent.STM (atomically, modifyTVar', readTVar, writeTVar)
 import Control.Monad (unless, when)
 import Data.Either.Extra (eitherToMaybe)
+import Data.Foldable (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
@@ -18,6 +20,7 @@ import Island.Core.Address (Address, allocateOrdinary, fixedAt, parseAddress, re
 import Island.Core.Invite (Attempt (..), Invitation (..), redeem)
 import Island.Core.Keys (Enrolled (..), enrolled, seal, unseal)
 import Island.Core.Mesh (label)
+import Island.Core.Rejoin (Rejoin (..), checkRejoin)
 import Island.Core.Roster (Policy (..), printableName)
 import Island.Server.Caller (addressOf, limitedAddresses, poolOf, takenBy)
 import Island.Server.Config (Coordinator (..), Machine (..))
@@ -28,6 +31,7 @@ import Island.Server.Messages (validKey)
 import Island.Server.Roster (Trust (..))
 import Island.Server.Rotation (encapsulateOrFail)
 import Island.Server.Store (Store (..), Stored (..))
+import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
@@ -56,7 +60,7 @@ enrolWith edge context request = do
   everyone <- edge.store.everyone
   when (Set.member key edge.trust.policy.reservedKeys || any (\stored -> stored.publicKey == key || label stored.name == Just labelled) everyone) refuse
   address <- maybe (Rpc.throwRpc Rpc.ResourceExhausted "the island has no free address") pure (allocateFor edge everyone invitation.address)
-  let stored = Stored{publicKey = key, name, address = renderAddress address, hubKey = "", edgeKey = keys.edge, edgeBase = keys.edge, joined = now}
+  let stored = Stored{publicKey = key, name, address = renderAddress address, hubKey = "", edgeKey = keys.edge, edgeBase = keys.edge, joined = now, rejoined = 0}
   withMVar edge.writing \_ -> edge.store.admit stored
   reconcileEdge edge
   atomically (modifyTVar' edge.generation (+ 1) >> modifyTVar' edge.neighbourhood (+ 1))
@@ -64,6 +68,22 @@ enrolWith edge context request = do
   let response = membership edge stored & #kemCiphertext .~ encapsulated.ciphertext
   sealed <- seal shared "island/v1 enrol reply" (encodeMessage response)
   pure (defMessage & #sealed .~ sealed)
+
+rejoinWith :: Edge -> Rpc.Context -> Wire.RejoinRequest -> IO Wire.RejoinResponse
+rejoinWith edge _ request = do
+  now <- edge.clock.now
+  let rejoin = Rejoin{publicKey = request ^. #publicKey, issued = fromIntegral (request ^. #issuedUnix), proof = request ^. #proof}
+  taken <- withMVar edge.writing \_ -> do
+    everyone <- edge.store.everyone
+    case find (\stored -> stored.publicKey == rejoin.publicKey) everyone of
+      Just stored | Right () <- checkRejoin stored.edgeBase stored.rejoined now rejoin -> do
+        edge.store.rejoin stored.publicKey rejoin.issued
+        edge.wg.setKey edge.config.interface stored.publicKey stored.edgeBase >>= either (edge.journal.write . describeWgError) pure
+        pure (Just stored)
+      _ -> pure Nothing
+  stored <- maybe refuse pure taken
+  edge.journal.write ("the link to " <> stored.address <> " rejoined on its base key")
+  pure defMessage
 
 refuse :: IO a
 refuse = Rpc.throwRpc Rpc.PermissionDenied "enrolment refused"

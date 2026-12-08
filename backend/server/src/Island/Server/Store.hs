@@ -28,6 +28,7 @@ data MemberT f = MemberT
   , edgeKey :: C f T.Text
   , edgeBase :: C f T.Text
   , joined :: C f Int64
+  , rejoined :: C f Int64
   }
   deriving stock (Generic)
   deriving anyclass (Beamable)
@@ -102,6 +103,7 @@ islandDb =
                 , edgeKey = fieldNamed "edge_key"
                 , edgeBase = fieldNamed "edge_base"
                 , joined = fieldNamed "joined"
+                , rejoined = fieldNamed "rejoined"
                 }
       , rosters = setEntityName "rosters" <> modifyTableFields RosterT{version = fieldNamed "version", signed = fieldNamed "signed"}
       , lockOffers = setEntityName "lock_offers" <> modifyTableFields LockOfferT{fingerprint = fieldNamed "fingerprint", offered = fieldNamed "offered"}
@@ -116,6 +118,7 @@ data Stored = Stored
   , edgeKey :: T.Text
   , edgeBase :: T.Text
   , joined :: Integer
+  , rejoined :: Integer
   }
   deriving stock (Eq, Show)
 
@@ -124,6 +127,7 @@ data Store = Store
   , admit :: Stored -> IO ()
   , forget :: T.Text -> IO ()
   , rekeyEdge :: T.Text -> T.Text -> IO ()
+  , rejoin :: T.Text -> Integer -> IO ()
   , latestRoster :: IO (Maybe ByteString.ByteString)
   , earliestRoster :: IO (Maybe Word64)
   , rostersAfter :: Word64 -> IO [ByteString.ByteString]
@@ -155,6 +159,9 @@ openStore path = do
     Sqlite.execute_ connection "INSERT INTO members_next SELECT public_key, name, address, hub_key, edge_key, edge_base, joined FROM members"
     Sqlite.execute_ connection "DROP TABLE members"
     Sqlite.execute_ connection "ALTER TABLE members_next RENAME TO members"
+  settled <- Sqlite.query_ connection "SELECT name FROM pragma_table_info('members')" :: IO [Sqlite.Only T.Text]
+  unless (Sqlite.Only "rejoined" `elem` settled) do
+    Sqlite.execute_ connection "ALTER TABLE members ADD COLUMN rejoined INTEGER NOT NULL DEFAULT 0"
   Sqlite.execute_
     connection
     "DROP TABLE IF EXISTS pairs"
@@ -173,6 +180,7 @@ openStore path = do
       , admit = \stored -> beam connection (runInsert (insert islandDb.members (insertValues [toRow stored])))
       , forget = \key -> beam connection (runDelete (delete islandDb.members (\member -> member.publicKey ==. val_ key)))
       , rekeyEdge = \member key -> beam connection (runUpdate (update islandDb.members (\row -> row.edgeKey <-. val_ key) (\row -> row.publicKey ==. val_ member)))
+      , rejoin = \member issued -> beam connection (runUpdate (update islandDb.members (\row -> mconcat [row.edgeKey <-. current_ row.edgeBase, row.rejoined <-. val_ (fromIntegral issued)]) (\row -> row.publicKey ==. val_ member)))
       , latestRoster = fmap (.signed) <$> beam connection (runSelectReturningOne (select (limit_ 1 (orderBy_ (desc_ . (.version)) (all_ islandDb.rosters)))))
       , earliestRoster = fmap fromIntegral <$> beam connection (runSelectReturningOne (select (limit_ 1 (orderBy_ asc_ (fmap (.version) (all_ islandDb.rosters))))))
       , rostersAfter = \after -> fmap (.signed) <$> beam connection (runSelectReturningList (select (limit_ 64 (orderBy_ (asc_ . (.version)) (filter_ (\row -> row.version >. val_ (fromIntegral after)) (all_ islandDb.rosters))))))
@@ -211,6 +219,7 @@ fromRow row =
     , edgeKey = row.edgeKey
     , edgeBase = row.edgeBase
     , joined = fromIntegral row.joined
+    , rejoined = fromIntegral row.rejoined
     }
 
 toRow :: Stored -> MemberT Identity
@@ -223,4 +232,5 @@ toRow stored =
     , edgeKey = stored.edgeKey
     , edgeBase = stored.edgeBase
     , joined = fromIntegral stored.joined
+    , rejoined = fromIntegral stored.rejoined
     }

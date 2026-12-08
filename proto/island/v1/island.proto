@@ -244,7 +244,23 @@ service Enrolment {
   // the request carries is open; the device takes it only when its digest is
   // the one the invitation names.
   rpc Network(NetworkRequest) returns (NetworkResponse);
+
+  // An enrolled member that woke, changed network or started its tunnel puts
+  // its edge link back on its base key: the edge does the same at once.
+  // Refused unless the proof checks, issued_unix is within 60 s of the edge's
+  // clock and later than the last rejoin the edge took from that member.
+  rpc Rejoin(RejoinRequest) returns (RejoinResponse);
 }
+
+message RejoinRequest {
+  string public_key = 1;
+  int64 issued_unix = 2;
+  // HMAC-SHA256 under the member's edge base key over "island/v1 rejoin",
+  // a zero byte, the public key, a zero byte and issued_unix in decimal.
+  bytes proof = 3;
+}
+
+message RejoinResponse {}
 
 message NetworkRequest {
   // SHA-256 over "island/v1 network request", a zero byte and the
