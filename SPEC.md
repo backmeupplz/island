@@ -568,7 +568,7 @@ and short-lived:
   - signs the log drain (`services.island.agent.drain`), its address and its
     X25519 and ML-KEM keys, into the directory it serves itself, and keeps a
     file of the members' public keys and names for it. The drain is its own
-    unit with its own user, on 127.0.0.1, which the host serves at the
+    unit with its own user, on 127.0.0.1, its public keys readable by the agent and its private keys by itself alone, which the host serves at the
     drain's address: it opens a batch only under a member's key, labels the
     lines with that member's name, keeps each line's own time (lines older
     than six days, which the log store refuses, are dropped, and a time

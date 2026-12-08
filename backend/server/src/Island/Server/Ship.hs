@@ -30,7 +30,7 @@ import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
-import System.Posix.Files (ownerReadMode, ownerWriteMode, setFileMode, unionFileModes)
+import System.Posix.Files (groupExecuteMode, groupReadMode, otherExecuteMode, otherReadMode, ownerModes, ownerReadMode, ownerWriteMode, setFileMode, unionFileModes)
 
 data DrainKeys = DrainKeys
   { agreement :: X25519.SecretKey
@@ -54,6 +54,8 @@ drainKeys directory = do
     ByteString.writeFile (directory </> "x25519.key") (convert secret)
     setFileMode (directory </> "x25519.key") (ownerReadMode `unionFileModes` ownerWriteMode)
     ByteString.writeFile (directory </> "x25519.pub") (convert (X25519.toPublic secret))
+  setFileMode directory (ownerModes `unionFileModes` groupExecuteMode `unionFileModes` otherExecuteMode)
+  mapM_ (\file -> setFileMode (directory </> file) (ownerReadMode `unionFileModes` ownerWriteMode `unionFileModes` groupReadMode `unionFileModes` otherReadMode)) ["x25519.pub", "kem.pub"]
   agreement <- (maybeCryptoError . X25519.secretKey <=< eitherToMaybe) <$> try @IOException (ByteString.readFile (directory </> "x25519.key"))
   kem <- (decapsulationFrom <=< eitherToMaybe) <$> try @IOException (ByteString.readFile (directory </> "kem.key"))
   pure (maybe (Left ("the drain's keys in " <> T.pack directory <> " could not be read")) Right (DrainKeys <$> agreement <*> kem))

@@ -802,7 +802,7 @@ in
           ExecStart = "${cfg.agent.package}/bin/island-agent drain ${drainConfig}";
           DynamicUser = true;
           StateDirectory = "island-drain";
-          StateDirectoryMode = "0700";
+          StateDirectoryMode = "0711";
           RestrictAddressFamilies = [
             "AF_INET"
             "AF_INET6"
