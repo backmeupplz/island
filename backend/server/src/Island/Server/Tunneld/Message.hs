@@ -16,7 +16,6 @@ module Island.Server.Tunneld.Message
   , Pushed (..)
   , encodePushed
   , decodePushed
-  , linkAt
   ) where
 
 import Data.Aeson (FromJSON (..), Object, ToJSON (..), Value, object, withObject, withText, (.:), (.:?), (.=))
@@ -296,6 +295,3 @@ decodePushed body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither pars
       "wake" -> pure Woke
       "log" -> LogWritten <$> fields .: "line"
       other -> fail ("no such event: " <> T.unpack other)
-
-linkAt :: T.Text -> Integer -> Pushed
-linkAt key seconds = LinkChanged key (seconds * 1000)

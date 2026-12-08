@@ -141,7 +141,7 @@ prop_events_match_the_app = withTests 1 $ property do
   decodeRequest "{\"call\":\"watch\"}" === Right Watch
   decodeReply "{\"reply\":\"watching\"}" === Right Watching
   decodePushed "{\"event\":\"state\",\"state\":\"connected\"}" === Right (StateChanged "connected")
-  encodePushed (linkAt "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=" 1_796_733_575) === "{\"event\":\"link\",\"handshake\":1796733575000,\"key\":\"wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=\"}"
+  encodePushed (LinkChanged "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=" 1_796_733_575) === "{\"event\":\"link\",\"handshake\":1796733575,\"key\":\"wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=\"}"
   decodePushed "{\"event\":\"wake\"}" === Right Woke
   decodePushed "{\"event\":\"log\",\"line\":\"2026-12-08T10:00:00.000+01:00 tunnel tunnel: started\"}" === Right (LogWritten "2026-12-08T10:00:00.000+01:00 tunnel tunnel: started")
   assert (isLeft (decodePushed "{\"event\":\"sleep\"}"))

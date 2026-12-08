@@ -742,8 +742,8 @@ Pure core first, tested on its own:
     connection into the helper's events, the ones the other platforms push
     on `island/events`: the tunnel's state at once and whenever it changes
     (`state`), the current handshake of each link at once and every new
-    handshake or link going silent (`link`, in Unix milliseconds as the
-    `handshakes` call answers, to the tunnel's owner only, from
+    handshake or link going silent (`link`, in Unix seconds, which the app
+    turns into milliseconds; to the tunnel's owner only, from
     the helper's one WireGuard sampler, every five seconds), `wake` when
     logind sends `PrepareForSleep(false)` (followed with `busctl monitor`,
     matched to logind's own name) or netlink reports a link or address

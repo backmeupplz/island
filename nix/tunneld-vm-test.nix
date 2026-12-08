@@ -133,7 +133,7 @@ in
               member.wait_until_succeeds("grep -qF '\"event\":\"state\"' /tmp/events", timeout=10)
               assert pushed()[0] == {"event": "state", "state": "connected"}, pushed()
               member.wait_until_succeeds("grep -qF '${hubKey}' /tmp/events", timeout=10)
-              assert any(event["event"] == "link" and event["key"] == "${hubKey}" and event["handshake"] > 1_000_000_000_000 for event in pushed()), pushed()
+              assert any(event["event"] == "link" and event["key"] == "${hubKey}" and 1_000_000_000 < event["handshake"] < 1_000_000_000_000 for event in pushed()), pushed()
               assert not any(event["event"] == "wake" for event in pushed()), pushed()
               member.succeed("ip link add probe type dummy && ip link set probe up")
               member.wait_until_succeeds("grep -qF '\"event\":\"wake\"' /tmp/events", timeout=5)
