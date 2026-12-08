@@ -14,7 +14,6 @@ module Island.Server.Edge
 import Control.Concurrent (MVar, newMVar, threadDelay, withMVar)
 import Control.Concurrent.STM (TMVar, TVar, atomically, modifyTVar', newTVarIO, readTVar, writeTVar)
 import Control.Monad (forever, when, (>=>))
-import Data.Bits (testBit)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (find, for_)
 import Data.Int (Int64)
@@ -169,14 +168,10 @@ healMembers :: Edge -> IO ()
 healMembers edge = withMVar edge.writing \_ -> do
   now <- edge.clock.now
   everyone <- edge.store.everyone
-  keys <- edge.wg.presharedKeys edge.config.interface
   states <- edge.wg.peers edge.config.interface
   for_ everyone \stored -> for_ (either (const Nothing) (find (\state -> state.publicKey == stored.publicKey)) states) \state -> do
-    let current = either (const Nothing) (Map.lookup stored.publicKey) keys
-        silent = now - (if state.latestHandshake == 0 then stored.joined else state.latestHandshake) > 300
-        settle key = edge.wg.setKey edge.config.interface stored.publicKey key >>= either (edge.journal.write . describeWgError) pure
-    when (stored.edgeKey /= stored.edgeBase) do
-      when silent (settle (if testBit now 6 then stored.edgeBase else stored.edgeKey))
-      when (not silent && current == Just stored.edgeBase) do
-        edge.store.rekeyEdge stored.publicKey stored.edgeBase
-        edge.journal.write ("the link to " <> stored.address <> " healed on its base key")
+    let heard = stored.joined `max` state.latestHandshake `max` stored.rejoined
+    when (stored.edgeKey /= stored.edgeBase && now - heard > 600) do
+      edge.wg.setKey edge.config.interface stored.publicKey stored.edgeBase >>= either (edge.journal.write . describeWgError) pure
+      edge.store.rekeyEdge stored.publicKey stored.edgeBase
+      edge.journal.write ("the link to " <> stored.address <> " was silent for 10 minutes with no rejoin: it is back on its base key")

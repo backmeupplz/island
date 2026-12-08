@@ -68,6 +68,7 @@ runAgent config journal wg = do
           , baseIsFallback = True
           , pending = Just (config.state </> "edge-pending")
           , edgeward = Clear
+          , enrolment = Nothing
           }
   readTVarIO current >>= mapM_ (\held -> keepHistory hub held >> applyMembers hub held.roster.members)
   when (T.null base) (journal.write "the edge's pre-shared key file is not readable: the coordinator will refuse the hub")

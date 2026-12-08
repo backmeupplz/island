@@ -23,7 +23,7 @@ import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
 import Island.Server.Kernel (netlinkWg)
-import Island.Server.Link (Link (..), keepRotating)
+import Island.Server.Link (Enrolling (..), Link (..), keepRotating, rejoinEdge)
 import Island.Server.Lock (LockPublic (..), Signature (..), verify)
 import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, handshakeOf, identityKey, meet, newTables, pairNeighbours, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
@@ -66,6 +66,7 @@ data Pinned = Pinned
   , machines :: Map.Map T.Text T.Text
   , edgeward :: Edgeward
   , descriptor :: Maybe ByteString.ByteString
+  , enrolAt :: Maybe (T.Text, Int)
   }
 
 pinnedOf :: Pins -> IO Pinned
@@ -73,7 +74,7 @@ pinnedOf = \case
   Given Flags{..} -> do
     signing <- LockPublic <$> ByteString.readFile (hubSigning </> "ed25519.pub") <*> ByteString.readFile (hubSigning </> "ml-dsa.pub")
     trusting <- readConfig trustFile >>= either (throwIO . userError . T.unpack) pure
-    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty, edgeward = Clear, descriptor = Nothing}
+    pure Pinned{host, port, hubKey, edgeKey, signing, trusting, prefix = 24, machines = Map.empty, edgeward = Clear, descriptor = Nothing, enrolAt = Nothing}
   Described path -> do
     network <- loadNetwork path
     pure
@@ -88,6 +89,7 @@ pinnedOf = \case
         , machines = Map.fromList [(machine.publicKey, machine.address) | machine <- network.machines]
         , edgeward = if ByteString.null network.certificate then Clear else PinnedTo network.certificate
         , descriptor = Just (encodeNetwork network)
+        , enrolAt = Just (network.host, fromIntegral network.port)
         }
 
 follow :: Journal -> Following -> IO ()
@@ -108,10 +110,11 @@ followOnce journal Following{..} = do
   own <- netlinkWg.ownKey interface >>= either (throwIO . userError . T.unpack . describeWgError) pure
   tables <- newTables
   let remote = Remote{host, port, base = edgeBase, edgeward}
-      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward}
+      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{host = at, port = on, own}) <$> enrolAt}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
       mesh = Mesh{journal, wg = netlinkWg, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}
+  rejoinEdge journal netlinkWg link
   either Just (const Nothing)
     <$> race
       (maybe (forever (threadDelay maxBound)) (movedFrom tables.roster) descriptor)

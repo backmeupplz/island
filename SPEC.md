@@ -197,8 +197,8 @@ No traffic but the coordinator's messages ever reaches the edge.
 - **`Island`**, on the edge's island address: over TLS pinned to the edge's
   certificate for the apps, in plaintext on the next port for the hub's agent
   alone, and on a root-only unix socket for the edge's own command line.
-- **`Enrolment`**, the one call a device makes before it is a member, on the
-  edge's public address.
+- **`Enrolment`**, the calls a device makes before it is a member, and its
+  `Rejoin` (below), on the edge's public address.
 - **`Hub`**, served by the hub's agent on the hub's island address: members
   deliver signed rosters straight to the hub, so the edge cannot hold back a
   removal.
@@ -496,10 +496,23 @@ and short-lived:
   derives the next key from the secret and its base (salt = base,
   `island/v1 rotate edge`). `Confirm` puts it on the edge's side. The
   ephemeral key is dropped. A device that never hears the confirmation keeps
-  the previous key as a fallback; when a link stays silent, both ends fall
-  back to the base, and the edge adopts it once a handshake succeeds on it.
-  A link counts as silent only from a real reading: a peer the tunnel has just
-  (re)created gets 200 seconds to handshake before its key moves.
+  the previous key as a fallback; when a link stays silent, the device falls
+  back to the base. A link counts as silent only from a real reading: a peer
+  the tunnel has just (re)created gets 200 seconds to handshake before its key
+  moves.
+- **Rejoin.** A device that starts its tunnel, wakes or changes network calls
+  `Enrolment.Rejoin` on the edge's public enrolment address (it needs no
+  tunnel) and, once the edge answers, puts its edge link on its base key. The
+  request carries the device's public key, the unix time and an HMAC-SHA256
+  under its edge base key over `island/v1 rejoin`, a zero byte, the public
+  key, a zero byte and the time in decimal. The edge takes it only from an
+  enrolled member whose proof checks, issued within 60 seconds of the edge's
+  clock and later than the last rejoin it took from that member (kept with
+  the member, so a restart does not reopen a replay); it puts the link on the
+  base key at once and journals it, and the next rotation moves it off the
+  base as usual. The edge's one backstop: a member's link silent for 10
+  minutes with no rejoin goes back on its base key, journalled when it fires.
+  The edge never cycles keys on a timer.
 - **Pairs.** Members pair with the hub at once and every two minutes after,
   and again whenever the hub link goes quiet; members pair with each other
   the same way. The new key comes from ML-KEM between the two ends. Each
@@ -513,7 +526,7 @@ and short-lived:
   the command-line member.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
-  trust file or the network file its join saved, every endpoint only from the hub's signed directory.
+  trust file or the network file its join saved, every endpoint only from the hub's signed directory. Started from a network file, it rejoins the edge on start, before pairing with home, and again a second after each burst of link or address changes the kernel reports (rtnetlink).
 - **Machines.** Links between the operator's machines keep the pre-shared keys
   written on each machine, which never crossed a network.
 
