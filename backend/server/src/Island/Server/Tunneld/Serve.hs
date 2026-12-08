@@ -3,6 +3,7 @@ module Island.Server.Tunneld.Serve
   , runTunneld
   , ask
   , receiveFrame
+  , watchEvents
   ) where
 
 import Control.Concurrent (forkIO)
@@ -16,6 +17,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
+import Data.Foldable (traverse_)
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -67,7 +69,7 @@ runTunneld journal settings = do
       <*> newTVarIO False
   void (forkIO (watchdog daemon))
   void (forkIO (monitor daemon))
-  remembered <- newIORef Nothing
+  remembered <- ifNameToIndex (T.unpack settings.interface) >>= newIORef . fmap fromIntegral
   void (forkIO (onInterfaceEvents journal (changed daemon remembered)))
   void (forkIO (onResume journal (woke daemon "the machine woke from sleep")))
   removePathForcibly settings.socket
@@ -116,11 +118,15 @@ watching :: Daemon -> Caller -> Socket -> IO ()
 watching daemon caller connection = do
   events <- atomically (modifyTVar' daemon.watchers (+ 1) >> dupTChan daemon.pushed)
   state <- currentState daemon
-  let pushing = forever do
+  owner <- fmap (.owner) <$> readMVar daemon.applied
+  known <- if owner == Just caller.uid then Map.toList <$> readIORef daemon.handshook else pure []
+  let send = sendAll connection . frame
+      pushing = forever do
         (to, event) <- atomically (readTChan events)
-        when (all (== caller.uid) to) (sendAll connection (frame (encodePushed event)))
+        when (all (== caller.uid) to) (send (encodePushed event))
       closed = recv connection 4096 >>= \received -> unless (ByteString.null received) closed
-  void (try @IOException (sendAll connection (frame (encodeReply Watching)) >> sendAll connection (frame (encodePushed (StateChanged state))) >> race_ closed pushing))
+      opening = send (encodeReply Watching) >> traverse_ (send . encodePushed) (StateChanged state : fmap (uncurry LinkChanged) known)
+  void (try @IOException (opening >> race_ closed pushing))
     `finally` (atomically (modifyTVar' daemon.watchers (subtract 1)) >> getMonotonicTime >>= writeIORef daemon.heard)
 
 -- | A link or address changed: the monitor looks at once, and a failed start is tried again now. A change to the
@@ -201,3 +207,21 @@ ask path body =
       Left failure -> pure (Left (T.pack (show failure)))
       Right Nothing -> pure (Left "the helper closed the connection")
       Right (Just reply) -> pure (Right (Lazy.fromStrict reply))
+
+-- | Opens a watching connection and hands over each event the helper pushes, until it closes the connection.
+watchEvents :: FilePath -> (Lazy.ByteString -> IO ()) -> IO (Either T.Text ())
+watchEvents path each =
+  try @IOException
+    ( bracket (Network.Socket.socket AF_UNIX Stream defaultProtocol) close \connection -> do
+        connect connection (SockAddrUnix path)
+        sendAll connection (frame (encodeRequest Watch))
+        receiveFrame connection >>= \case
+          Just reply | decodeReply (Lazy.fromStrict reply) == Right Watching -> do
+            let go = receiveFrame connection >>= traverse_ (\event -> each (Lazy.fromStrict event) >> go)
+            Right <$> go
+          Just reply -> pure (Left (T.pack (show reply)))
+          Nothing -> pure (Left "the helper closed the connection")
+    )
+    >>= \case
+      Left failure -> pure (Left (T.pack (show failure)))
+      Right outcome -> pure outcome

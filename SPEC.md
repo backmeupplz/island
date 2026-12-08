@@ -722,7 +722,18 @@ Pure core first, tested on its own:
     methods. It also does the app's X25519, ML-KEM and lock-key work, and
     hands DNS to systemd-resolved for every domain. Only members of the
     group `island` reach it; `island tunneld install` sets it up as a
-    hardened unit with `CAP_NET_ADMIN` alone.
+    hardened unit with `CAP_NET_ADMIN` alone. A `watch` call turns the
+    connection into the helper's events, the ones the other platforms push
+    on `island/events`: the tunnel's state at once and whenever it changes
+    (`state`), the current handshake of each link at once and every new
+    handshake or link going silent (`link`, to the tunnel's owner only, from
+    the helper's one WireGuard sampler, every five seconds), `wake` when
+    logind sends `PrepareForSleep(false)` (followed with `busctl monitor`,
+    matched to logind's own name) or netlink reports a link or address
+    change on any interface but the tunnel's own, and each line the helper
+    writes to that user's log (`log`). A network change also has the helper
+    look at the tunnel at once and try a failed start again now. An app
+    holding a watching connection counts as speaking to the helper.
 
   Nothing of WireGuard is reimplemented.
 - **The push:**
@@ -832,8 +843,18 @@ so members on its network reach it without the hub:
 
 - It reads the network descriptor from a file on the machine; its key must
   be among the descriptor's machines. It verifies the roster from the
-  descriptor's pins, reading it from `Hub.History`, and calls
-  `Hub.Directory` every thirty seconds with its own candidates.
+  descriptor's pins, reading it from `Hub.History` whenever a directory
+  shows a newer roster. It holds `Hub.WatchDirectory` with its own
+  candidates, and opens it again with its new candidates on every netlink
+  link or address change; a stream silent for three liveness intervals
+  (60 s) is taken as ended, and one that ended is opened again at once when
+  it served and lasted 30 s, and otherwise when its link to the hub
+  handshakes or moves or the network changes, with a logged 30-second
+  backstop.
+- It re-routes when the directory stream brings a directory or its one
+  WireGuard sampler publishes a transition, never on a fixed interval: the
+  only waits are deadlines its own state holds (a candidate's trial running
+  out, and a new pair key that no handshake followed within 180 s).
 - Members learn that it takes part only from the hub's directory, which
   lists a declared machine while it reports. They then offer it a pair key
   directly, on `Machine.Pair` at its island address and the hub's port for
@@ -1304,7 +1325,11 @@ Settled trade-offs, so reviews do not reopen them:
   running digest and the resolver come back; the edge filter lets the
   member reach only the edge's service port and lets the edge open nothing
   on the member; lock keys sign only when polkit says yes for that reason;
-  seeds sign without polkit; a silent app loses its neighbours.
+  seeds sign without polkit; a silent app loses its neighbours; a watching
+  connection gets the tunnel's state, the hub's link, a `wake` for a new
+  network interface and none for the tunnel's own, the helper's log lines,
+  and `connecting` then `connected` when the interface goes away and comes
+  back.
 
 ## Layout
 

@@ -35,7 +35,7 @@ import System.Process (readProcessWithExitCode)
 
 monitor :: Daemon -> IO ()
 monitor daemon = forever do
-  try @SomeException (look daemon >> announce daemon) >>= either (\failure -> daemon.journal.write ("looking at the tunnel failed: " <> T.pack (show failure))) pure
+  try @SomeException (announce daemon >> look daemon >> announce daemon) >>= either (\failure -> daemon.journal.write ("looking at the tunnel failed: " <> T.pack (show failure))) pure
   sampled <- registerDelay (lookEvery * 1_000_000)
   atomically ((readTVar daemon.nudged >>= check) `orElse` (readTVar sampled >>= check))
   atomically (writeTVar daemon.nudged False)
