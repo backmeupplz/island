@@ -506,7 +506,8 @@ object Island : Tunnel {
         val now = System.currentTimeMillis()
         val edge = keptEdge()
         val heard = config.peers.associate { it.publicKey.toBase64() to (statistics.peer(it.publicKey)?.latestHandshakeEpochMillis ?: 0L) }
-        val (after, transitions) = Sampler.sample(now, heard.map { (key, at) -> Sampler.Peer(key, at) }, seen)
+        val before = seen
+        val (after, transitions) = Sampler.sample(now, heard.map { (key, at) -> Sampler.Peer(key, at) }, before)
         seen = after
         val names = config.peers.associate { it.publicKey.toBase64() to "${role(it, config, edge)} ${it.publicKey.toBase64().take(8)}" }
         transitions.forEach { transition ->
@@ -517,11 +518,7 @@ object Island : Tunnel {
                 else -> Unit
             }
         }
-        transitions
-            .filter { it is Sampler.Transition.Handshook || it is Sampler.Transition.Silent }
-            .map { it.key }
-            .distinct()
-            .forEach { key -> Pushes.link(key, heard[key] ?: 0L) }
+        Sampler.pushes(before, after, transitions).forEach { (key, handshake) -> Pushes.link(key, handshake) }
         val ages = config.peers.map { peer -> "${names[peer.publicKey.toBase64()]} ${age(heard[peer.publicKey.toBase64()] ?: 0L, now)}" }
         if (now - agesLogged >= AGES_EVERY) {
             agesLogged = now
