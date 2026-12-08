@@ -812,7 +812,9 @@ Pure core first, tested on its own:
     one `events` request the app keeps open at it, which the extension
     answers the moment it has a push and otherwise empty after 20 s (the
     stream's liveness), so the app asks again; one request is held at a time,
-    a new one answering the old empty. When the running extension does not answer that
+    a new one answering the old empty. A held request counts as the app speaking until
+    it is answered, across a sleep too, so a Mac waking after a long sleep
+    keeps its neighbours. When the running extension does not answer that
     request (one started before an update), the plugin itself reads its
     handshakes every five seconds, passing on only what changed, and asks for
     its pushes again with each read until it answers. The extension's one sampler reads its handshakes every five

@@ -587,6 +587,7 @@ final class Pushes: NSObject, FlutterStreamHandler {
     private var manager: NETunnelProviderManager?
     private var session: NETunnelProviderSession?
     private var listening = false
+    private var asks = 0
     private var lastState: String?
     private var generation = 0
     private var reading: DispatchSourceTimer?
@@ -662,6 +663,10 @@ final class Pushes: NSObject, FlutterStreamHandler {
         if [.connected, .reasserting].contains(pushed.status) {
             listen()
         } else {
+            // A request held by an extension that went away may never be
+            // answered: forget it, so the next connect asks again.
+            listening = false
+            asks += 1
             unread()
         }
     }
@@ -679,7 +684,8 @@ final class Pushes: NSObject, FlutterStreamHandler {
             return
         }
         listening = true
-        let asked = generation
+        asks += 1
+        let asked = (generation, asks)
         let done = { [weak self] (data: Data?) in
             DispatchQueue.main.async {
                 guard let self else {
@@ -689,7 +695,7 @@ final class Pushes: NSObject, FlutterStreamHandler {
                 for event in events ?? [] {
                     self.sink?(event)
                 }
-                guard self.generation == asked else {
+                guard self.generation == asked.0, self.asks == asked.1 else {
                     return
                 }
                 self.listening = false

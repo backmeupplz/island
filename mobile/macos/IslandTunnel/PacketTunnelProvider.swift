@@ -166,7 +166,10 @@ extension PacketTunnelProvider {
                 return
             }
             if let listener = self.listener, Date().timeIntervalSince(self.listenerSince) >= Self.listenerHeld {
+                // The app was listening until now: a held request is the app
+                // speaking, also across a sleep, so its answer moves lastHeard.
                 self.listener = nil
+                self.lastHeard = Date()
                 listener(Data("[]".utf8))
             }
             self.dropNeighboursIfAlone()
@@ -260,6 +263,7 @@ extension PacketTunnelProvider {
         }
         pushes = []
         self.listener = nil
+        lastHeard = Date()
         listener(data)
     }
 
