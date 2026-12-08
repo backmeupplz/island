@@ -88,6 +88,7 @@ String startedAfresh() {
 String described(Object error) => switch (error) {
   GrpcError(:final message, :final codeName) => message ?? codeName,
   PlatformException(:final message, :final code) => message ?? code,
+  Exception() => "$error",
   _ => "${error.runtimeType}",
 };
 

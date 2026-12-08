@@ -64,11 +64,18 @@ final logShipping = Store<String?>.accum((ctx) {
               return after;
             },
           );
+          if (ctx.current != null) {
+            note(ctx, "follow", "logs reach home");
+          }
           yield null;
         } on Object catch (error) {
-          yield described(error);
+          final reason = described(error);
+          if (reason != ctx.current) {
+            note(ctx, "follow", "logs could not be sent: $reason", error: true);
+          }
+          yield reason;
         }
       }
     }, concurrency: Concurrency.drop);
-  return null;
+  return "not yet sent";
 }, debugLabel: "logShipping");
