@@ -23,7 +23,7 @@ import Island.Core.Streams (reopenAfter, reopensAtOnce)
 import Island.Server.Catchup (catchUp, movedFrom)
 import Island.Server.Config (Trusting (..))
 import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
-import Island.Server.HubService (HubClient (..), withHubWatching)
+import Island.Server.HubService (HubClient (..), withHub, withHubWatching)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.MachinePairs (machineServer)
 import Island.Server.Neighbours (Mesh (..), Tables (..), forget, newTables, prune, rollBack)
@@ -105,8 +105,9 @@ takePart journal serving stop network = do
   readIORef moved
 
 {- | Home's directory stream: opened on start, and again with this machine's new candidates on every network event.
-A stream that served and lasted is opened again at once; one that failed waits for the link to the hub to come alive
-or move, or for a network event. The one backstop, logged, is reopenAfter seconds.
+A stream that served and lasted is opened again at once; one that served nothing asks Hub.Directory once (a hub
+without the stream) and waits for the link to the hub to come alive or move, or for a network event. The one
+backstop, logged, is reopenAfter seconds.
 -}
 watchDirectory :: Mesh -> Sampler -> TVar Bool -> TVar Bool -> IO ()
 watchDirectory mesh sampler changed news = forever do
@@ -114,14 +115,14 @@ watchDirectory mesh sampler changed news = forever do
   offered <- offering mesh
   served <- newTVarIO (0 :: Int)
   opened <- systemClock.now
-  let request = defMessage & #candidates .~ offered & #start .~ mesh.tables.start
-      taken response =
-        locate mesh (response ^. #directory) >>= traverse_ \directory -> do
+  let taken signed =
+        locate mesh signed >>= traverse_ \directory -> do
           held <- readTVarIO mesh.tables.roster
           when (maybe 0 (.roster.version) held < directory ^. #rosterVersion) do
             trySync (catchUp mesh.trust mesh.journal mesh.hub Nothing mesh.tables.roster) >>= either (\failure -> mesh.journal.write ("the roster was not read: " <> T.pack (show failure))) pure
-          atomically (modifyTVar' served (+ 1) >> writeTVar news True)
-      stream = uncurry withHubWatching mesh.hub \hub -> hub.watchDirectory request taken
+          atomically (writeTVar news True)
+      stream = uncurry withHubWatching mesh.hub \hub -> hub.watchDirectory (defMessage & #candidates .~ offered & #start .~ mesh.tables.start) \response -> atomically (modifyTVar' served (+ 1)) >> taken (response ^. #directory)
+      once = uncurry withHub mesh.hub \hub -> hub.directory (defMessage & #candidates .~ offered & #start .~ mesh.tables.start) >>= taken . (^. #directory)
   outcome <- race (atomically (readTVar changed >>= check)) (race (quiet served) (trySync stream))
   closed <- systemClock.now
   healthy <- (> 0) <$> readTVarIO served
@@ -131,6 +132,7 @@ watchDirectory mesh sampler changed news = forever do
       mesh.journal.write ("home's directory stream ended: " <> either (const "it went quiet") (either (T.pack . show) (const "closed")) ended)
       unless (reopensAtOnce healthy (closed - opened)) do
         listener <- listen sampler
+        unless healthy (trySync once >>= either (\failure -> mesh.journal.write ("the hub's directory was not read: " <> T.pack (show failure))) pure)
         backstop <- registerDelay (fromIntegral reopenAfter * 1_000_000)
         let waiting =
               atomically ((Just <$> heard listener) `orElse` (Nothing <$ (readTVar changed >>= check)) `orElse` (Just [] <$ (readTVar backstop >>= check))) >>= \case

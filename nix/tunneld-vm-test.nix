@@ -149,6 +149,7 @@ in
               member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
               assert sum(1 for event in pushed() if event["event"] == "wake") == woken, pushed()
               member.succeed("systemctl stop watcher")
+              member.fail("journalctl -u island-tunnel | grep -qF 'sleep signals are not watched'")
 
           with subtest("the edge filter lets out only the coordinator's port and lets in only its replies"):
               member.succeed("nft list table ip island | grep -q 'iifname \"island\"'")
