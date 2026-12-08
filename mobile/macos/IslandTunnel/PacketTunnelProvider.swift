@@ -34,6 +34,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var lastHeard = Date()
     private var sampler: DispatchSourceTimer?
     private var backstop: DispatchSourceTimer?
+    private var backstopSpent: Set<String>?
     private var logSource: DispatchSourceFileSystemObject?
     private var logRead: UInt64 = 0
     private var logPartial = Data()
@@ -189,11 +190,19 @@ extension PacketTunnelProvider {
     // home or the edge goes silent, disarmed when both are alive again. It
     // fires only if pairing and rejoining left one silent for ten minutes,
     // and then sets the whole tunnel again so every handshake starts over.
+    // It fires once: only a link going silent again arms it again.
     private func guardSilence(_ silent: [String]) {
         guard !silent.isEmpty else {
             backstop?.cancel()
             backstop = nil
+            backstopSpent = nil
             return
+        }
+        if let spent = backstopSpent {
+            backstopSpent = spent.intersection(silent)
+            guard !Set(silent).isSubset(of: spent) else {
+                return
+            }
         }
         guard backstop == nil else {
             return
@@ -213,6 +222,7 @@ extension PacketTunnelProvider {
             guard !still.isEmpty else {
                 return
             }
+            self.backstopSpent = Set(still)
             let why = "\(still.joined(separator: " and ")) silent for ten minutes"
             IslandLog.record(.watchdog, "\(why): setting the whole tunnel again")
             self.update(running, text: self.runningText, why: why) {}

@@ -539,7 +539,9 @@ and short-lived:
   the apps a failed pairing with a neighbour or machine is tried again on
   the next event that could make it succeed: a network change, the edge
   naming the neighbour again, or its link coming alive, with one backstop
-  try a minute later if none comes. A failed pairing with home is tried
+  try a minute later if none comes; when that try fails too, the next such
+  event (or the two-minute pairing) tries again and only it arms a backstop
+  again. A failed pairing with home is tried
   again likewise when either link comes alive, and at the next two-minute
   pairing. The command-line member tries a failed pairing again after 5,
   10, 20, 40 and then every 60 seconds until it succeeds.
@@ -754,7 +756,10 @@ Pure core first, tested on its own:
     it link by link from what it holds, or from its pins.
   - It reopens the stream when the network changes, and when it broke, also
     on a rejoin or the edge link coming alive, with one backstop reopen a
-    minute after it broke.
+    minute after it broke. When the stream that reopen made breaks before
+    it delivers anything, the app waits for one of those events; a stream
+    that delivered a message has finished its chain, so its next break arms
+    the backstop again.
   - It holds home's directory stream (`Hub.WatchDirectory`) with its local
     candidates, opened when the tunnel starts or the device is approved and
     again on every network event, and when home's link comes back. Each
@@ -764,7 +769,10 @@ Pure core first, tested on its own:
     the same events and once a minute.
 - **On events.** The app acts when something happens, never on a clock but
   the ones `docs/reactive.md` keeps: the two-minute rotation and pairing,
-  the directory stream's liveness, and one backstop per chain.
+  the directory stream's liveness, and one backstop per chain. A backstop
+  fires once: when what it tried fails again, the chain waits for its next
+  event, which may arm one backstop again; a backstop never arms another,
+  so a chain that keeps failing with no event is quiet after one try.
   - **The wake chain.** When the tunnel starts, the device wakes or its
     network changes, the app at once and in this order rejoins the edge,
     pairs with home, reopens home's directory stream with its new
@@ -786,6 +794,18 @@ Pure core first, tested on its own:
     its handshakes and running configuration too, passing on only what
     changed. It stops for good once the platform answers that it pushes;
     nothing else in the app reads the tunnel on a timer.
+    On Linux the app reads these from the helper's `watch` connection on
+    `/run/island/tunnel.sock`: `pushes` is true when a `watch` call answers
+    `watching` (that connection is then closed), and false when it answers
+    an error (an older helper) or the helper is missing. The events are the
+    frames after the `watching` reply, each decoded as a `TunnelEvent`; the
+    helper sends a link's handshake in Unix seconds and the app turns it
+    into milliseconds (0 stays 0); an unknown frame is skipped. Cancelling
+    closes the connection. When the connection ends or fails (the helper
+    restarted), the app goes back to reading the tunnel every five seconds
+    and asks `pushes` again with each read until it answers true, then
+    watches again; the helper sends the state and every link at once on a
+    new watch, so nothing is missed.
     On macOS the plugin pushes: the tunnel's state from
     `NEVPNStatusDidChange`, the Mac's wake from
     `NSWorkspace.didWakeNotification`, and what the extension sees through
@@ -824,7 +844,8 @@ Pure core first, tested on its own:
   choice. While island is on, a tunnel stopped by anything but switching off is
   started again the moment the app learns it stopped, and while that keeps
   failing again on each network change, wake or change of the tunnel's
-  state, with one backstop attempt a minute after the last, each attempt
+  state, with one backstop attempt a minute after a failure that no such
+  event followed; a failed backstop attempt waits for the next event, each attempt
   logged with the system's reason; an apply that failed is retried the same
   way. The screen says "starting" only while an attempt is under way, and
   otherwise shows the error and when the backstop comes. On Linux
@@ -838,7 +859,8 @@ Pure core first, tested on its own:
   the log. On macOS the extension keeps the same one backstop itself, so it
   holds with the app quit: armed when home or the edge goes silent and
   disarmed when both are alive, it sets the whole tunnel again only if one
-  of them is still silent ten minutes later, logged under `watchdog`.
+  of them is still silent ten minutes later, logged under `watchdog`, and
+  arms again only when one of them goes silent anew.
 - **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
