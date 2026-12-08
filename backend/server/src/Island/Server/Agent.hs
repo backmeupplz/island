@@ -76,7 +76,7 @@ runAgent config journal wg = do
   running
     stop
     [Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.host = config.hubAddress, Rpc.port = config.deliver}) [Rpc.endpoint (delivery hub current)]]
-    [watching hub current, keepRotating systemClock journal wg link, keepSampling hub, keepPublishing hub current, keepLearning hub, keepRollingBack hub]
+    [watching hub current, keepRotating systemClock journal wg link, keepSampling hub current, keepPublishing hub current, keepLearning hub, keepRollingBack hub]
  where
   untilKnown =
     wg.ownKey config.interface >>= \case

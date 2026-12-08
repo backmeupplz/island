@@ -169,7 +169,7 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    other-modules:    Approval, Candidates, Descriptor, Drained
+    other-modules:    Approval, Candidates, Descriptor, Drained, Watching
     ghc-options:      -threaded
     default-extensions: TemplateHaskell
     build-depends:
@@ -189,6 +189,7 @@ test-suite island-server-test
         peculiar-rpc,
         proto-lens,
         sqlite-simple,
+        stm,
         temporary,
         text,
         time

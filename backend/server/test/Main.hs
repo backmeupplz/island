@@ -17,6 +17,7 @@ import Approval (approvalTests)
 import Candidates (candidateTests)
 import Descriptor (networkTests)
 import Drained (drainTests)
+import Watching (watchingTests)
 import Island.Server.Certificate (ensureCertificate, fingerprintFile)
 import Island.Server.Config (TunnelPeer (..))
 import Island.Server.Install (Unit (..), parseMachine, parsePeer, renderUnit)
@@ -31,7 +32,7 @@ import Lens.Family2 ((&), (.~))
 import Proto.Island.V1.Island qualified as Wire
 
 main :: IO ()
-main = defaultMain [checkParallel $$discover, checkParallel networkTests, checkParallel candidateTests, checkParallel approvalTests, checkParallel drainTests]
+main = defaultMain [checkParallel $$discover, checkParallel networkTests, checkParallel candidateTests, checkParallel approvalTests, checkParallel drainTests, checkSequential watchingTests]
 
 prop_kem_agrees :: Property
 prop_kem_agrees = withTests 20 $ property do

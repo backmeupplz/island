@@ -11,6 +11,7 @@ module Island.Server.Sightings
   , shownView
   , signedFor
   , limitedKeys
+  , live
   , reachable
   , shownTo
   , islandOf
@@ -124,7 +125,7 @@ viewOf hub held local services = do
   members <- readTVarIO hub.members
   states <- hub.wg.peers hub.config.interface
   endpoint <- readTVarIO hub.publicEndpoint
-  reported <- if local then Map.filter (\(_, _, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
+  reported <- if local then live now <$> readTVarIO hub.candidates else pure Map.empty
   addresses <- if local then fromRight [] <$> localAddresses hub.config.interface else pure []
   port <- if local then eitherToMaybe <$> hub.wg.listenPort hub.config.interface else pure Nothing
   drain <- maybe (pure Nothing) drainedOf hub.config.drain
@@ -174,7 +175,7 @@ reportedBy hub context offers start = do
   reporter <- maybe (Rpc.throwRpc Rpc.PermissionDenied "this call is for island members") pure key
   now <- systemClock.now
   let offered = accepted (islandOf hub.config) [Endpoint{host = candidate ^. #host, port = fromIntegral (candidate ^. #port)} | candidate <- offers, candidate ^. #port <= 65535]
-  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, start, now) . Map.filter (\(_, _, at) -> now - at < 300)))
+  atomically (modifyTVar' hub.candidates (Map.insert reporter (offered, start, now) . live now))
   pure reporter
 
 shownView :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> T.Text -> IO View
@@ -207,3 +208,6 @@ verifyDirectory public now signed = do
   pure case decodeMessage (signed ^. #directory) of
     Right (directory :: Wire.Directory) | genuine && abs (now - fromIntegral (directory ^. #issuedUnix)) < 300 -> Just directory
     _ -> Nothing
+
+live :: Integer -> Map.Map T.Text (offered, start, Integer) -> Map.Map T.Text (offered, start, Integer)
+live now = Map.filter (\(_, _, at) -> now - at < 300)

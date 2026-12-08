@@ -25,7 +25,7 @@ import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
 import Island.Server.Roster (Verified)
 import Island.Server.Sightings (View (..), signView, viewOf)
 import Island.Server.Tagged (briefly, calling)
-import Island.Server.Watch (after, changes, keepSampling, liveness, untilChanged)
+import Island.Server.Watch (after, changes, keepSampling, liveness, untilChanged, watchedOf)
 import Lens.Family2 ((&), (.~))
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.FilePath ((</>))
@@ -57,7 +57,7 @@ keepPublishing :: Hub -> TVar (Maybe Verified) -> IO ()
 keepPublishing hub current = go Nothing 0
  where
   go previous published = do
-    before <- atomically (changes hub current)
+    before <- atomically (changes (watchedOf hub current))
     view <- readTVarIO current >>= \held -> viewOf hub held False []
     let undated = view{issued = 0}
         due = previous /= Just undated || view.issued - published >= resignEvery
@@ -65,7 +65,7 @@ keepPublishing hub current = go Nothing 0
     either (\failure -> hub.journal.write ("the directory was not published: " <> T.pack (show failure))) pure outcome
     let (previous', published') = if due && isRight outcome then (Just undated, view.issued) else (previous, published)
         wait = either (const liveness) (const (max 1 (published' + resignEvery - view.issued))) outcome
-    void (after wait >>= untilChanged hub current before)
+    void (after wait >>= untilChanged (watchedOf hub current) before)
     go previous' published'
   publish view = do
     signed <- signView hub.signing view >>= maybe (throwIO (userError "the directory could not be signed")) pure

@@ -1,5 +1,12 @@
 module Island.Server.Watch
-  ( watchDirectoryWith
+  ( Watched (..)
+  , Stream (..)
+  , Reported
+  , watchDirectoryWith
+  , watchedOf
+  , streaming
+  , stillReporting
+  , sample
   , keepSampling
   , changes
   , untilChanged
@@ -9,7 +16,7 @@ module Island.Server.Watch
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (STM, TVar, atomically, modifyTVar', readTVar, readTVarIO, registerDelay, retry, writeTVar)
-import Control.Monad (forever, unless, when)
+import Control.Monad (forever, unless, when, (>=>))
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -32,26 +39,60 @@ import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
 import Proto.Island.V1.Island qualified as Wire
 
+type Reported = Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer)
+
+data Watched = Watched
+  { members :: TVar [Admitted]
+  , publicEndpoint :: TVar (Maybe (T.Text, Int))
+  , candidates :: TVar Reported
+  , links :: TVar (Map.Map T.Text (Maybe Endpoint, Bool))
+  , drainKeys :: TVar (Maybe (ByteString.ByteString, ByteString.ByteString))
+  , current :: TVar (Maybe Verified)
+  }
+
+data Stream view = Stream
+  { look :: IO view
+  , isNews :: view -> view -> IO Bool
+  , report :: IO ()
+  , push :: view -> IO ()
+  , quiet :: IO (TVar Bool)
+  }
+
+watchedOf :: Hub -> TVar (Maybe Verified) -> Watched
+watchedOf hub current = Watched{members = hub.members, publicEndpoint = hub.publicEndpoint, candidates = hub.candidates, links = hub.links, drainKeys = hub.drainKeys, current}
+
 watchDirectoryWith :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.WatchDirectoryRequest -> (Wire.WatchDirectoryResponse -> IO ()) -> IO ()
 watchDirectoryWith hub current context request send = do
   reporter <- reportedBy hub context (request ^. #candidates) (request ^. #start)
-  let shown = shownView hub current context reporter
-      push view = signedFor hub view >>= \signed -> send (defMessage & #directory .~ signed)
-      go sent before timer = do
-        due <- untilChanged hub current before timer
-        now <- atomically (changes hub current)
-        view <- shown
-        reader <- readerFor hub reporter
-        if due || News.isNews reader (glimpseOf sent) (glimpseOf view)
-          then do
-            stillReporting hub reporter
-            push view
-            after liveness >>= go view now
-          else go sent now timer
-  before <- atomically (changes hub current)
-  first <- shown
-  push first
-  after liveness >>= go first before
+  streaming
+    (watchedOf hub current)
+    Stream
+      { look = shownView hub current context reporter
+      , isNews = \sent view -> (\reader -> News.isNews reader (glimpseOf sent) (glimpseOf view)) <$> readerFor hub reporter
+      , report = stillReporting systemClock hub.candidates reporter
+      , push = signedFor hub >=> \signed -> send (defMessage & #directory .~ signed)
+      , quiet = after liveness
+      }
+
+streaming :: Watched -> Stream view -> IO ()
+streaming watched stream = do
+  before <- atomically (changes watched)
+  first <- stream.look
+  stream.report
+  stream.push first
+  stream.quiet >>= go first before
+ where
+  go sent before timer = do
+    due <- untilChanged watched before timer
+    now <- atomically (changes watched)
+    view <- stream.look
+    news <- if due then pure True else stream.isNews sent view
+    if news
+      then do
+        stream.report
+        stream.push view
+        stream.quiet >>= go view now
+      else go sent now timer
 
 readerFor :: Hub -> T.Text -> IO News.Reader
 readerFor hub me = do
@@ -70,26 +111,26 @@ glimpseOf view =
     , News.drain = fmap (\drained -> (drained.url, drained.agreement, drained.kem)) view.drain
     }
 
-stillReporting :: Hub -> T.Text -> IO ()
-stillReporting hub reporter = do
-  now <- systemClock.now
-  atomically (modifyTVar' hub.candidates (Map.adjust (\(offered, start, _) -> (offered, start, now)) reporter))
+stillReporting :: Clock -> TVar Reported -> T.Text -> IO ()
+stillReporting clock candidates reporter = do
+  now <- clock.now
+  atomically (modifyTVar' candidates (Map.adjust (\(offered, start, _) -> (offered, start, now)) reporter))
 
 type Changes = ([Admitted], Maybe (T.Text, Int), Map.Map T.Text ([Endpoint], ByteString.ByteString), Maybe Word64, Map.Map T.Text (Maybe Endpoint, Bool), Maybe (ByteString.ByteString, ByteString.ByteString))
 
-changes :: Hub -> TVar (Maybe Verified) -> STM Changes
-changes hub current = do
-  members <- readTVar hub.members
-  endpoint <- readTVar hub.publicEndpoint
-  reported <- fmap (\(offered, start, _) -> (offered, start)) <$> readTVar hub.candidates
-  version <- fmap (.roster.version) <$> readTVar current
-  links <- readTVar hub.links
-  drained <- readTVar hub.drainKeys
+changes :: Watched -> STM Changes
+changes watched = do
+  members <- readTVar watched.members
+  endpoint <- readTVar watched.publicEndpoint
+  reported <- fmap (\(offered, start, _) -> (offered, start)) <$> readTVar watched.candidates
+  version <- fmap (.roster.version) <$> readTVar watched.current
+  links <- readTVar watched.links
+  drained <- readTVar watched.drainKeys
   pure (members, endpoint, reported, version, links, drained)
 
-untilChanged :: Hub -> TVar (Maybe Verified) -> Changes -> TVar Bool -> IO Bool
-untilChanged hub current before timer = atomically do
-  now <- changes hub current
+untilChanged :: Watched -> Changes -> TVar Bool -> IO Bool
+untilChanged watched before timer = atomically do
+  now <- changes watched
   expired <- readTVar timer
   unless (now /= before || expired) retry
   pure expired
@@ -97,16 +138,20 @@ untilChanged hub current before timer = atomically do
 after :: Integer -> IO (TVar Bool)
 after seconds = registerDelay (fromIntegral seconds * 1_000_000)
 
-keepSampling :: Hub -> IO ()
-keepSampling hub = forever do
-  now <- systemClock.now
-  hub.wg.peers hub.config.interface >>= \case
+sample :: Clock -> IO (Either failure [PeerState]) -> IO (Maybe (ByteString.ByteString, ByteString.ByteString)) -> Watched -> IO ()
+sample clock peers drain watched = do
+  now <- clock.now
+  peers >>= \case
     Left _ -> pure ()
     Right states -> do
       let links = Map.fromList [(state.publicKey, (state.endpoint, fresh now state.latestHandshake)) | state <- states]
-      atomically (readTVar hub.links >>= \held -> when (held /= links) (writeTVar hub.links links))
-  drained <- maybe (pure Nothing) (drainPublic . (.keys)) hub.config.drain
-  atomically (readTVar hub.drainKeys >>= \held -> when (held /= drained) (writeTVar hub.drainKeys drained))
+      atomically (readTVar watched.links >>= \held -> when (held /= links) (writeTVar watched.links links))
+  drained <- drain
+  atomically (readTVar watched.drainKeys >>= \held -> when (held /= drained) (writeTVar watched.drainKeys drained))
+
+keepSampling :: Hub -> TVar (Maybe Verified) -> IO ()
+keepSampling hub current = forever do
+  sample systemClock (hub.wg.peers hub.config.interface) (maybe (pure Nothing) (drainPublic . (.keys)) hub.config.drain) (watchedOf hub current)
   threadDelay 2_000_000
 
 liveness :: Integer
