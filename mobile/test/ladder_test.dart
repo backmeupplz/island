@@ -1,14 +1,19 @@
 import "dart:convert";
 
+import "package:caffeine/caffeine.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
+import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
+import "package:island/follow/follower.dart" as follow;
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/facts.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/status.dart";
+import "package:island/island/store/sampler.dart";
+import "package:island_tunnel/island_tunnel.dart";
 
 void main() {
   const psk = "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=";
@@ -407,4 +412,132 @@ void main() {
     expect(SignedDirectoryCheck.newerRoster(Int64(4), Int64(4)), isFalse);
     expect(SignedDirectoryCheck.newerRoster(Int64(3), Int64(4)), isFalse);
   });
+
+  group("a neighbour that never answers, on a tunnel that pushes", () {
+    late DateTime now;
+    late Scope scope;
+    Plan start() => plan
+        .sited(const IListConst(["10.0.0.5"]))
+        .located(
+          seen(
+            candidates: {
+              serverKey: ["192.168.1.20:41000"],
+            },
+          ),
+          machines: [server],
+          kept: {serverKey: psk},
+        )
+        .routed(const {}, now);
+    Trial trial() => scope.read(follow.plan)!.neighbours.single.trial!;
+
+    Future<void> after(WidgetTester tester, Duration wait) async {
+      now = now.add(wait);
+      await tester.pump(wait);
+    }
+
+    setUp(() {
+      IslandTunnel.platform = _Pushing();
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+
+    void made() {
+      now = DateTime(2026, 12, 8, 12);
+      final fixed = start();
+      scope = Scope(
+        overrides: {
+          MappingStoreOverride(
+            from: follow.wallClock,
+            to: Store<DateTime Function()>.accum(
+              (_) =>
+                  () => now,
+              debugLabel: "testClock",
+            ),
+          ),
+          MappingStoreOverride(
+            from: follow.plan,
+            to: Store<Plan?>.accum((ctx) {
+              ctx
+                ..on(follow.ladderDue, (_) async* {
+                  final current = ctx.current;
+                  yield current?.routed(
+                    current.heard.unlock,
+                    ctx.read(follow.wallClock)(),
+                  );
+                })
+                ..on(follow.handshakesRead, (read) async* {
+                  yield ctx.current?.routed(read, ctx.read(follow.wallClock)());
+                });
+              return fixed;
+            }, debugLabel: "testPlan"),
+          ),
+        },
+      )..read(linkSampler);
+    }
+
+    testWidgets("walks every rung, is walked once more by its backstop, "
+        "then waits for an event", (tester) async {
+      made();
+      scope
+        ..read(follow.active)
+        ..read(follow.ladderClock);
+      follow.activeSet(scope, true);
+      await tester.pump();
+      expect(scope.read(linkSampler), isTrue);
+      expect(trial().index, 0);
+      await after(tester, Trial.tryFor);
+      expect(trial().chosen, "192.168.1.20:41000");
+      await after(tester, Trial.tryFor);
+      expect(trial().index, 2);
+      await after(tester, Trial.restFor);
+      expect((trial().index, trial().backstopped), (0, true));
+      await after(tester, Trial.tryFor);
+      await after(tester, Trial.tryFor);
+      final resting = trial();
+      expect(resting.index, 2);
+      await after(tester, const Duration(hours: 6));
+      expect(trial(), resting);
+      scope.dispose();
+    });
+
+    testWidgets("an answer or switching off cancels what was due", (
+      tester,
+    ) async {
+      made();
+      scope
+        ..read(follow.active)
+        ..read(follow.ladderClock);
+      follow.activeSet(scope, true);
+      await tester.pump();
+      follow.handshakesRead(scope, {serverKey: now.millisecondsSinceEpoch});
+      await tester.pump();
+      final answered = trial();
+      await after(tester, const Duration(seconds: 170));
+      expect(trial(), answered);
+      follow.activeSet(scope, false);
+      await after(tester, const Duration(hours: 1));
+      expect(trial(), answered);
+      scope.dispose();
+    });
+  });
+}
+
+final class _Pushing implements TunnelPlatform, TunnelSystem, TunnelEvents {
+  @override
+  Future<bool> pushes() async => true;
+
+  @override
+  Stream<TunnelEvent> events() => const Stream.empty();
+
+  @override
+  Future<TunnelState?> state() async => TunnelState.connected;
+
+  @override
+  Future<bool> wanted() async => true;
+
+  @override
+  Future<void> log(String category, String message, {bool error = false}) =>
+      Future.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

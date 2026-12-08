@@ -128,6 +128,12 @@ abstract class Trial with _$Trial {
 
   static const freshFor = Duration(seconds: 180);
 
+  DateTime? get due => index < ladder.tries.length
+      ? since.add(tryFor)
+      : backstopped
+      ? null
+      : since.add(restFor);
+
   String get chosen =>
       index < ladder.tries.length ? ladder.tries[index] : ladder.rest;
 

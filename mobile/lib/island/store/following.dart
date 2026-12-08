@@ -156,6 +156,7 @@ final following = Store<Status>.accum((ctx) {
         ctx
           ..read(streams)
           ..read(applied)
+          ..read(ladderClock)
           ..read(kept)
           ..read(rotation)
           ..read(pairing)

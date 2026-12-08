@@ -502,6 +502,10 @@ final plan = Store<Plan?>.accum((ctx) {
       noteHubBack(ctx, current, next);
       yield next;
     })
+    ..on(ladderDue, (_) async* {
+      final current = ctx.current;
+      yield current?.routed(current.heard.unlock, ctx.read(wallClock)());
+    })
     ..on(handshakesMissed, (_) async* {
       final current = ctx.current;
       final next = current?.unheard(DateTime.now());
@@ -532,6 +536,47 @@ final restart = Store<Restart>.accum((ctx) {
   });
   return noRestart;
 }, debugLabel: "restart");
+
+final wallClock = Store<DateTime Function()>.accum(
+  (_) => DateTime.now,
+  debugLabel: "wallClock",
+);
+
+const ladderDue = Event<void>(debugLabel: "ladderDue");
+
+final ladderClock = Store<void>.accum((ctx) {
+  Timer? next;
+  void scheduled(Plan? current) {
+    next?.cancel();
+    final now = ctx.read(wallClock)();
+    final due = current?.ladderDue(now);
+    if (due == null || !ctx.read(active)) {
+      return;
+    }
+    final wait = due.difference(now);
+    // The endpoint ladder's own clock: a rung that has not answered within
+    // its bound (Trial.tryFor) is left for the next, and an exhausted ladder
+    // is walked once more after Trial.restFor, its one backstop. It fires
+    // only at those deadlines, so a neighbour that never answers, which no
+    // pushed reading reports, still gets its ladder walked.
+    next = Timer(
+      wait < const Duration(seconds: 1) ? const Duration(seconds: 1) : wait,
+      () => ladderDue(ctx),
+    );
+  }
+
+  ctx
+    ..on(ctx.dispose, (_) async* {
+      next?.cancel();
+    })
+    ..on(plan, (current) async* {
+      scheduled(current);
+    })
+    ..on(active, (_) async* {
+      scheduled(ctx.read(plan));
+    });
+  scheduled(ctx.read(plan));
+}, debugLabel: "ladderClock");
 
 final links = Store<ISet<String>>.accum((ctx) {
   ctx.on(handshakesRead, (read) async* {

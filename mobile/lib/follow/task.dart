@@ -42,6 +42,7 @@ class FollowTask extends TaskHandler {
       ..read(wakeChain)
       ..read(streams)
       ..read(applied)
+      ..read(ladderClock)
       ..read(kept)
       ..read(rotation)
       ..read(pairing)
