@@ -88,7 +88,7 @@ prop_a_member_reads_only_local_candidates :: Property
 prop_a_member_reads_only_local_candidates = withTests 1 $ property do
   (public, private) <- evalMaybe =<< evalIO lockKeyPair
   let offered = [Endpoint "192.168.1.23" 51820, Endpoint "203.0.113.9" 51820, Endpoint "10.20.0.40" 51820, Endpoint "fe80::1" 51820]
-      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered "started"] 3 (ByteString.replicate 32 1) Nothing [("member", 1_799_999_990)] [Endpoint "192.168.1.2" 51820] [] ""
+      view = View 1_800_000_000 [Sighting "member" (Endpoint "198.51.100.7" 40000) offered "started"] 3 (ByteString.replicate 32 1) Nothing [("member", 1_799_999_990)] [Endpoint "192.168.1.2" 51820] [] "" Nothing
   signed <- evalMaybe =<< evalIO (signView private view)
   directory <- evalMaybe =<< evalIO (verifyDirectory public 1_800_000_000 signed)
   fmap (.candidates) (sightingsOf (islandWith "10.20.0.1" 24) directory) === [[Endpoint "192.168.1.23" 51820]]
