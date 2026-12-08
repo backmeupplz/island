@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:caffeine/caffeine.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
@@ -6,6 +8,7 @@ import "package:island/follow/follower.dart";
 import "package:island/follow/keys.dart";
 import "package:island/follow/local.dart";
 import "package:island/follow/wake.dart";
+import "package:island/island/store/following.dart";
 import "package:island/island/store/sampler.dart";
 import "package:island/logs/model/shipped.dart";
 import "package:island/logs/store/shipping.dart";
@@ -122,4 +125,99 @@ void main() {
       ],
     );
   });
+
+  group("the tunnel as the system shows it", () {
+    late _System os;
+    setUp(() {
+      os = _System();
+      IslandTunnel.platform = os;
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+
+    testWidgets("island off: a tunnel the system brings up is taken down, "
+        "and the screen shows plain off again", (tester) async {
+      final scope = Scope();
+      addTearDown(scope.dispose);
+      scope.read(system);
+      await tester.pump(const Duration(seconds: 5));
+      expect(scope.read(system), TunnelState.disconnected);
+      os._shown = TunnelState.connected;
+      await tester.pump(const Duration(seconds: 5));
+      expect(os._downs, 1);
+      expect(scope.read(system), TunnelState.disconnected);
+    });
+
+    testWidgets("launched off, then started from outside: the screen follows "
+        "the system without island being on here", (tester) async {
+      os._choice = true;
+      final scope = Scope();
+      addTearDown(scope.dispose);
+      scope.read(system);
+      await tester.pump(const Duration(seconds: 5));
+      expect(scope.read(system), TunnelState.disconnected);
+      os._shown = TunnelState.connected;
+      await tester.pump(const Duration(seconds: 5));
+      expect(scope.read(system), TunnelState.connected);
+      expect(os._downs, 0);
+    });
+
+    testWidgets("a tunnel that pushes is never read on a timer", (
+      tester,
+    ) async {
+      os
+        .._pushing = true
+        .._choice = true;
+      final scope = Scope();
+      addTearDown(scope.dispose);
+      scope.read(system);
+      await tester.pump();
+      final reads = os._reads;
+      await tester.pump(const Duration(minutes: 5));
+      expect(os._reads, reads);
+      os
+        .._shown = TunnelState.connected
+        ..push(const TunnelStateChanged(TunnelState.connected));
+      await tester.pump();
+      expect(scope.read(system), TunnelState.connected);
+    });
+  });
+}
+
+final class _System implements TunnelPlatform, TunnelSystem, TunnelEvents {
+  var _shown = TunnelState.disconnected;
+  var _choice = false;
+  var _pushing = false;
+  var _downs = 0;
+  var _reads = 0;
+  final _pushes = StreamController<TunnelEvent>.broadcast();
+
+  void push(TunnelEvent event) => _pushes.add(event);
+
+  @override
+  Future<TunnelState?> state() async {
+    _reads++;
+    return _shown;
+  }
+
+  @override
+  Future<bool> wanted() async => _choice;
+
+  @override
+  Future<void> down() async {
+    _downs++;
+    _shown = TunnelState.disconnected;
+  }
+
+  @override
+  Future<bool> pushes() async => _pushing;
+
+  @override
+  Stream<TunnelEvent> events() => _pushes.stream;
+
+  @override
+  Future<void> log(String category, String message, {bool error = false}) =>
+      Future.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

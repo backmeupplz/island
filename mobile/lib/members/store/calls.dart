@@ -24,34 +24,44 @@ extension IslandCalls on StoreAcc<Object?> {
   Future<SignedRoster?> homeRoster(Deployment at) async {
     await syncWithHome(this, at);
     final homeHolds = await Edge.current(at);
-    bool same(SignedRoster? held) =>
-        held != null &&
-        homeHolds != null &&
-        const ListEquality<int>().equals(held.roster, homeHolds.roster);
     final start = read(trusted)?.signed;
-    if (homeHolds == null || same(start)) {
+    if (homeHolds == null) {
       return start;
     }
-    final walked = await _walked(at, start, same);
-    if (!same(walked)) {
-      throw const FormatException(
-        "home and this device hold different rosters; try again in a minute",
-      );
-    }
-    return walked;
+    return walked(
+      from: start,
+      to: homeHolds,
+      history: (after) => Edge.history(at, after),
+      verifies: (signed, current) async =>
+          await signed.verified(
+            current: current,
+            deployment: at,
+            tunnel: read(tunnel),
+          ) !=
+          null,
+    );
   }
 
-  Future<SignedRoster?> _walked(
-    Deployment at,
-    SignedRoster? from,
-    bool Function(SignedRoster? held) reached,
-  ) async {
-    final batch = await Edge.history(
-      at,
+  static Future<SignedRoster> walked({
+    required SignedRoster? from,
+    required SignedRoster to,
+    required Future<List<SignedRoster>> Function(Int64 after) history,
+    required Future<bool> Function(SignedRoster signed, SignedRoster? current)
+    verifies,
+  }) async {
+    bool reached(SignedRoster? held) =>
+        held != null &&
+        const ListEquality<int>().equals(held.roster, to.roster);
+    if (from != null && reached(from)) {
+      return from;
+    }
+    final batch = await history(
       from == null ? Int64.ZERO : Roster.fromBuffer(from.roster).version,
     );
     if (batch.isEmpty) {
-      return from;
+      throw const FormatException(
+        "home and this device hold different rosters; try again in a minute",
+      );
     }
     final held = await batch.fold<Future<SignedRoster?>>(Future.value(from), (
       previous,
@@ -61,18 +71,13 @@ extension IslandCalls on StoreAcc<Object?> {
       if (reached(before)) {
         return before;
       }
-      final accepted = await signed.verified(
-        current: before,
-        deployment: at,
-        tunnel: read(tunnel),
-      );
-      if (accepted == null) {
+      if (!await verifies(signed, before)) {
         throw const FormatException(
           "home holds a roster this device cannot verify",
         );
       }
       return signed;
     });
-    return reached(held) ? held : _walked(at, held, reached);
+    return walked(from: held, to: to, history: history, verifies: verifies);
   }
 }

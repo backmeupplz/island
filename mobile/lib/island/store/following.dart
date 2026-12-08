@@ -53,6 +53,7 @@ final system = Store<TunnelState?>.accum((ctx) {
                 "stopping it",
           );
           await tunnel(ctx).down();
+          systemAsked(ctx);
         }
       } on Object catch (error) {
         note(ctx, "follow", "reading the system's tunnel: ${described(error)}");
@@ -68,6 +69,7 @@ final following = Store<Status>.accum((ctx) {
   if (!inProcess) {
     FlutterForegroundTask.addTaskDataCallback(received);
   }
+  ctx.read(linkSampler);
   var none = false;
   var on = false;
   void shown() {
@@ -180,6 +182,7 @@ final following = Store<Status>.accum((ctx) {
           callback: followTask,
         );
       }
+      sampleAsked(ctx);
     }, concurrency: Concurrency.drop)
     ..on(followStopped, (_) async* {
       yield const Status.working("Disconnecting…");
@@ -190,6 +193,7 @@ final following = Store<Status>.accum((ctx) {
         await FlutterForegroundTask.stopService();
       }
       await tunnel(ctx).down();
+      sampleAsked(ctx);
       yield const Status.stopped();
     }, concurrency: Concurrency.drop);
   ctx.on(leaveAsked, (_) async* {
@@ -201,6 +205,7 @@ final following = Store<Status>.accum((ctx) {
       await FlutterForegroundTask.stopService();
     }
     await tunnel(ctx).down();
+    sampleAsked(ctx);
     await keeper(ctx).forget();
     heldChanged(ctx, const Held.none());
     yield const Status.stopped();

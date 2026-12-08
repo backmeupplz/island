@@ -246,6 +246,27 @@ void main() {
     },
   );
 
+  test("an exhausted ladder is walked once more by its backstop, then waits "
+      "for an event", () {
+    final start = DateTime(2026, 11, 28, 12);
+    const ladder = Ladder(tries: IListConst(["a:1"]), rest: "a:1");
+    Trial walk(Trial from, DateTime at, [Ladder wanted = ladder]) =>
+        Trial.step(at, 0, wanted, from)!;
+    final resting = walk(
+      Trial.step(start, 0, ladder, null)!,
+      start.add(Trial.tryFor),
+    );
+    expect(resting.index, 1);
+    final backstop = start.add(Trial.tryFor + Trial.restFor);
+    final again = walk(resting, backstop);
+    expect((again.index, again.backstopped), (0, true));
+    final exhausted = walk(again, backstop.add(Trial.tryFor));
+    expect(exhausted.index, 1);
+    expect(walk(exhausted, backstop.add(const Duration(hours: 6))), exhausted);
+    const moved = Ladder(tries: IListConst(["b:1"]), rest: "b:1");
+    final event = walk(exhausted, backstop.add(Trial.tryFor * 2), moved);
+    expect((event.chosen, event.backstopped), ("b:1", false));
+  });
   test("a machine taking part becomes a neighbour reached on its LAN", () {
     final met = plan
         .sited(const IListConst(["192.168.1.40"]))

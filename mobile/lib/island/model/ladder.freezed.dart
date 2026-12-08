@@ -282,7 +282,7 @@ as String,
 /// @nodoc
 mixin _$Trial {
 
- Ladder get ladder; int get index; DateTime get since;
+ Ladder get ladder; int get index; DateTime get since; bool get backstopped;
 /// Create a copy of Trial
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -294,20 +294,20 @@ $TrialCopyWith<Trial> get copyWith => _$TrialCopyWithImpl<Trial>(this as Trial, 
 @override
 bool operator ==(Object other) {
   final _this = this as Trial;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Trial&&(identical(other.ladder, _this.ladder) || other.ladder == _this.ladder)&&(identical(other.index, _this.index) || other.index == _this.index)&&(identical(other.since, _this.since) || other.since == _this.since));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Trial&&(identical(other.ladder, _this.ladder) || other.ladder == _this.ladder)&&(identical(other.index, _this.index) || other.index == _this.index)&&(identical(other.since, _this.since) || other.since == _this.since)&&(identical(other.backstopped, _this.backstopped) || other.backstopped == _this.backstopped));
 }
 
 
 @override
 int get hashCode {
   final _this = this as Trial;
-  return Object.hash(runtimeType,_this.ladder,_this.index,_this.since);
+  return Object.hash(runtimeType,_this.ladder,_this.index,_this.since,_this.backstopped);
 }
 
 @override
 String toString() {
   final _this = this as Trial;
-  return 'Trial(ladder: ${_this.ladder}, index: ${_this.index}, since: ${_this.since})';
+  return 'Trial(ladder: ${_this.ladder}, index: ${_this.index}, since: ${_this.since}, backstopped: ${_this.backstopped})';
 }
 
 
@@ -318,7 +318,7 @@ abstract mixin class $TrialCopyWith<$Res>  {
   factory $TrialCopyWith(Trial value, $Res Function(Trial) _then) = _$TrialCopyWithImpl;
 @useResult
 $Res call({
- Ladder ladder, int index, DateTime since
+ Ladder ladder, int index, DateTime since, bool backstopped
 });
 
 
@@ -335,12 +335,13 @@ class _$TrialCopyWithImpl<$Res>
 
 /// Create a copy of Trial
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? ladder = null,Object? index = null,Object? since = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? ladder = null,Object? index = null,Object? since = null,Object? backstopped = null,}) {
   return _then(Trial(
 ladder: null == ladder ? _self.ladder : ladder // ignore: cast_nullable_to_non_nullable
 as Ladder,index: null == index ? _self.index : index // ignore: cast_nullable_to_non_nullable
 as int,since: null == since ? _self.since : since // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,backstopped: null == backstopped ? _self.backstopped : backstopped // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 /// Create a copy of Trial
@@ -434,10 +435,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Ladder ladder,  int index,  DateTime since)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Ladder ladder,  int index,  DateTime since,  bool backstopped)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Trial() when $default != null:
-return $default(_that.ladder,_that.index,_that.since);case _:
+return $default(_that.ladder,_that.index,_that.since,_that.backstopped);case _:
   return orElse();
 
 }
@@ -455,10 +456,10 @@ return $default(_that.ladder,_that.index,_that.since);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Ladder ladder,  int index,  DateTime since)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Ladder ladder,  int index,  DateTime since,  bool backstopped)  $default,) {final _that = this;
 switch (_that) {
 case _Trial():
-return $default(_that.ladder,_that.index,_that.since);case _:
+return $default(_that.ladder,_that.index,_that.since,_that.backstopped);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -475,10 +476,10 @@ return $default(_that.ladder,_that.index,_that.since);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Ladder ladder,  int index,  DateTime since)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Ladder ladder,  int index,  DateTime since,  bool backstopped)?  $default,) {final _that = this;
 switch (_that) {
 case _Trial() when $default != null:
-return $default(_that.ladder,_that.index,_that.since);case _:
+return $default(_that.ladder,_that.index,_that.since,_that.backstopped);case _:
   return null;
 
 }
@@ -490,12 +491,13 @@ return $default(_that.ladder,_that.index,_that.since);case _:
 
 
 class _Trial extends Trial {
-  const _Trial({required this.ladder, required this.index, required this.since}): super._();
+  const _Trial({required this.ladder, required this.index, required this.since, this.backstopped = false}): super._();
   
 
 @override final  Ladder ladder;
 @override final  int index;
 @override final  DateTime since;
+@override@JsonKey() final  bool backstopped;
 
 /// Create a copy of Trial
 /// with the given fields replaced by the non-null parameter values.
@@ -507,18 +509,18 @@ _$TrialCopyWith<_Trial> get copyWith => __$TrialCopyWithImpl<_Trial>(this, _$ide
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Trial&&(identical(other.ladder, ladder) || other.ladder == ladder)&&(identical(other.index, index) || other.index == index)&&(identical(other.since, since) || other.since == since));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Trial&&(identical(other.ladder, ladder) || other.ladder == ladder)&&(identical(other.index, index) || other.index == index)&&(identical(other.since, since) || other.since == since)&&(identical(other.backstopped, backstopped) || other.backstopped == backstopped));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ladder,index,since);
+    return Object.hash(runtimeType,ladder,index,since,backstopped);
 }
 
 @override
 String toString() {
-    return 'Trial(ladder: $ladder, index: $index, since: $since)';
+    return 'Trial(ladder: $ladder, index: $index, since: $since, backstopped: $backstopped)';
 }
 
 
@@ -529,7 +531,7 @@ abstract mixin class _$TrialCopyWith<$Res> implements $TrialCopyWith<$Res> {
   factory _$TrialCopyWith(_Trial value, $Res Function(_Trial) _then) = __$TrialCopyWithImpl;
 @override @useResult
 $Res call({
- Ladder ladder, int index, DateTime since
+ Ladder ladder, int index, DateTime since, bool backstopped
 });
 
 
@@ -546,12 +548,13 @@ class __$TrialCopyWithImpl<$Res>
 
 /// Create a copy of Trial
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ladder = null,Object? index = null,Object? since = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? ladder = null,Object? index = null,Object? since = null,Object? backstopped = null,}) {
   return _then(_Trial(
 ladder: null == ladder ? _self.ladder : ladder // ignore: cast_nullable_to_non_nullable
 as Ladder,index: null == index ? _self.index : index // ignore: cast_nullable_to_non_nullable
 as int,since: null == since ? _self.since : since // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,backstopped: null == backstopped ? _self.backstopped : backstopped // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

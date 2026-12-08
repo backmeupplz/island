@@ -8,13 +8,25 @@ const deviceWoke = Event<void>(debugLabel: "deviceWoke");
 const logWritten = Event<void>(debugLabel: "logWritten");
 const systemRead = Event<({TunnelState? state})>(debugLabel: "systemRead");
 const sampleAsked = Event<void>(debugLabel: "sampleAsked");
+const pushesRead = Event<bool>(debugLabel: "pushesRead");
 
 final linkSampler = Store<bool>.accum((ctx) {
-  Timer? sampling;
   var heard = <String, int>{};
   var first = true;
+  var stateRead = false;
+  TunnelState? state;
   String? running;
+  String? failed;
   Future<void> sample() async {
+    final now = await tunnel(ctx).state();
+    if (!stateRead || now != state) {
+      stateRead = true;
+      state = now;
+      systemRead(ctx, (state: now));
+    }
+    if (!ctx.read(active)) {
+      return;
+    }
     switch (await tunnel(ctx).handshakes()) {
       case final Map<String, int> read:
         heard = Map.of(read);
@@ -32,8 +44,10 @@ final linkSampler = Store<bool>.accum((ctx) {
 
   void pushed(TunnelEvent event) {
     switch (event) {
-      case TunnelStateChanged(:final state):
-        systemRead(ctx, (state: state));
+      case TunnelStateChanged(state: final now):
+        stateRead = true;
+        state = now;
+        systemRead(ctx, (state: now));
         sampleAsked(ctx);
       case LinkChanged(:final publicKey, :final handshake):
         heard = {...heard, publicKey: handshake};
@@ -45,46 +59,44 @@ final linkSampler = Store<bool>.accum((ctx) {
     }
   }
 
+  // Clock 1 of docs/reactive.md, reading WireGuard: until this platform's
+  // tunnel pushes its own state and transitions on island/events, this is the
+  // one place the app reads it, passing on only what changed. It stops for
+  // good the moment the platform answers that it pushes.
+  Timer? sampling = Timer.periodic(
+    const Duration(seconds: 5),
+    (_) => sampleAsked(ctx),
+  );
   StreamSubscription<TunnelEvent>? events;
   ctx
     ..on(ctx.dispose, (_) async* {
       sampling?.cancel();
       await events?.cancel();
     })
-    ..on(active, (on) async* {
-      sampling?.cancel();
-      sampling = null;
+    ..on(active, (_) async* {
       first = true;
-      if (!on) {
-        return;
-      }
-      if (!ctx.current) {
-        // Clock 1 of docs/reactive.md, reading WireGuard: until this
-        // platform's tunnel pushes its own transitions on island/events, this
-        // is the one place the app reads it, and nothing else waits on time.
-        sampling = Timer.periodic(
-          const Duration(seconds: 5),
-          (_) => sampleAsked(ctx),
-        );
-      }
       sampleAsked(ctx);
     })
     ..on(sampleAsked, (_) async* {
-      if (ctx.read(active)) {
+      try {
         await sample();
+        failed = null;
+      } on Object catch (error) {
+        if (described(error) != failed) {
+          failed = described(error);
+          note(ctx, "follow", "reading the tunnel: $failed");
+        }
       }
     }, concurrency: Concurrency.drop)
     ..on(pushesRead, (pushes) async* {
       if (pushes) {
-        await events?.cancel();
-        events = tunnel(ctx).events().listen(pushed);
         sampling?.cancel();
         sampling = null;
+        await events?.cancel();
+        events = tunnel(ctx).events().listen(pushed);
       }
       yield pushes;
     });
   unawaited(tunnel(ctx).pushes().then((pushes) => pushesRead(ctx, pushes)));
   return false;
 }, debugLabel: "linkSampler");
-
-const pushesRead = Event<bool>(debugLabel: "pushesRead");

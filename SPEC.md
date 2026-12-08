@@ -86,8 +86,13 @@ No traffic but the coordinator's messages ever reaches the edge.
     sharing a /24 (IPv4) or /64 (IPv6) with one of the member's own
     addresses, then the public endpoint, then the other candidates, ten
     seconds each, skipping any address the member holds itself (such as a
-    container bridge every Linux machine has). After the last it rests two
-    minutes on the public endpoint and starts again. A fresh handshake ends
+    container bridge every Linux machine has). The ten seconds bound one
+    rung's handshake attempt; they never schedule another. After the last
+    rung it rests on the public endpoint. In the apps the ladder starts again
+    on an event (a network change, new candidates, the neighbour starting
+    again), and only if none comes is it walked once more after two minutes,
+    its one backstop, then rests until an event; a machine rests two minutes
+    and starts again. A fresh handshake ends
     the search and the endpoint stays as WireGuard roamed it; a re-applied
     configuration never moves an endpoint that did not change. The /32 moves
     to the neighbour only on a fresh handshake and back after 180 seconds
@@ -776,8 +781,11 @@ Pure core first, tested on its own:
     milliseconds), a wake (`wake`) and each log line it writes (`log`); it
     answers `pushes` with true once it does. Until a platform's tunnel
     pushes, the app itself is that tunnel's one WireGuard sampler and reads
-    it every five seconds, passing on only a change of the running
-    configuration; nothing else in the app reads the tunnel on a timer.
+    it every five seconds: the system's state always, so a tunnel brought up
+    while island is off is noticed and taken down, and while island is on
+    its handshakes and running configuration too, passing on only what
+    changed. It stops for good once the platform answers that it pushes;
+    nothing else in the app reads the tunnel on a timer.
     The macOS extension's state is read when the app comes to the front,
     on a wake and when the tunnel's state changes.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
@@ -1088,8 +1096,10 @@ All options:
 
 The app keeps a key and its certificate in `~/.ssh/island/`, made with the
 system's `ssh-keygen`, so the private key never passes through the app.
-While island is on and the device approved, every two minutes it reads
-`Hub.Revoked` and renews the certificate as above, and keeps
+While island is on and the device approved, it reads `Hub.Revoked` and
+renews the certificate as above whenever the roster changes (which is what
+revokes), on approval, when the tunnel starts, on a wake and on a network
+change, with one backstop six hours after the last time, and keeps
 `~/.ssh/island/config`: for the island's hosts (`Match host`), the key, the
 certificate, `~/.ssh/known_hosts` with the island's `@cert-authority`
 file beside it, and the KRL as `RevokedHostKeys`. It puts one line,
@@ -1122,7 +1132,8 @@ exit code, within thirty seconds or not at all:
    `Include ~/.ssh/island/config` at the top of Termux's `~/.ssh/config`
    once, and leaves a configuration that is a link alone.
 
-It does this when the app opens and every six hours while island is on,
+It does this when the app opens, on the same events as the Mac and with
+the same six-hour backstop while island is on,
 from the follow service that keeps the tunnel, with no prompt. The hub
 answers only through the tunnel, so a scheduler waking the app while
 island is off would have nothing to reach; the follow service runs exactly
