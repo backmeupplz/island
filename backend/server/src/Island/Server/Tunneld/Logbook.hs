@@ -4,6 +4,7 @@ module Island.Server.Tunneld.Logbook
   , logLimit
   , newLogbook
   , record
+  , recorded
   , readLog
   , line
   , wantedBy
@@ -60,17 +61,22 @@ line now origin category failed message =
     <> "\n"
 
 record :: Logbook -> Entry -> IO ()
-record book entry = do
+record book entry = void (recorded book entry)
+
+recorded :: Logbook -> Entry -> IO T.Text
+recorded book entry = do
   now <- getZonedTime
   book.journal.write ("uid " <> T.pack (show entry.uid) <> " " <> entry.origin <> " " <> entry.category <> (if entry.failed then " error" else "") <> ": " <> entry.message)
+  let written = line now entry.origin entry.category entry.failed entry.message
   withMVar book.lock \() -> void $ try @IOException do
     let path = logFile book.state entry.uid
     present <- doesFileExist path
     size <- if present then getFileSize path else pure 0
     when (size >= logLimit) (renameFile path (path <> ".1"))
     fresh <- not <$> doesFileExist path
-    ByteString.appendFile path (TE.encodeUtf8 (line now entry.origin entry.category entry.failed entry.message))
+    ByteString.appendFile path (TE.encodeUtf8 written)
     when fresh (setFileMode path 0o600)
+  pure (T.dropWhileEnd (== '\n') written)
 
 readLog :: Logbook -> Word32 -> IO T.Text
 readLog book uid = withMVar book.lock \() -> do

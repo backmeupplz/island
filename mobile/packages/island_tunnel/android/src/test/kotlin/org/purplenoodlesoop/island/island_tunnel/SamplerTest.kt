@@ -112,6 +112,44 @@ fun main() {
         expect(sample(now, listOf(again), gone).second, emptyList())
         expect(sample(now, listOf(again), known).second, listOf(Forgotten("member")))
     }
+    // What a sample pushes to the app (Sampler.pushes), with null endpoints as
+    // the plugin reads them in production.
+    fun step(now: Long, peers: List<Peer>, before: Map<String, Sampler.Seen>) =
+        sample(now, peers, before).let { (after, transitions) -> after to Sampler.pushes(before, after, transitions) }
+    val now = 100_000_000L
+    val recent = now - 10_000L
+    case("a sampled removal pushes the link as 0") {
+        val known = step(now, listOf(Peer("home", recent), Peer("edge", recent)), emptyMap()).first
+        expect(step(now + 5_000, listOf(Peer("edge", recent)), known).second, listOf("home" to 0L))
+    }
+    case("a peer added again after its removal pushes nothing until its 180 s pass, then 0") {
+        val known = step(now, listOf(Peer("home", recent)), emptyMap()).first
+        val (gone, removed) = step(now + 5_000, emptyList(), known)
+        expect(removed, listOf("home" to 0L))
+        val (again, added) = step(now + 10_000, listOf(Peer("home", 0)), gone)
+        expect(added, emptyList())
+        expect(step(now + 10_000 + SILENT_AFTER - 1, listOf(Peer("home", 0)), again).second, emptyList())
+        expect(step(now + 10_000 + SILENT_AFTER, listOf(Peer("home", 0)), again).second, listOf("home" to 0L))
+    }
+    case("a handshake reset within one sample pushes the link as 0") {
+        val known = step(now, listOf(Peer("home", recent), Peer("edge", recent)), emptyMap()).first
+        val (reset, pushed) = step(now + 5_000, listOf(Peer("home", 0), Peer("edge", recent)), known)
+        expect(pushed, listOf("home" to 0L))
+        expect(step(now + 10_000, listOf(Peer("home", 0), Peer("edge", recent)), reset).second, emptyList())
+        expect(step(now + 5_000 + SILENT_AFTER, listOf(Peer("home", 0), Peer("edge", recent)), reset).second, listOf("home" to 0L, "edge" to recent))
+    }
+    case("nothing changed pushes nothing") {
+        val known = step(now, listOf(Peer("home", recent), Peer("edge", 0)), emptyMap()).first
+        expect(step(now + 5_000, listOf(Peer("home", recent), Peer("edge", 0)), known).second, emptyList())
+    }
+    case("a new handshake pushes it") {
+        val known = step(now, listOf(Peer("home", recent)), emptyMap()).first
+        expect(step(now + 5_000, listOf(Peer("home", now + 1_000)), known).second, listOf("home" to now + 1_000))
+    }
+    case("silence pushes the last handshake") {
+        val known = step(now, listOf(Peer("home", recent)), emptyMap()).first
+        expect(step(recent + SILENT_AFTER, listOf(Peer("home", recent)), known).second, listOf("home" to recent))
+    }
     var failed = 0
     cases.forEach { (name, body) ->
         val outcome = runCatching(body)

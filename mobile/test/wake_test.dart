@@ -219,6 +219,27 @@ void main() {
       await tester.pump();
       expect(scope.read(system), TunnelState.connected);
     });
+
+    testWidgets("a link pushed as 0 is no longer alive", (tester) async {
+      os
+        .._pushing = true
+        .._choice = true;
+      final scope = Scope();
+      addTearDown(scope.dispose);
+      scope
+        ..read(linkSampler)
+        ..read(links);
+      await tester.pump();
+      final recent = DateTime.now().millisecondsSinceEpoch - 10000;
+      os
+        ..push(LinkChanged("home", recent))
+        ..push(LinkChanged("edge", recent));
+      await tester.pump();
+      expect(scope.read(links), {"home", "edge"}.toISet());
+      os.push(const LinkChanged("home", 0));
+      await tester.pump();
+      expect(scope.read(links), {"edge"}.toISet());
+    });
   });
 }
 
