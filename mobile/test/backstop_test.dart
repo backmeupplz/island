@@ -24,6 +24,9 @@ const _psk = "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=";
 // with it, never the two-minute pairing policy.
 const _neighbour = "AAAAneighbour+0xTotzw2wlKEh1zJis856G4Vi4toOX=";
 const _own = "zzzzown+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw=";
+// Sorts before the neighbour's key, so the two-minute pairing policy pairs
+// with it too.
+const _ownFirst = "0000own+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw=";
 
 const _plan = Plan(
   privateKey: "private=",
@@ -73,6 +76,7 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
   var _failing = true;
   var _applies = 0;
   var _pairings = 0;
+  var _backstops = 0;
   String? _runs;
 
   @override
@@ -119,8 +123,13 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
       Stream.fromFuture(Completer<TunnelEvent>().future);
 
   @override
-  Future<void> log(String category, String message, {bool error = false}) =>
-      Future.value();
+  Future<void> log(String category, String message, {bool error = false}) {
+    if (message.startsWith("pairing with laptop") &&
+        message.endsWith("(backstop)")) {
+      _backstops++;
+    }
+    return Future.value();
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -143,12 +152,12 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  Scope made() {
+  Scope made({String own = _own}) {
     final scope = Scope(
       overrides: {
         MappingStoreOverride(from: plan, to: _fixed<Plan?>(_plan)),
         MappingStoreOverride(from: deployment, to: _fixed<Deployment?>(_at)),
-        MappingStoreOverride(from: ownKey, to: _fixed<String?>(_own)),
+        MappingStoreOverride(from: ownKey, to: _fixed<String?>(own)),
         MappingStoreOverride(from: approved, to: _fixed(true)),
         MappingStoreOverride(from: held, to: _fixed<Held>(_member)),
       },
@@ -264,6 +273,47 @@ void main() {
       activeSet(scope, false);
       await tester.pump(quiet);
       expect(tunnel._pairings, 1);
+      expect(tunnel._backstops, 0);
+
+      // Nothing carries over: the next failure after switching on arms its
+      // one backstop.
+      activeSet(scope, true);
+      await tester.pump();
+      fellowPairingDue(scope, _neighbour);
+      await tester.pump();
+      expect(tunnel._pairings, 2);
+      await tester.pump(minute);
+      expect(tunnel._pairings, 3);
+      expect(tunnel._backstops, 1);
+    });
+
+    testWidgets("the two-minute pairing policy still runs and is not counted "
+        "as a backstop try", (tester) async {
+      final scope = made(own: _ownFirst)
+        ..read(active)
+        ..read(pairing);
+      activeSet(scope, true);
+      await tester.pump();
+      fellowPairingDue(scope, _neighbour);
+      await tester.pump();
+      final first = tunnel._pairings;
+      expect(first, greaterThan(0));
+      expect(tunnel._backstops, 0);
+      await tester.pump(minute);
+      expect(tunnel._pairings, first + 1);
+      expect(tunnel._backstops, 1);
+      // The policy pairs every two minutes: five times in the quiet window,
+      // none of them a backstop, and none arms one.
+      await tester.pump(quiet);
+      expect(tunnel._pairings, first + 1 + 5);
+      expect(tunnel._backstops, 1);
+
+      networkChanged(scope, const IListConst([]));
+      await tester.pump();
+      await tester.pump(minute);
+      expect(tunnel._backstops, 2);
+      await tester.pump(quiet);
+      expect(tunnel._backstops, 2);
     });
   });
 

@@ -229,6 +229,14 @@ final pairing = Store<String?>.accum((ctx) {
     ..on(networkChanged, (_) async* {
       retryFailed((_) => true);
     })
+    ..on(active, (_) async* {
+      // Switching off cancels a pending backstop; switching on starts afresh.
+      for (final retry in retries.values) {
+        retry.cancel();
+      }
+      retries.clear();
+      spent.clear();
+    })
     ..on(approved, (yes) async* {
       if (yes) {
         pairingDue(ctx);

@@ -795,8 +795,9 @@ Pure core first, tested on its own:
     it every five seconds: the system's state always, so a tunnel brought up
     while island is off is noticed and taken down, and while island is on
     its handshakes and running configuration too, passing on only what
-    changed. It stops for good once the platform answers that it pushes;
-    nothing else in the app reads the tunnel on a timer.
+    changed. It stops once the platform answers that it pushes, and runs
+    again only when that platform's push connection ends; nothing else in
+    the app reads the tunnel on a timer.
     On Linux the app reads these from the helper's `watch` connection on
     `/run/island/tunnel.sock`: `pushes` is true when a `watch` call answers
     `watching` (that connection is then closed), and false when it answers
