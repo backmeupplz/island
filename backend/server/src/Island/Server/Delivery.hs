@@ -15,17 +15,17 @@ import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Roster (Admitted (..), Roster (..))
+import Island.Core.Streams (reopenAfter, reopensAtOnce)
 import Island.Server.Answer (answerDirect, answerOffers)
 import Island.Server.Caller (addressOf)
 import Island.Server.Config (Agent (..), Machine (..))
-import Island.Server.Env (Journal (..), trySync)
+import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.History (historyAfter, historyBefore, keepHistory)
-import Island.Server.Hub (Hub (..), admittedOf, applyMembers)
+import Island.Server.Hub (Hub (..), admittedOf, applyMembers, awaitEdge)
 import Island.Server.HubService (HubServer (..))
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Pairs (durably)
 import Island.Server.Roster (Verified (..), lockdown, verifySigned)
-import Island.Server.Sampler (awaitPeer, listen)
 import Island.Server.Sightings (directoryWith)
 import Island.Server.SshHub (certifyWith, revokedWith)
 import Island.Server.Tagged (briefly, calling)
@@ -107,21 +107,23 @@ watching :: Hub -> TVar (Maybe Verified) -> IO ()
 watching hub current = do
   sighted <- newTVarIO Nothing
   forever do
-    spoke <- newTVarIO False
-    outcome <- trySync (calling hub.remote "WatchPeers" Nothing \remote -> remote.watchPeers defMessage \message -> atomically (writeTVar spoke True) >> noticeHub hub sighted message >> received hub current message)
+    handled <- newTVarIO False
+    opened <- systemClock.now
+    outcome <- trySync (calling hub.remote "WatchPeers" Nothing \remote -> remote.watchPeers defMessage \message -> noticeHub hub sighted message >> received hub current message >> atomically (writeTVar handled True))
     hub.journal.write ("the coordinator's stream ended: " <> either (T.pack . show) (const "closed") outcome)
-    established <- readTVarIO spoke
-    unless established do
-      listener <- listen hub.sampler
-      -- Asked again when the link to the edge handshakes or moves. The one backstop, logged, is 30 s.
-      news <- awaitPeer 30 hub.config.edge.publicKey listener
+    closed <- systemClock.now
+    healthy <- readTVarIO handled
+    unless (reopensAtOnce healthy (closed - opened)) do
+      -- Opened again when the link to the edge handshakes or moves; a stream that failed or dropped soon is never
+      -- reopened at once. The one backstop, logged, is reopenAfter seconds.
+      news <- awaitEdge hub reopenAfter
       unless news (hub.journal.write "no news from the link to the edge; opening the coordinator's stream again")
 
 noticeHub :: Hub -> TVar (Maybe Wire.WatchHubResponse) -> Wire.WatchPeersResponse -> IO ()
 noticeHub hub sighted message = for_ (message ^. #maybe'hub) \seen -> atomically do
   let endpoint = Just seen
   before <- readTVar sighted
-  when (before /= endpoint) (writeTVar sighted endpoint >> writeTVar hub.asking True)
+  when (before /= endpoint) (writeTVar sighted endpoint >> writeTVar hub.asking (Just "the edge saw the hub move"))
 
 received :: Hub -> TVar (Maybe Verified) -> Wire.WatchPeersResponse -> IO ()
 received hub current message = do

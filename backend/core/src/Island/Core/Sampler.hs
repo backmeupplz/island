@@ -15,7 +15,9 @@ import Island.Core.Dump (Endpoint, PeerState (..))
 data Seen = Seen
   { endpoint :: Maybe Endpoint
   , handshake :: Integer
+  , since :: Integer
   , alive :: Bool
+  , silent :: Bool
   }
   deriving stock (Eq, Show)
 
@@ -37,15 +39,23 @@ aliveAt now handshake = handshake > 0 && now - handshake < silentAfter
 sample :: Integer -> [PeerState] -> Sampled -> (Sampled, [Transition])
 sample now peers before = (Map.fromList [(peer.publicKey, seenOf peer) | peer <- peers], foldMap changes peers)
  where
-  seenOf peer = Seen{endpoint = peer.endpoint, handshake = peer.latestHandshake, alive = aliveAt now peer.latestHandshake}
+  seenOf peer =
+    let previous = Map.lookup peer.publicKey before
+        alive = aliveAt now peer.latestHandshake
+        since
+          | alive = 0
+          | otherwise = case previous of
+              Just held | peer.latestHandshake >= held.handshake -> held.since
+              _ -> now
+     in Seen{endpoint = peer.endpoint, handshake = peer.latestHandshake, since, alive, silent = not alive && now - max since peer.latestHandshake >= silentAfter}
   changes peer =
     let key = peer.publicKey
         next = seenOf peer
         previous = Map.lookup key before
      in [Moved key endpoint | fmap (.endpoint) previous /= Just next.endpoint, Just endpoint <- [next.endpoint]]
-          <> [Handshook key next.handshake | next.handshake > 0, all ((< next.handshake) . (.handshake)) previous]
+          <> [Handshook key next.handshake | next.handshake > 0, all ((/= next.handshake) . (.handshake)) previous]
           <> [Alive key | next.alive, not (any (.alive) previous)]
-          <> [Silent key | not next.alive, all (.alive) previous]
+          <> [Silent key | next.silent, not (any (.silent) previous)]
 
 concerning :: T.Text -> Transition -> Bool
 concerning key = \case

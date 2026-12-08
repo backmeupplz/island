@@ -8,6 +8,7 @@ import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
 import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Sampler
+import Island.Core.Streams (reopenAfter, reopensAtOnce)
 
 main :: IO ()
 main = defaultMain [checkParallel $$discover]
@@ -58,3 +59,31 @@ prop_a_new_endpoint_is_published_once = property do
       (moved, transitions) = sample now [PeerState "hub" (Just second) 0] sampled
   transitions === [Moved "hub" second]
   snd (sample (now + 1) [PeerState "hub" (Just second) 0] moved) === []
+
+prop_a_peer_first_seen_without_a_handshake_has_180_s_before_it_is_silent :: Property
+prop_a_peer_first_seen_without_a_handshake_has_180_s_before_it_is_silent = property do
+  first <- forAll (Gen.integral (Range.linear 10_000 20_000))
+  handshake <- forAll (Gen.choice [pure 0, Gen.integral (Range.linear 1 (first - silentAfter))])
+  early <- forAll (Gen.integral (Range.linear first (first + silentAfter - 1)))
+  let peer = PeerState "member" Nothing handshake
+      (seen, transitions) = sample first [peer] Map.empty
+  transitions === [Handshook "member" handshake | handshake > 0]
+  let (waiting, quiet) = sample early [peer] seen
+  quiet === []
+  snd (sample (first + silentAfter) [peer] waiting) === [Silent "member"]
+
+prop_a_recreated_peer_has_the_180_s_again :: Property
+prop_a_recreated_peer_has_the_180_s_again = property do
+  handshake <- forAll (Gen.integral (Range.linear 1 10_000))
+  recreated <- forAll (Gen.integral (Range.linear (handshake + 1) (handshake + 10 * silentAfter)))
+  let alive = fst (sample handshake [PeerState "member" Nothing handshake] Map.empty)
+      (fresh, transitions) = sample recreated [PeerState "member" Nothing 0] alive
+  transitions === []
+  snd (sample (recreated + silentAfter - 1) [PeerState "member" Nothing 0] fresh) === []
+  snd (sample (recreated + silentAfter) [PeerState "member" Nothing 0] fresh) === [Silent "member"]
+
+prop_a_stream_that_failed_or_dropped_soon_never_reopens_at_once :: Property
+prop_a_stream_that_failed_or_dropped_soon_never_reopens_at_once = property do
+  lasted <- forAll (Gen.integral (Range.linear 0 (10 * reopenAfter)))
+  reopensAtOnce False lasted === False
+  reopensAtOnce True lasted === (lasted >= reopenAfter)

@@ -50,7 +50,7 @@ runAgent config journal wg = do
   publicEndpoint <- newTVarIO Nothing
   candidates <- newTVarIO Map.empty
   sampler <- newSampler
-  asking <- newTVarIO True
+  asking <- newTVarIO (Just "the agent started")
   started <- systemClock.now
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
@@ -69,6 +69,7 @@ runAgent config journal wg = do
           , baseIsFallback = True
           , pending = Just (config.state </> "edge-pending")
           , edgeward = Clear
+          , enrolment = Nothing
           }
   readTVarIO current >>= mapM_ (\held -> keepHistory hub held >> applyMembers hub held.roster.members)
   when (T.null base) (journal.write "the edge's pre-shared key file is not readable: the coordinator will refuse the hub")

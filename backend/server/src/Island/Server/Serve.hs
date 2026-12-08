@@ -19,7 +19,7 @@ import Island.Server.Admin (makeKem)
 import Island.Server.Certificate (ensureCertificate)
 import Island.Server.Config (Coordinator (..), Enrolment (..), Machine (..))
 import Island.Server.Coordinator (enrolment, island)
-import Island.Server.Edge (Capabilities (..), Edge (..), keepHealing, keepReconciled, newEdge, reconcileEdge, watchSightings)
+import Island.Server.Edge (Capabilities (..), Edge (..), keepReconciled, newEdge, reconcileEdge, watchSightings)
 import Island.Server.Env (Journal (..), stderrJournal, systemClock)
 import Island.Server.Kem (decapsulationFrom)
 import Island.Server.Kernel (netlinkWg)
@@ -81,7 +81,6 @@ runCoordinator config = do
   reconcileEdge edge
   announceOffer edge
   sightings <- listen edge.sampler
-  healing <- listen edge.sampler
   running
     stop
     [ serving config.edge.address config.listen tls [Rpc.endpoint (island edge)]
@@ -91,6 +90,5 @@ runCoordinator config = do
     ]
     [ keepSampling systemClock stderrJournal netlinkWg config.interface edge.sampler
     , watchSightings edge sightings
-    , keepHealing edge healing
     , keepReconciled edge
     ]

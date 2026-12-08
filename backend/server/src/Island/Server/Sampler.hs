@@ -19,7 +19,7 @@ import Data.Text qualified as T
 import Island.Core.Dump (PeerState)
 import Island.Core.Sampler (Sampled, Transition, concerning, sample)
 import Island.Server.Env (Clock (..), Journal (..))
-import Island.Server.Netlink (linkGroups, watchChanges)
+import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Wg (Wg (..), describeWgError)
 
 data Sampler = Sampler
@@ -71,7 +71,7 @@ keepSampling clock journal wg interface sampler = go False
 untilKeyed :: Journal -> Wg -> T.Text -> IO T.Text
 untilKeyed journal wg interface = do
   changed <- newTVarIO False
-  let watched = watchChanges linkGroups (atomically (writeTVar changed True)) >>= either (journal.write . ("link changes could not be watched: " <>) . T.pack . show) pure
+  let watched = onNetworkEvents journal (atomically (writeTVar changed True))
       go =
         wg.ownKey interface >>= \case
           Right key | not (T.null key) -> pure key

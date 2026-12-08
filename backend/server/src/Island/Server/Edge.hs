@@ -7,7 +7,6 @@ module Island.Server.Edge
   , newEdge
   , reconcileEdge
   , watchSightings
-  , keepHealing
   , keepReconciled
   , trustOf
   ) where
@@ -29,7 +28,6 @@ import Island.Core.Hub (Sighting, hubEndpoint, observe)
 import Island.Core.Invite (Invitations)
 import Island.Core.Peers (Plan (..), Wanted (..), plan)
 import Island.Core.Roster (Policy (..))
-import Island.Core.Sampler (Transition (..), concerning)
 import Island.Core.Streams (Streams, noStreams)
 import Island.Server.Config (Coordinator (..), Machine (..), Range (..))
 import Island.Server.Env (Clock (..), Journal (..))
@@ -171,48 +169,23 @@ watchSightings edge listener = forever do
     pure (if next /= previous then next else Nothing)
   for_ changed \_ -> edge.journal.write "the hub moved"
 
-keepHealing :: Edge -> Listener -> IO ()
-keepHealing edge listener = forever do
-  transitions <- atomically (heard listener)
-  withMVar edge.writing \_ -> do
-    everyone <- edge.store.everyone
-    keys <- edge.wg.presharedKeys edge.config.interface
-    for_ everyone \stored -> when (stored.edgeKey /= stored.edgeBase) do
-      let current = either (const Nothing) (Map.lookup stored.publicKey) keys
-          about = filter (concerning stored.publicKey) transitions
-      when (Silent stored.publicKey `elem` about && current /= Just stored.edgeBase) do
-        settle edge stored stored.edgeBase
-        edge.journal.write ("the link to " <> stored.address <> " went silent; the edge offers its base key")
-      when (any handshook about && current == Just stored.edgeBase) do
-        edge.store.rekeyEdge stored.publicKey stored.edgeBase
-        edge.journal.write ("the link to " <> stored.address <> " healed on its base key")
- where
-  handshook = \case
-    Handshook _ _ -> True
-    _ -> False
-
 keepReconciled :: Edge -> IO ()
 keepReconciled edge = forever do
-  -- The one backstop for lost events: every ten minutes, put WireGuard back to what the store says, and give a
-  -- member silent for that long the other of its two keys. It says so whenever it finds anything to do.
-  threadDelay (fromIntegral backstopAfter * 1_000_000)
+  -- The one backstop for lost events, once a minute: put WireGuard back to what the store says, and give a member
+  -- silent for ten minutes with no rejoin its base key. It says so whenever it finds anything to do.
+  threadDelay 60_000_000
   fixed <- reconciled edge
   when fixed (edge.journal.write "the backstop found the edge's peers out of step with its store and fixed them")
-  withMVar edge.writing \_ -> do
-    now <- edge.clock.now
-    everyone <- edge.store.everyone
-    keys <- edge.wg.presharedKeys edge.config.interface
-    states <- readTVarIO edge.sampler.latest
-    for_ everyone \stored -> for_ (find (\state -> state.publicKey == stored.publicKey) states) \state -> do
-      let current = either (const Nothing) (Map.lookup stored.publicKey) keys
-          silentSince = if state.latestHandshake == 0 then stored.joined else state.latestHandshake
-          other = if current == Just stored.edgeBase then stored.edgeKey else stored.edgeBase
-      when (stored.edgeKey /= stored.edgeBase && now - silentSince >= backstopAfter) do
-        settle edge stored other
-        edge.journal.write ("the backstop found the link to " <> stored.address <> " silent for ten minutes; trying its other key")
+  healMembers edge
 
-backstopAfter :: Integer
-backstopAfter = 600
-
-settle :: Edge -> Stored -> T.Text -> IO ()
-settle edge stored key = edge.wg.setKey edge.config.interface stored.publicKey key >>= either (edge.journal.write . describeWgError) pure
+healMembers :: Edge -> IO ()
+healMembers edge = withMVar edge.writing \_ -> do
+  now <- edge.clock.now
+  everyone <- edge.store.everyone
+  states <- readTVarIO edge.sampler.latest
+  for_ everyone \stored -> for_ (find (\state -> state.publicKey == stored.publicKey) states) \state -> do
+    let lastHeard = stored.joined `max` state.latestHandshake `max` stored.rejoined
+    when (stored.edgeKey /= stored.edgeBase && now - lastHeard > 600) do
+      edge.wg.setKey edge.config.interface stored.publicKey stored.edgeBase >>= either (edge.journal.write . describeWgError) pure
+      edge.store.rekeyEdge stored.publicKey stored.edgeBase
+      edge.journal.write ("the link to " <> stored.address <> " was silent for 10 minutes with no rejoin: it is back on its base key")

@@ -4,6 +4,7 @@ module Island.Server.Hub
   , applyMembers
   , openAuthority
   , sampledPeers
+  , awaitEdge
   ) where
 
 import Control.Concurrent (MVar)
@@ -26,7 +27,7 @@ import Island.Server.Lock (LockPrivate)
 import Island.Server.Pairs (publicFile, updatePairs)
 import Island.Server.Random (Random (..), systemRandom)
 import Island.Server.Roster (Trust (..))
-import Island.Server.Sampler (Sampler (..))
+import Island.Server.Sampler (Sampler (..), awaitPeer, listen)
 import Island.Server.SshAuthority (Authority, openAuthority)
 import Island.Server.Tagged (Remote)
 import Island.Server.Wg (Wg (..), describeWgError)
@@ -54,7 +55,7 @@ data Hub = Hub
   , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
   , authority :: Authority
   , sampler :: Sampler
-  , asking :: TVar Bool
+  , asking :: TVar (Maybe T.Text)
   }
 
 admittedOf :: Hub -> Wire.WatchPeersResponse -> [Admitted]
@@ -102,3 +103,6 @@ reconcile hub members = do
 
 sampledPeers :: Hub -> IO [PeerState]
 sampledPeers hub = readTVarIO hub.sampler.latest
+
+awaitEdge :: Hub -> Integer -> IO Bool
+awaitEdge hub seconds = listen hub.sampler >>= awaitPeer seconds hub.config.edge.publicKey

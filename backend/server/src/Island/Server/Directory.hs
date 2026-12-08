@@ -5,7 +5,7 @@ module Island.Server.Directory
   ) where
 
 import Control.Concurrent.Async (mapConcurrently, withAsync)
-import Control.Concurrent.STM (TVar, atomically, check, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
+import Control.Concurrent.STM (TVar, atomically, check, orElse, readTVar, readTVarIO, registerDelay, retry, writeTVar)
 import Control.Exception (throwIO)
 import Control.Monad (void, when)
 import Data.ByteString qualified as ByteString
@@ -22,7 +22,7 @@ import Island.Server.Fetch (Fetcher, fetchSmall, newFetcher)
 import Island.Server.Hub (Hub (..))
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
-import Island.Server.Netlink (addressGroups, watchChanges)
+import Island.Server.NetworkEvents (onRouteEvents)
 import Island.Server.Roster (Verified (..))
 import Island.Server.Sampler (heard, listen)
 import Island.Server.Sightings (View (..), signView, viewOf)
@@ -81,14 +81,13 @@ resignAfter = 120
 keepLearning :: Hub -> IO ()
 keepLearning hub = do
   fetcher <- newFetcher
-  let asked = atomically (writeTVar hub.asking True)
-      watched = watchChanges addressGroups asked >>= either (hub.journal.write . ("address changes could not be watched: " <>) . T.pack . show) pure
+  let asked = atomically (writeTVar hub.asking (Just "a network change"))
       learn settled = do
         -- Asked when netlink reports a local address or route change, or the edge sees home's endpoint move. The one
         -- backstop asks once an hour, or after a minute when the last ask found no agreed answer, and says so.
         backstop <- registerDelay (if settled then 3_600_000_000 else 60_000_000)
-        late <- atomically ((False <$ (readTVar hub.asking >>= check >> writeTVar hub.asking False)) `orElse` (True <$ (readTVar backstop >>= check)))
-        when (late && not settled) (hub.journal.write "the hub's public address is still unknown; asking again")
+        reason <- atomically ((Just <$> (readTVar hub.asking >>= maybe retry pure) <* writeTVar hub.asking Nothing) `orElse` (Nothing <$ (readTVar backstop >>= check)))
+        when (null reason && not settled) (hub.journal.write "the hub's public address is still unknown; asking again")
         answers <- mapConcurrently (ask fetcher) hub.config.publicAddressSources
         case answers of
           first : rest
@@ -98,10 +97,10 @@ keepLearning hub = do
                 let endpoint = (address, hub.config.hubPort)
                 when (before /= Just endpoint) do
                   atomically (writeTVar hub.publicEndpoint (Just endpoint))
-                  hub.journal.write (if late && settled then "the backstop found the hub's public address changed unnoticed" else "the hub's public address changed")
+                  hub.journal.write (maybe (if settled then "the backstop found the hub's public address changed unnoticed" else "the hub's public address changed on asking again") ("the hub's public address changed, asked after " <>) reason)
                 learn True
           _ -> learn False
-  withAsync watched \_ -> learn True
+  withAsync (onRouteEvents hub.journal asked) \_ -> learn True
  where
   ask :: Fetcher -> T.Text -> IO (Maybe T.Text)
   ask fetcher source =

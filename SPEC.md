@@ -197,8 +197,8 @@ No traffic but the coordinator's messages ever reaches the edge.
 - **`Island`**, on the edge's island address: over TLS pinned to the edge's
   certificate for the apps, in plaintext on the next port for the hub's agent
   alone, and on a root-only unix socket for the edge's own command line.
-- **`Enrolment`**, the one call a device makes before it is a member, on the
-  edge's public address.
+- **`Enrolment`**, the calls a device makes before it is a member, and its
+  `Rejoin` (below), on the edge's public address.
 - **`Hub`**, served by the hub's agent on the hub's island address: members
   deliver signed rosters straight to the hub, so the edge cannot hold back a
   removal.
@@ -496,16 +496,28 @@ and short-lived:
   derives the next key from the secret and its base (salt = base,
   `island/v1 rotate edge`). `Confirm` puts it on the edge's side. The
   ephemeral key is dropped. A device that never hears the confirmation keeps
-  the previous key as a fallback; when a link goes silent, both ends fall
-  back to the base, and the edge adopts it once a handshake succeeds on it.
-  The edge offers the base the moment its sampler (below) sees the link go
-  silent; its one backstop gives a member silent for ten minutes its other
-  key, and says so in the log. A link counts as silent only from a real
-  reading: a peer the tunnel has just (re)created gets 180 seconds to
-  handshake before its key moves. The rotation itself is policy, not a way
-  to notice anything. A confirmation that went unanswered is tried again
-  when the link to the edge handshakes or moves, and once more at its
-  deadline.
+  the previous key as a fallback; when a link stays silent, the device falls
+  back to the base. A link counts as silent only from a real reading: a peer
+  the tunnel has just (re)created, or that a device's sampler meets for the
+  first time without a handshake, gets 180 seconds to handshake before its
+  key moves. The rotation itself is policy, not a way to notice anything. A
+  confirmation that went unanswered is tried again when the link to the
+  edge handshakes or moves, and once more at its deadline.
+- **Rejoin.** A device that starts its tunnel, wakes or changes network calls
+  `Enrolment.Rejoin` on the edge's public enrolment address (it needs no
+  tunnel) and, once the edge answers, puts its edge link on its base key. The
+  request carries the device's public key, the unix time and an HMAC-SHA256
+  under its edge base key over `island/v1 rejoin`, a zero byte, the public
+  key, a zero byte and the time in decimal. The edge takes it only from an
+  enrolled member whose proof checks, issued within 60 seconds of the edge's
+  clock and later than the last rejoin it took from that member (kept with
+  the member, so a restart does not reopen a replay); it puts the link on the
+  base key at once and journals it, and the next rotation moves it off the
+  base as usual. The edge's one backstop: a member's link silent for 10
+  minutes with no rejoin goes back on its base key, journalled when it fires.
+  The edge never cycles keys on a timer; it checks for that silence, and
+  that its WireGuard peers still match its store, once a minute, and says so
+  in the log only when it had to act.
 - **Pairs.** Members pair with the hub at once and every two minutes after,
   and again whenever the hub link goes quiet; members pair with each other
   the same way. The new key comes from ML-KEM between the two ends. Each
@@ -519,28 +531,32 @@ and short-lived:
   the command-line member.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
-  trust file or the network file its join saved, every endpoint only from the hub's signed directory.
+  trust file or the network file its join saved, every endpoint only from the hub's signed directory. Started from a network file, it rejoins the edge on start, before pairing with home, and again a second after each burst of link or address changes the kernel reports (rtnetlink).
 - **Machines.** Links between the operator's machines keep the pre-shared keys
   written on each machine, which never crossed a network.
 
 ## Coordinator (`backend/`, Haskell)
 
 - **One WireGuard sampler per machine.** WireGuard announces nothing about
-  handshakes, so the edge, the hub's agent and the command-line member each
-  read their interface once a second in one place and publish only
-  transitions: a peer's endpoint changed, a new handshake, a link became
-  alive, a link went silent (no handshake for 180 s, WireGuard's
-  reject-after time). Nothing else in them reads handshakes or endpoints;
-  what used to poll waits on those transitions, on netlink or on its
-  stream, with at most one backstop timer per chain, which says in the log
-  when it found something left to do (`docs/reactive.md`).
+  handshakes, so the edge and the hub's agent each read their interface
+  once a second in one place and publish only transitions: a peer's
+  endpoint changed, a new handshake, a link became alive, a link went
+  silent (no handshake for 180 s, WireGuard's reject-after time). A peer
+  first seen without a recent handshake is not silent until it has had
+  those 180 s. Nothing else in the edge or the agent reads handshakes or
+  endpoints; what used to poll waits on those transitions, on netlink or
+  on its stream, with at most one backstop timer per chain, which says in
+  the log when it found something left to do (`docs/reactive.md`). The
+  command-line member reads its link to the edge through a sampler of its
+  own; its pairing with neighbours and its roll-back still read WireGuard
+  themselves, on their own timers, until the member is converted too.
 - Picks the hub's peer by its public key and notices a change of the hub's
   endpoint at the sampler's next transition. Reading local kernel state is
   cheap; nothing is asked over the network. `WatchPeers` carries where the
   edge sees the hub, so the hub's agent hears of a move at once.
 - Puts its WireGuard peers back to what its store says when a device enrols
-  or is removed; a ten-minute backstop does it again, logged only when it
-  had to change anything.
+  or is removed; a once-a-minute backstop does it again, logged only when
+  it had to change anything.
 - Serves `Island` on the edge's island address only, never on a public
   address, to callers that hold their link's key (the call tag above). Waiting
   devices see only their own entry: no roster, no neighbours, no endpoints.

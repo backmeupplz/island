@@ -64,6 +64,7 @@ library
         Island.Core.Phrase
         Island.Core.Principals
         Island.Core.Quick
+        Island.Core.Rejoin
         Island.Core.Roster
         Island.Core.Route
         Island.Core.Sampler
@@ -175,6 +176,20 @@ test-suite island-core-drain-test
         hedgehog,
         island-core,
         time
+
+test-suite island-core-rejoin-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Rejoin.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        base64-bytestring,
+        hedgehog,
+        island-core,
+        text
 
 test-suite island-core-sampler-test
     import:           lang

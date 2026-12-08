@@ -254,6 +254,15 @@ in
           hub.fail(f"wg show island peers | grep -qF '{laptop_key}'")
           hub.succeed("journalctl -u island-agent | grep -q 'roster version 1 accepted'")
 
+      with subtest("a member started from its network file rejoins the edge on start and again on a link change"):
+          laptop_address = laptop.succeed("jq -r .address /root/membership.json").strip()
+          rejoined = f"journalctl -u island-coordinator | grep -c 'the link to {laptop_address} rejoined on its base key'"
+          edge.wait_until_succeeds(f"test $({rejoined}) -ge 1", timeout=30)
+          laptop.succeed("sleep 2 && ip link add rejoin0 type dummy && ip link set rejoin0 up")
+          edge.wait_until_succeeds(f"test $({rejoined}) -ge 2", timeout=30)
+          laptop.succeed("ip link del rejoin0")
+          laptop.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=30)
+
       with subtest("an island machine's key cannot be enrolled"):
           code = edge.succeed("island-coordinator invite | awk '/^code/ {print $2}'").strip()
           laptop.fail(f"island join --host edge --port 7443 --edge-kem {kem} --name sneaky --public-key ${hubKey} --code {code}")
@@ -265,6 +274,7 @@ in
           member.succeed("wg set island peer ${hubKey} endpoint 192.168.1.250:51820")
           member.wait_until_succeeds("wg show island endpoints | grep -q '${hubKey}.*192.168.1.50:51820'", timeout=90)
           member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
+          hub.wait_until_succeeds("journalctl -u island-agent | grep -q 'public address changed, asked after a network change'", timeout=30)
 
       with subtest("approved members are named on the hub and reach each other directly"):
           hub.succeed(approve(laptop, laptop_key, "laptop"))

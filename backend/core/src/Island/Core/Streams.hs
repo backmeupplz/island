@@ -8,6 +8,8 @@ module Island.Core.Streams
   , watched
   , nothingSent
   , sending
+  , reopenAfter
+  , reopensAtOnce
   ) where
 
 import Data.ByteString qualified as ByteString
@@ -47,3 +49,9 @@ sending :: Bool -> ByteString.ByteString -> Sent -> Maybe Sent
 sending due bytes (Sent previous)
   | not due && previous == Just bytes = Nothing
   | otherwise = Just (Sent (Just bytes))
+
+reopenAfter :: Integer
+reopenAfter = 30
+
+reopensAtOnce :: Bool -> Integer -> Bool
+reopensAtOnce handled lasted = handled && lasted >= reopenAfter

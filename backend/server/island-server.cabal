@@ -89,6 +89,7 @@ library
         Island.Server.Network
         Island.Server.NetworkChange
         Island.Server.Netlink
+        Island.Server.NetworkEvents
         Island.Server.Offline
         Island.Server.Pairs
         Island.Server.Pinned
