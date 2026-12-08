@@ -60,8 +60,9 @@ data Daemon = Daemon
   , nudged :: TVar Bool
   }
 
--- | How often the helper reads WireGuard: the tunnel's one sampler, as neither the kernel nor wireguard-go announces a
--- handshake. Everything else it does is driven by the app's calls, netlink and logind.
+{- | How often the helper reads WireGuard: the tunnel's one sampler, as neither the kernel nor wireguard-go announces a
+handshake. Everything else it does is driven by the app's calls, netlink and logind.
+-}
 lookEvery :: Int
 lookEvery = 5
 

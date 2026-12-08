@@ -104,9 +104,10 @@ takePart journal serving stop network = do
   journal.write "left direct links: every neighbour goes through the hub again"
   readIORef moved
 
--- | Home's directory stream: opened on start, and again with this machine's new candidates on every network event.
--- A stream that served and lasted is opened again at once; one that failed waits for the link to the hub to come alive
--- or move, or for a network event. The one backstop, logged, is reopenAfter seconds.
+{- | Home's directory stream: opened on start, and again with this machine's new candidates on every network event.
+A stream that served and lasted is opened again at once; one that failed waits for the link to the hub to come alive
+or move, or for a network event. The one backstop, logged, is reopenAfter seconds.
+-}
 watchDirectory :: Mesh -> Sampler -> TVar Bool -> TVar Bool -> IO ()
 watchDirectory mesh sampler changed news = forever do
   atomically (writeTVar changed False)
@@ -146,8 +147,9 @@ quiet served = do
   spoke <- atomically ((True <$ (readTVar served >>= check . (/= seen))) `orElse` (False <$ (readTVar timer >>= check)))
   when spoke (quiet served)
 
--- | Re-routes when the sampler publishes a transition or the directory brings news. The only waits are deadlines the
--- tables hold: a candidate's trial running out, and a new key that no handshake followed; neither is a fixed interval.
+{- | Re-routes when the sampler publishes a transition or the directory brings news. The only waits are deadlines the
+tables hold: a candidate's trial running out, and a new key that no handshake followed; neither is a fixed interval.
+-}
 keepRouting :: Mesh -> Listener -> TVar Bool -> IO ()
 keepRouting mesh listener news = forever do
   atomically (writeTVar news False)

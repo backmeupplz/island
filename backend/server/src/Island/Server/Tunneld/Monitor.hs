@@ -7,8 +7,8 @@ module Island.Server.Tunneld.Monitor
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (atomically, check, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Concurrent.MVar (modifyMVar, modifyMVar_, readMVar)
+import Control.Concurrent.STM (atomically, check, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Exception (IOException, SomeException, try)
 import Control.Monad (forever, unless, when)
 import Data.Foldable (for_)

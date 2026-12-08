@@ -15,15 +15,16 @@ import Control.Monad (forever, unless, void, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Foldable (traverse_)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
-import Data.Foldable (traverse_)
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word32)
 import GHC.Clock (getMonotonicTime)
 import Island.Server.Env (Journal (..))
+import Island.Server.NetworkEvents (onInterfaceEvents)
 import Island.Server.Tunneld.Control (applying, choosing, stateOf, stopping)
 import Island.Server.Tunneld.Crypto
 import Island.Server.Tunneld.Daemon
@@ -31,10 +32,9 @@ import Island.Server.Tunneld.Device (Caller (..), Device (..), deviceCreate, dev
 import Island.Server.Tunneld.Interface (handshakesOf)
 import Island.Server.Tunneld.Logbook (Entry (..), newLogbook, readLog, record, wantedBy)
 import Island.Server.Tunneld.Message
-import Island.Server.NetworkEvents (onInterfaceEvents)
 import Island.Server.Tunneld.Monitor (announce, currentState, monitor, watchdog)
-import Island.Server.Tunneld.Wake (onResume)
 import Island.Server.Tunneld.Secrets (secretDelete, secretRead, secretWrite)
+import Island.Server.Tunneld.Wake (onResume)
 import Network.Socket
 import Network.Socket.ByteString (recv)
 import Network.Socket.ByteString.Lazy (sendAll)
