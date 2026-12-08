@@ -47,7 +47,6 @@ currentState daemon = do
   waiting <- maybe (pure False) (wantedBy daemon.settings.state . (.owner)) current
   pure (if up then "connected" else if waiting then "connecting" else "disconnected")
 
--- | Pushes the tunnel's state to every watching app when it differs from the last one pushed.
 announce :: Daemon -> IO ()
 announce daemon = do
   now <- currentState daemon
@@ -118,7 +117,6 @@ watchLinks daemon each index =
             flipped = before /= Just living && (isJust before || living)
         when flipped do
           note daemon each.owner "tunnel" False (name peer <> " is " <> (if living then "alive" else "silent") <> ": last handshake " <> age now (at peer))
-        -- The sampler's transitions, pushed to the app: a new handshake, or a link that went silent.
         when (flipped || Map.lookup peer.publicKey told /= Just (at peer)) (push daemon (Just each.owner) (LinkChanged peer.publicKey (at peer)))
       writeIORef daemon.links (Map.fromList [(peer.publicKey, alive now (at peer)) | peer <- each.quick.peers])
       writeIORef daemon.handshook (Map.fromList [(peer.publicKey, at peer) | peer <- each.quick.peers])
@@ -160,7 +158,6 @@ watchdog daemon = forever do
   threadDelay (min 60 daemon.settings.forgetAfter * 1_000_000)
   now <- getMonotonicTime
   last' <- readIORef daemon.heard
-  -- An app holding a watching connection is there, however long it has not called.
   watching <- readTVarIO daemon.watchers
   when (watching == 0 && now - last' > fromIntegral daemon.settings.forgetAfter) do
     modifyMVar_ daemon.applied \case

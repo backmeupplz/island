@@ -43,7 +43,6 @@ onNetworkEvents journal react = onEvents journal [linkGroup, ipv4AddressGroup, i
 onRouteEvents :: Journal -> IO () -> IO ()
 onRouteEvents journal react = onEvents journal [ipv4AddressGroup, ipv4RouteGroup, ipv6AddressGroup, ipv6RouteGroup] (const react)
 
--- | Link and address changes, each settled burst handed over with the indices of the interfaces it touched.
 onInterfaceEvents :: Journal -> ([Word32] -> IO ()) -> IO ()
 onInterfaceEvents journal = onEvents journal [linkGroup, ipv4AddressGroup, ipv6AddressGroup]
 

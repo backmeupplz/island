@@ -63,7 +63,6 @@ line now origin category failed message =
 record :: Logbook -> Entry -> IO ()
 record book entry = void (recorded book entry)
 
--- | Writes the entry and answers the line it wrote, without its newline, so the helper can push it as it is kept.
 recorded :: Logbook -> Entry -> IO T.Text
 recorded book entry = do
   now <- getZonedTime

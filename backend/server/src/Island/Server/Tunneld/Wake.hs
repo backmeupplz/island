@@ -18,11 +18,9 @@ import System.Directory (findExecutable)
 import System.IO (Handle, hIsEOF)
 import System.Process (CreateProcess (..), StdStream (..), proc, waitForProcess, withCreateProcess)
 
--- | logind's signal before and after sleep, from logind alone: no other client can send as org.freedesktop.login1.
 sleepRule :: String
 sleepRule = "type='signal',sender='org.freedesktop.login1',path='/org/freedesktop/login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"
 
--- | Whether one line of `busctl --json=short monitor` is logind's PrepareForSleep(false): the machine woke.
 resumed :: ByteString.ByteString -> Bool
 resumed line = Just True == (Aeson.decodeStrict line >>= parseMaybe parser)
  where
@@ -32,7 +30,6 @@ resumed line = Just True == (Aeson.decodeStrict line >>= parseMaybe parser)
     arguments <- withObject "payload" (.: "data") payload
     pure (member == ("PrepareForSleep" :: T.Text) && arguments == [Bool False])
 
--- | Runs react each time the machine wakes from sleep, as logind announces it on the system bus.
 onResume :: Journal -> IO () -> IO ()
 onResume journal react =
   findExecutable "busctl" >>= \case

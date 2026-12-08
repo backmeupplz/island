@@ -47,7 +47,6 @@ catchUp trust journal (host, port) edge held =
     taken <- traverse (heard trust journal held) batch
     when (not (null batch) && and taken) (walk fetch)
 
--- | Returns the moment the roster names another network descriptor than the one this device runs on.
 movedFrom :: TVar (Maybe Verified) -> ByteString.ByteString -> IO ByteString.ByteString
 movedFrom held current = atomically do
   next <- (>>= (.descriptor)) <$> readTVar held

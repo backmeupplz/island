@@ -112,8 +112,6 @@ talk daemon connection = do
     SetWanted _ -> True
     _ -> False
 
--- | The app's watching connection: the tunnel's state at once, then every event for this user or for all, until the
--- app closes it.
 watching :: Daemon -> Caller -> Socket -> IO ()
 watching daemon caller connection = do
   events <- atomically (modifyTVar' daemon.watchers (+ 1) >> dupTChan daemon.pushed)
@@ -129,8 +127,6 @@ watching daemon caller connection = do
   void (try @IOException (opening >> race_ closed pushing))
     `finally` (atomically (modifyTVar' daemon.watchers (subtract 1)) >> getMonotonicTime >>= writeIORef daemon.heard)
 
--- | A link or address changed: the monitor looks at once, and a failed start is tried again now. A change to the
--- tunnel's own interface is the helper's doing, not news of the network; any other wakes the app's chain.
 changed :: Daemon -> IORef (Maybe Word32) -> [Word32] -> IO ()
 changed daemon remembered indices = do
   current <- fmap fromIntegral <$> ifNameToIndex (T.unpack daemon.settings.interface)
@@ -208,7 +204,6 @@ ask path body =
       Right Nothing -> pure (Left "the helper closed the connection")
       Right (Just reply) -> pure (Right (Lazy.fromStrict reply))
 
--- | Opens a watching connection and hands over each event the helper pushes, until it closes the connection.
 watchEvents :: FilePath -> (Lazy.ByteString -> IO ()) -> IO (Either T.Text ())
 watchEvents path each =
   try @IOException

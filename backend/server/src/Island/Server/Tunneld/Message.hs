@@ -267,7 +267,6 @@ decodeReply body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parse
       other -> fail ("no such reply: " <> T.unpack other)
   problemFrom code = maybe (fail ("no such code: " <> T.unpack code)) pure (lookup code [(problemCode problem, problem) | problem <- enumerate])
 
--- | What the helper pushes to the app on a watching connection, as the other platforms push it on island/events.
 data Pushed
   = StateChanged T.Text
   | LinkChanged T.Text Integer

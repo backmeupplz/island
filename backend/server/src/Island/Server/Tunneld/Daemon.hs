@@ -53,8 +53,7 @@ data Daemon = Daemon
   , aged :: IORef Double
   , retry :: IORef (Double, Double)
   , failure :: IORef (Maybe T.Text)
-  , -- | Everything pushed to the app's watching connections, each for one user or, with Nothing, for all.
-    pushed :: TChan (Maybe Word32, Pushed)
+  , pushed :: TChan (Maybe Word32, Pushed)
   , watchers :: TVar Int
   , shown :: IORef (Maybe T.Text)
   , handshook :: IORef (Map.Map T.Text Integer)
@@ -72,6 +71,5 @@ note daemon uid category failed message = recorded daemon.logbook Entry{uid, ori
 push :: Daemon -> Maybe Word32 -> Pushed -> IO ()
 push daemon to event = atomically (writeTChan daemon.pushed (to, event))
 
--- | Has the monitor look at the tunnel at once, rather than at its next sample.
 nudge :: Daemon -> IO ()
 nudge daemon = atomically (writeTVar daemon.nudged True)
