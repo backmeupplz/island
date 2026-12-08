@@ -588,12 +588,13 @@ and short-lived:
     network event. `Hub.Directory` stays for the command line and for apps
     that predate the stream;
   - publishes the directory the edge relays the moment its content changes
-    (a member, an endpoint, a link, the roster's version, its public
-    address) and signs it afresh every two minutes, so it never ages out on
-    the edge; a failed publish is tried again on the next change or after
-    20 s;
-  - reads its WireGuard interface every 2 s for the directory's endpoints
-    and links, and acts only when they changed;
+    (a member, an endpoint, a link, the roster's version, the log drain,
+    its public address) and signs it afresh every two minutes, so it never
+    ages out on the edge; a failed publish is tried again on the next
+    change or after 20 s;
+  - reads its WireGuard interface and the log drain's public keys every 2 s
+    for the directory's endpoints, links and drain, and acts only when they
+    changed;
   - signs its own name, when the host gives it one
     (`services.island.agent.name`), into every directory;
   - signs the log drain (`services.island.agent.drain`), its address and its

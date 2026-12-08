@@ -21,7 +21,8 @@ import Island.Core.Dump (Endpoint, PeerState (..))
 import Island.Core.Mesh (direct, fresh)
 import Island.Core.News qualified as News
 import Island.Core.Roster (Admitted, Roster (..))
-import Island.Server.Config (Agent (..), Service (..))
+import Island.Server.Config (Agent (..), AgentDrain (..), Service (..))
+import Island.Server.DrainFiles (drainPublic)
 import Island.Server.Env (Clock (..), systemClock)
 import Island.Server.Hub (Hub (..))
 import Island.Server.Roster (Verified (..))
@@ -43,7 +44,7 @@ watchDirectoryWith hub current context request send = do
         reader <- readerFor hub reporter
         if due || News.isNews reader (glimpseOf sent) (glimpseOf view)
           then do
-            when due (stillReporting hub reporter)
+            stillReporting hub reporter
             push view
             after liveness >>= go view now
           else go sent now timer
@@ -74,7 +75,7 @@ stillReporting hub reporter = do
   now <- systemClock.now
   atomically (modifyTVar' hub.candidates (Map.adjust (\(offered, start, _) -> (offered, start, now)) reporter))
 
-type Changes = ([Admitted], Maybe (T.Text, Int), Map.Map T.Text ([Endpoint], ByteString.ByteString), Maybe Word64, Map.Map T.Text (Maybe Endpoint, Bool))
+type Changes = ([Admitted], Maybe (T.Text, Int), Map.Map T.Text ([Endpoint], ByteString.ByteString), Maybe Word64, Map.Map T.Text (Maybe Endpoint, Bool), Maybe (ByteString.ByteString, ByteString.ByteString))
 
 changes :: Hub -> TVar (Maybe Verified) -> STM Changes
 changes hub current = do
@@ -83,7 +84,8 @@ changes hub current = do
   reported <- fmap (\(offered, start, _) -> (offered, start)) <$> readTVar hub.candidates
   version <- fmap (.roster.version) <$> readTVar current
   links <- readTVar hub.links
-  pure (members, endpoint, reported, version, links)
+  drained <- readTVar hub.drainKeys
+  pure (members, endpoint, reported, version, links, drained)
 
 untilChanged :: Hub -> TVar (Maybe Verified) -> Changes -> TVar Bool -> IO Bool
 untilChanged hub current before timer = atomically do
@@ -103,6 +105,8 @@ keepSampling hub = forever do
     Right states -> do
       let links = Map.fromList [(state.publicKey, (state.endpoint, fresh now state.latestHandshake)) | state <- states]
       atomically (readTVar hub.links >>= \held -> when (held /= links) (writeTVar hub.links links))
+  drained <- maybe (pure Nothing) (drainPublic . (.keys)) hub.config.drain
+  atomically (readTVar hub.drainKeys >>= \held -> when (held /= drained) (writeTVar hub.drainKeys drained))
   threadDelay 2_000_000
 
 liveness :: Integer

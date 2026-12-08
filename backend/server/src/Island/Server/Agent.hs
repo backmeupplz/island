@@ -50,13 +50,14 @@ runAgent config journal wg = do
   publicEndpoint <- newTVarIO Nothing
   candidates <- newTVarIO Map.empty
   links <- newTVarIO Map.empty
+  drainKeys <- newTVarIO Nothing
   started <- systemClock.now
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   authority <- openAuthority journal (config.state </> "ssh")
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
   let remote = Remote{host = config.coordinator, port = config.port, base, edgeward = Clear}
-      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority, links}
+      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority, links, drainKeys}
       link =
         Link
           { interface = config.interface
