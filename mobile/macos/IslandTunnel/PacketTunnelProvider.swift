@@ -16,7 +16,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     static let lookEvery: TimeInterval = 5
     static let agesEvery: TimeInterval = 60
     static let silentBackstop: TimeInterval = 600
-    static let listenerHeld: TimeInterval = 60
+    static let listenerHeld: TimeInterval = 20
     static let appGone: TimeInterval = 300
     static let pushesKept = 500
     static let edgeMessage = "edge="
@@ -150,9 +150,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 extension PacketTunnelProvider {
     // Clock 1 of docs/reactive.md, reading WireGuard: the one place the
     // extension reads its handshakes. It pushes only what changed (a new
-    // handshake, a link alive or silent) to the app, answers a request the
-    // app has held for a minute so the app speaks again, and drops the
-    // neighbours once the app has not spoken for five minutes.
+    // handshake, a link alive or silent) to the app the moment it sees it,
+    // and drops the neighbours once the app has not spoken for five minutes.
+    // A held request with nothing to say is answered empty after 20 s, the
+    // stream liveness of clock 3: it reads nothing and moves no deadline.
     private func sample() {
         sampler?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: .main)

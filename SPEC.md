@@ -810,8 +810,9 @@ Pure core first, tested on its own:
     `NEVPNStatusDidChange`, the Mac's wake from
     `NSWorkspace.didWakeNotification`, and what the extension sees through
     one `events` request the app keeps open at it, which the extension
-    answers the moment it has a push and otherwise after a minute, so the app
-    asks again. The extension's one sampler reads its handshakes every five
+    answers the moment it has a push and otherwise empty after 20 s (the
+    stream's liveness), so the app asks again; one request is held at a time,
+    a new one answering the old empty. The extension's one sampler reads its handshakes every five
     seconds and pushes only what changed; its log file is watched with a
     dispatch source and each new line is pushed. Nothing on macOS waits on a
     timer for the tunnel's state: a start or a stop waits for the system's
