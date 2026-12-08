@@ -17,7 +17,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Island.Core.Address (parseAddress, renderAddress)
 import Island.Core.Roster (Roster (..))
-import Island.Core.Sampler (Transition (..))
+import Island.Core.Sampler (revives)
 import Island.Server.Config (Agent (..))
 import Island.Server.Env (Journal (..), trySync)
 import Island.Server.Fetch (Fetcher, fetchSmall, newFetcher)
@@ -73,11 +73,7 @@ keepPublishing hub current = listen hub.sampler >>= go Nothing 0
     resign <- registerDelay (fromIntegral (if isRight outcome then max 1 (published' + resignAfter - view.issued) else 30) * 1_000_000)
     let changed = (observed >>= check . (/= inputs)) `orElse` (readTVar resign >>= check)
         -- While publishing fails, only a link coming alive or moving retries it; other transitions are drained.
-        quietly = atomically ((True <$ changed) `orElse` (any reviving <$> heard listener)) >>= \woke -> unless woke quietly
-        reviving = \case
-          Alive _ -> True
-          Moved _ _ -> True
-          _ -> False
+        quietly = atomically ((True <$ changed) `orElse` (any revives <$> heard listener)) >>= \woke -> unless woke quietly
     if isRight outcome then atomically (void (heard listener) `orElse` changed) else quietly
     go previous' published' listener
   publish view = do
