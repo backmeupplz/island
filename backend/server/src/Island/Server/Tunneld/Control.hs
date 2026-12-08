@@ -5,7 +5,7 @@ module Island.Server.Tunneld.Control
   , stateOf
   ) where
 
-import Control.Concurrent.MVar (modifyMVar, readMVar)
+import Control.Concurrent.MVar (modifyMVar)
 import Control.Monad (unless, when)
 import Data.IORef (writeIORef)
 import Data.Maybe (isJust)
@@ -18,7 +18,7 @@ import Island.Server.Tunneld.Device (Caller (..))
 import Island.Server.Tunneld.Interface (applyQuick, describeApplyError, takeDown)
 import Island.Server.Tunneld.Logbook (setWantedBy, wantedBy)
 import Island.Server.Tunneld.Message (Problem (..), Reply (..))
-import Island.Server.Tunneld.Monitor (forgetDns)
+import Island.Server.Tunneld.Monitor (currentState, forgetDns)
 import Network.Socket (ifNameToIndex)
 
 present :: Daemon -> IO Bool
@@ -41,11 +41,7 @@ choosing daemon caller on = do
   pure Done
 
 stateOf :: Daemon -> IO Reply
-stateOf daemon = do
-  current <- readMVar daemon.applied
-  up <- present daemon
-  waiting <- maybe (pure False) (wantedBy daemon.settings.state . (.owner)) current
-  pure (Shown (if up then "connected" else if waiting then "connecting" else "disconnected"))
+stateOf daemon = Shown <$> currentState daemon
 
 applying :: Daemon -> Caller -> T.Text -> Maybe T.Text -> IO Reply
 applying daemon caller text edge = case (parseQuick text, maybe (Right Nothing) parseEdge edge) of

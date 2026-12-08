@@ -13,6 +13,9 @@ module Island.Server.Tunneld.Message
   , encodeReply
   , decodeReply
   , problemCode
+  , Pushed (..)
+  , encodePushed
+  , decodePushed
   ) where
 
 import Data.Aeson (FromJSON (..), Object, ToJSON (..), Value, object, withObject, withText, (.:), (.:?), (.=))
@@ -73,6 +76,7 @@ data Request
   | Log T.Text T.Text Bool
   | ReadLog
   | LastError
+  | Watch
   deriving stock (Eq, Show)
 
 data Problem
@@ -103,6 +107,7 @@ data Reply
   | Shown T.Text
   | Logged T.Text
   | Missed (Maybe T.Text)
+  | Watching
   | Failed Problem T.Text
   deriving stock (Eq, Show)
 
@@ -172,6 +177,7 @@ encodeRequest =
     Log category message failed -> call "log" ["category" .= category, "message" .= message, "error" .= failed]
     ReadLog -> call "readLog" []
     LastError -> call "lastError" []
+    Watch -> call "watch" []
 
 decodeRequest :: Lazy.ByteString -> Either T.Text Request
 decodeRequest body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parser)
@@ -203,6 +209,7 @@ decodeRequest body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither par
       "log" -> Log <$> fields .: "category" <*> fields .: "message" <*> (fromMaybe False <$> fields .:? "error")
       "readLog" -> pure ReadLog
       "lastError" -> pure LastError
+      "watch" -> pure Watch
       other -> fail ("no such call: " <> T.unpack other)
 
 answer :: T.Text -> [(Aeson.Key, Value)] -> Value
@@ -229,6 +236,7 @@ encodeReply =
     Shown shown -> answer "state" ["state" .= shown]
     Logged text -> answer "log" ["text" .= text]
     Missed failure -> answer "lastError" ["error" .= failure]
+    Watching -> answer "watching" []
     Failed problem text -> answer "error" ["code" .= problemCode problem, "message" .= text]
 
 decodeReply :: Lazy.ByteString -> Either T.Text Reply
@@ -254,6 +262,36 @@ decodeReply body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parse
       "state" -> Shown <$> fields .: "state"
       "log" -> Logged <$> fields .: "text"
       "lastError" -> Missed <$> fields .:? "error"
+      "watching" -> pure Watching
       "error" -> Failed <$> (fields .: "code" >>= problemFrom) <*> fields .: "message"
       other -> fail ("no such reply: " <> T.unpack other)
   problemFrom code = maybe (fail ("no such code: " <> T.unpack code)) pure (lookup code [(problemCode problem, problem) | problem <- enumerate])
+
+data Pushed
+  = StateChanged T.Text
+  | LinkChanged T.Text Integer
+  | Woke
+  | LogWritten T.Text
+  deriving stock (Eq, Show)
+
+event :: T.Text -> [(Aeson.Key, Value)] -> Value
+event name fields = object (("event" .= name) : fields)
+
+encodePushed :: Pushed -> Lazy.ByteString
+encodePushed =
+  Aeson.encode . \case
+    StateChanged state -> event "state" ["state" .= state]
+    LinkChanged key handshake -> event "link" ["key" .= key, "handshake" .= handshake]
+    Woke -> event "wake" []
+    LogWritten text -> event "log" ["line" .= text]
+
+decodePushed :: Lazy.ByteString -> Either T.Text Pushed
+decodePushed body = mapLeft T.pack (Aeson.eitherDecode body >>= parseEither parser)
+ where
+  parser = withObject "event" \fields ->
+    fields .: "event" >>= \case
+      "state" -> StateChanged <$> fields .: "state"
+      "link" -> LinkChanged <$> fields .: "key" <*> fields .: "handshake"
+      "wake" -> pure Woke
+      "log" -> LogWritten <$> fields .: "line"
+      other -> fail ("no such event: " <> T.unpack other)

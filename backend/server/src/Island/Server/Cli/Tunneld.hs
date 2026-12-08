@@ -13,15 +13,17 @@ import Island.Server.Install (Placement)
 import Island.Server.Tunneld.Install (installTunneld, signPolicy)
 import Island.Server.Tunneld.Message (Reply (..), decodeReply)
 import Island.Server.Tunneld.Serve (Settings (..), ask, runTunneld)
+import Island.Server.Tunneld.Watcher (watchEvents)
 import Options.Applicative
 import System.Exit (exitFailure)
-import System.IO (stderr)
+import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
 
 data Tunneld
   = Run Settings
   | Install Placement FilePath
   | Policy
   | Call FilePath
+  | Watch FilePath
 
 socketOption :: Parser FilePath
 socketOption = strOption (long "socket" <> value "/run/island/tunnel.sock" <> help "The helper's socket")
@@ -33,6 +35,7 @@ tunneldParser =
         <> command "install" (info (Install <$> placementFlag <*> strOption (long "binary" <> value "/usr/local/bin/island" <> help "Where the helper's program is kept")) (progDesc "Install the helper as a systemd service, make the group island and add the invoking user to it"))
         <> command "policy" (info (pure Policy) (progDesc "Print the polkit action that guards every lock-key signature"))
         <> command "call" (info (Call <$> socketOption) (progDesc "Send one JSON request from standard input and print the reply"))
+        <> command "watch" (info (Watch <$> socketOption) (progDesc "Print each event the helper pushes, one JSON object a line"))
     )
  where
   settings =
@@ -59,3 +62,6 @@ runTunneldCommand = \case
           Right (Failed _ _) -> exitFailure
           Right _ -> pure ()
           Left problem -> TIO.hPutStrLn stderr problem >> exitFailure
+  Watch path -> do
+    hSetBuffering stdout LineBuffering
+    watchEvents path Char8.putStrLn >>= either (\problem -> TIO.hPutStrLn stderr problem >> exitFailure) pure
