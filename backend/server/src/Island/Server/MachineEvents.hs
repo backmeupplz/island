@@ -76,8 +76,9 @@ tables hold: a candidate's trial running out, and a new key that no handshake fo
 keepRouting :: Mesh -> Listener -> TVar Bool -> IO ()
 keepRouting mesh listener news = forever do
   atomically (writeTVar news False)
-  trySync (prune mesh >> route mesh >> choose mesh >> rollBack mesh) >>= either (mesh.journal.write . T.pack . show) pure
+  -- Read before the pass, so a deadline the pass left standing is always still ahead of it.
   now <- systemClock.now
+  trySync (prune mesh >> route mesh >> choose mesh >> rollBack mesh) >>= either (mesh.journal.write . T.pack . show) pure
   trials <- readTVarIO mesh.tables.trials
   pending <- readTVarIO mesh.tables.pending
   let due = [at | at <- fmap (dueOf now) (Map.elems trials) <> [moment + 181 - now | (_, moment, _) <- Map.elems pending], at > 0]
