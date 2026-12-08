@@ -3,9 +3,10 @@ module Island.Server.Machine
   , serveMachine
   ) where
 
-import Control.Concurrent (MVar, forkIO, newEmptyMVar, readMVar, threadDelay, tryPutMVar)
+import Control.Concurrent (MVar, forkIO, newEmptyMVar, readMVar, tryPutMVar)
+import Control.Concurrent.STM (atomically, newTVarIO, writeTVar)
 import Control.Exception (throwIO)
-import Control.Monad (forever, replicateM_, void)
+import Control.Monad (void)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (find, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -13,16 +14,17 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Candidate (islandWith)
-import Island.Server.Catchup (catchUp, movedFrom)
+import Island.Server.Catchup (movedFrom)
 import Island.Server.Config (Trusting (..))
-import Island.Server.Env (Journal (..), trySync)
+import Island.Server.Env (Journal (..), systemClock)
 import Island.Server.Kernel (netlinkWg)
+import Island.Server.MachineEvents (keepRouting, watchDirectory)
 import Island.Server.MachinePairs (machineServer)
-import Island.Server.Neighbours (Mesh (..), Tables (..), forget, newTables, prune, rollBack)
+import Island.Server.Neighbours (Mesh (..), Tables (..), forget, newTables)
 import Island.Server.Network (Network (..), NetworkMachine (..), decodeNetwork, describeNetworkError, encodeNetwork, loadNetwork, trustingOf)
-import Island.Server.Reach (choose, located, route)
+import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Roster (checkTrust)
-import Island.Server.Sampler (untilKeyed)
+import Island.Server.Sampler (keepSampling, listen, newSampler, untilKeyed)
 import Island.Server.Serve (limited, running, stopSignal)
 import Island.Server.Trust (trustOf)
 import Peculiar.Rpc qualified as Rpc
@@ -71,20 +73,23 @@ takePart journal serving stop network = do
           , limited = Set.fromList serving.limited
           , tables
           }
-      every seconds action = forever (trySync action >>= either (journal.write . T.pack . show) pure >> threadDelay (seconds * 1_000_000))
   forget mesh
   journal.write ("taking part in direct links as " <> address <> ", always reachable through the hub")
   local <- newEmptyMVar
   moved <- newIORef Nothing
+  sampler <- newSampler
+  routing <- listen sampler
+  changed <- newTVarIO False
+  news <- newTVarIO False
   void (forkIO (readMVar stop >> void (tryPutMVar local ())))
   running
     local
     [Rpc.serveEndpoints (limited local Rpc.defaultSettings{Rpc.host = address, Rpc.port = port}) [Rpc.endpoint (machineServer mesh)]]
-    [ every 30 (catchUp trust journal hub Nothing tables.roster)
-    , every 10 (located mesh)
-    , every 1 (prune mesh >> route mesh >> choose mesh >> replicateM_ 4 (threadDelay 1_000_000 >> route mesh))
-    , every 15 (rollBack mesh)
-    , movedFrom tables.roster (encodeNetwork network) >>= \bytes -> writeIORef moved (Just bytes) >> void (tryPutMVar local ()) >> forever (threadDelay maxBound)
+    [ keepSampling systemClock journal netlinkWg serving.interface sampler
+    , onNetworkEvents journal (atomically (writeTVar changed True))
+    , watchDirectory mesh sampler changed news
+    , keepRouting mesh routing news
+    , movedFrom tables.roster (encodeNetwork network) >>= \bytes -> writeIORef moved (Just bytes) >> void (tryPutMVar local ())
     ]
   forget mesh
   journal.write "left direct links: every neighbour goes through the hub again"

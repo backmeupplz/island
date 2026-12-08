@@ -35,6 +35,7 @@ module Island.Core.Netlink
   , familyRequest
   , familyIdentifier
   , controlFamily
+  , touched
   ) where
 
 import Data.Bits (shift, (.&.), (.|.))
@@ -228,3 +229,8 @@ familyRequest name = Request{command = 3, version = 1, attributes = [stringAttri
 
 familyIdentifier :: T.Text -> Request -> Either NetlinkError Word16
 familyIdentifier name message = either (const (Left (NoFamily name))) asWord16 (requiredAttribute 1 message.attributes)
+
+touched :: Message -> Maybe Word32
+touched message
+  | message.kind `elem` [16, 17, 20, 21] && ByteString.length message.payload >= 8 = Just (fromIntegral (littleEndian (ByteString.take 4 (ByteString.drop 4 message.payload))))
+  | otherwise = Nothing

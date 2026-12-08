@@ -5,8 +5,7 @@ module Island.Server.Tunneld.Serve
   , receiveFrame
   ) where
 
-import Control.Concurrent (forkIO)
-import Control.Concurrent.MVar (newMVar, readMVar)
+import Control.Concurrent (forkIO, newMVar, readMVar)
 import Control.Exception (IOException, SomeException, bracket, finally, try)
 import Control.Monad (forever, void, when)
 import Crypto.Hash (Digest, SHA256, hash)
@@ -23,10 +22,11 @@ import Island.Server.Tunneld.Control (applying, choosing, stateOf, stopping)
 import Island.Server.Tunneld.Crypto
 import Island.Server.Tunneld.Daemon
 import Island.Server.Tunneld.Device (Caller (..), Device (..), deviceCreate, devicePublic, deviceSign)
+import Island.Server.Tunneld.Events (listening, watching)
 import Island.Server.Tunneld.Interface (handshakesOf)
 import Island.Server.Tunneld.Logbook (Entry (..), newLogbook, readLog, record, wantedBy)
 import Island.Server.Tunneld.Message
-import Island.Server.Tunneld.Monitor (monitor, watchdog)
+import Island.Server.Tunneld.Monitor (announce, monitor, watchdog)
 import Island.Server.Tunneld.Secrets (secretDelete, secretRead, secretWrite)
 import Network.Socket
 import Network.Socket.ByteString (recv)
@@ -55,8 +55,10 @@ runTunneld journal settings = do
       <*> newIORef 0
       <*> newIORef (0, fromIntegral lookEvery)
       <*> newIORef Nothing
+      <*> newPushing
   void (forkIO (watchdog daemon))
   void (forkIO (monitor daemon))
+  listening daemon
   removePathForcibly settings.socket
   bracket (Network.Socket.socket AF_UNIX Stream defaultProtocol) close \listener -> do
     bind listener (SockAddrUnix settings.socket)
@@ -82,11 +84,20 @@ talk daemon connection = do
       Nothing -> pure ()
       Just body -> do
         getMonotonicTime >>= writeIORef daemon.heard
-        reply <- case decodeRequest (Lazy.fromStrict body) of
-          Left problem -> pure (Failed BadRequest problem)
-          Right request -> either (\(failure :: SomeException) -> Failed TunnelProblem (T.pack (show failure))) id <$> try (answer daemon caller request)
-        sendAll connection (frame (encodeReply reply))
-        loop caller
+        case decodeRequest (Lazy.fromStrict body) of
+          Right Watch -> watching daemon caller connection
+          decoded -> do
+            reply <- case decoded of
+              Left problem -> pure (Failed BadRequest problem)
+              Right request -> either (\(failure :: SomeException) -> Failed TunnelProblem (T.pack (show failure))) id <$> try (answer daemon caller request)
+            when (any changesState decoded) (announce daemon)
+            sendAll connection (frame (encodeReply reply))
+            loop caller
+  changesState = \case
+    Apply _ _ -> True
+    Down -> True
+    SetWanted _ -> True
+    _ -> False
 
 receiveFrame :: Socket -> IO (Maybe ByteString.ByteString)
 receiveFrame connection =
@@ -114,6 +125,7 @@ answer daemon caller = \case
   Log category message failed -> Done <$ record daemon.logbook Entry{uid = caller.uid, origin = "app", category, failed, message}
   ReadLog -> Logged <$> readLog daemon.logbook caller.uid
   LastError -> Missed <$> readIORef daemon.failure
+  Watch -> pure (Failed BadRequest "watch turns the connection into a stream of events")
   Running -> do
     current <- readMVar daemon.applied
     up <- ifNameToIndex (T.unpack daemon.settings.interface)

@@ -741,7 +741,19 @@ Pure core first, tested on its own:
     methods. It also does the app's X25519, ML-KEM and lock-key work, and
     hands DNS to systemd-resolved for every domain. Only members of the
     group `island` reach it; `island tunneld install` sets it up as a
-    hardened unit with `CAP_NET_ADMIN` alone.
+    hardened unit with `CAP_NET_ADMIN` alone. A `watch` call turns the
+    connection into the helper's events, the ones the other platforms push
+    on `island/events`: the tunnel's state at once and whenever it changes
+    (`state`), the current handshake of each link at once and every new
+    handshake or link going silent (`link`, in Unix seconds, which the app
+    turns into milliseconds; to the tunnel's owner only, from
+    the helper's one WireGuard sampler, every five seconds), `wake` when
+    logind sends `PrepareForSleep(false)` (followed with `busctl monitor`,
+    matched to logind's own name) or netlink reports a link or address
+    change on any interface but the tunnel's own, and each line the helper
+    writes to that user's log (`log`). A network change also has the helper
+    look at the tunnel at once and try a failed start again now. An app
+    holding a watching connection counts as speaking to the helper.
 
   Nothing of WireGuard is reimplemented.
 - **The push:**
@@ -809,8 +821,22 @@ Pure core first, tested on its own:
     and asks `pushes` again with each read until it answers true, then
     watches again; the helper sends the state and every link at once on a
     new watch, so nothing is missed.
-    The macOS extension's state is read when the app comes to the front,
-    on a wake and when the tunnel's state changes.
+    On macOS the plugin pushes: the tunnel's state from
+    `NEVPNStatusDidChange`, the Mac's wake from
+    `NSWorkspace.didWakeNotification`, and what the extension sees through
+    one `events` request the app keeps open at it, which the extension
+    answers the moment it has a push and otherwise empty after 20 s (the
+    stream's liveness), so the app asks again; one request is held at a time,
+    a new one answering the old empty. A held request counts as the app speaking until
+    it is answered, across a sleep too, so a Mac waking after a long sleep
+    keeps its neighbours. When the running extension does not answer that
+    request (one started before an update), the plugin itself reads its
+    handshakes every five seconds, passing on only what changed, and asks for
+    its pushes again with each read until it answers. The extension's one sampler reads its handshakes every five
+    seconds and pushes only what changed; its log file is watched with a
+    dispatch source and each new line is pushed. Nothing on macOS waits on a
+    timer for the tunnel's state: a start or a stop waits for the system's
+    state push, with a logged backstop of 10 s and 5 s.
     On Android the plugin pushes, and answers `pushes` with true: the
     tunnel's state from `GoBackend`'s state callback, which runs on every
     start and stop and when the system revokes or destroys the VPN service;
@@ -869,7 +895,14 @@ Pure core first, tested on its own:
   pairing (home) and rejoining (the edge), which run the moment it goes
   silent, and only when home or the edge has stayed silent for ten minutes
   after the tunnel came up does the app restart the tunnel, saying why in
-  the log.
+  the log. On macOS the extension keeps the same one backstop itself, so it
+  holds with the app quit: armed when home or the edge goes silent and
+  disarmed when both are alive, it sets the whole tunnel again only if one
+  of them is still silent ten minutes later, logged under `watchdog`, and
+  arms again only when one of them goes silent anew. A peer the tunnel has
+  just set again as a whole (by this backstop or any other whole update)
+  is pending until its first handshake and never arms it, so with the edge
+  down for an hour the tunnel is set again once, not every ten minutes.
 - **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
@@ -931,8 +964,18 @@ so members on its network reach it without the hub:
 
 - It reads the network descriptor from a file on the machine; its key must
   be among the descriptor's machines. It verifies the roster from the
-  descriptor's pins, reading it from `Hub.History`, and calls
-  `Hub.Directory` every thirty seconds with its own candidates.
+  descriptor's pins, reading it from `Hub.History` whenever a directory
+  shows a newer roster. It holds `Hub.WatchDirectory` with its own
+  candidates, and opens it again with its new candidates on every netlink
+  link or address change; a stream silent for three liveness intervals
+  (60 s) is taken as ended, and one that ended is opened again at once when
+  it served and lasted 30 s, and otherwise when its link to the hub
+  handshakes or moves or the network changes, with a logged 30-second
+  backstop.
+- It re-routes when the directory stream brings a directory or its one
+  WireGuard sampler publishes a transition, never on a fixed interval: the
+  only waits are deadlines its own state holds (a candidate's trial running
+  out, and a new pair key that no handshake followed within 180 s).
 - Members learn that it takes part only from the hub's directory, which
   lists a declared machine while it reports. They then offer it a pair key
   directly, on `Machine.Pair` at its island address and the hub's port for
@@ -1406,7 +1449,11 @@ Settled trade-offs, so reviews do not reopen them:
   running digest and the resolver come back; the edge filter lets the
   member reach only the edge's service port and lets the edge open nothing
   on the member; lock keys sign only when polkit says yes for that reason;
-  seeds sign without polkit; a silent app loses its neighbours.
+  seeds sign without polkit; a silent app loses its neighbours; a watching
+  connection gets the tunnel's state, the hub's link, a `wake` for a new
+  network interface and none for the tunnel's own, the helper's log lines,
+  and `connecting` then `connected` when the interface goes away and comes
+  back.
 
 ## Layout
 
