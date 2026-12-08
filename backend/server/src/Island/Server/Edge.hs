@@ -24,7 +24,7 @@ import Data.Text qualified as T
 import Data.Word (Word64)
 import Island.Core.Address (Address (..), Pool (..), parseAddress)
 import Island.Core.Dump (Endpoint, PeerState (..))
-import Island.Core.Hub (Sighting, hubEndpoint, observe)
+import Island.Core.Hub (Sighting, hubEndpoint, observe, pairingHints)
 import Island.Core.Invite (Invitations)
 import Island.Core.Peers (Plan (..), Wanted (..), plan)
 import Island.Core.Roster (Policy (..))
@@ -162,7 +162,7 @@ watchSightings edge listener = forever do
     let next = observe now (hubEndpoint edge.config.hub.publicKey peers) previous
     writeTVar edge.sighting next
     let fixed = edge.config.hub.publicKey : fmap (.publicKey) edge.config.machines
-        seen = Map.fromList [(state.publicKey, endpoint) | state <- peers, state.publicKey `notElem` fixed, Just endpoint <- [state.endpoint]]
+        seen = pairingHints fixed peers
     known <- readTVar edge.endpoints
     when (seen /= known) do
       writeTVar edge.endpoints seen

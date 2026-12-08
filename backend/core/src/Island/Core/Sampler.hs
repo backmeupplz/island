@@ -6,9 +6,11 @@ module Island.Core.Sampler
   , sample
   , aliveAt
   , concerning
+  , revives
   ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as T
 import Island.Core.Dump (Endpoint, PeerState (..))
 
@@ -28,6 +30,8 @@ data Transition
   | Handshook T.Text Integer
   | Alive T.Text
   | Silent T.Text
+  | -- | WireGuard forgot the peer, or the peer's endpoint: whatever was known of where it is no longer holds.
+    Forgotten T.Text
   deriving stock (Eq, Show)
 
 silentAfter :: Integer
@@ -37,8 +41,9 @@ aliveAt :: Integer -> Integer -> Bool
 aliveAt now handshake = handshake > 0 && now - handshake < silentAfter
 
 sample :: Integer -> [PeerState] -> Sampled -> (Sampled, [Transition])
-sample now peers before = (Map.fromList [(peer.publicKey, seenOf peer) | peer <- peers], foldMap changes peers)
+sample now peers before = (after, foldMap changes peers <> fmap Forgotten (Map.keys (Map.difference before after)))
  where
+  after = Map.fromList [(peer.publicKey, seenOf peer) | peer <- peers]
   seenOf peer =
     let previous = Map.lookup peer.publicKey before
         alive = aliveAt now peer.latestHandshake
@@ -56,6 +61,7 @@ sample now peers before = (Map.fromList [(peer.publicKey, seenOf peer) | peer <-
           <> [Handshook key next.handshake | next.handshake > 0, all ((/= next.handshake) . (.handshake)) previous]
           <> [Alive key | next.alive, not (any (.alive) previous)]
           <> [Silent key | next.silent, not (any (.silent) previous)]
+          <> [Forgotten key | isNothing next.endpoint, any (isJust . (.endpoint)) previous]
 
 concerning :: T.Text -> Transition -> Bool
 concerning key = \case
@@ -63,3 +69,11 @@ concerning key = \case
   Handshook peer _ -> peer == key
   Alive peer -> peer == key
   Silent peer -> peer == key
+  Forgotten _ -> False
+
+-- | Only a link coming alive or moving gives a failed publish a reason to try again.
+revives :: Transition -> Bool
+revives = \case
+  Alive _ -> True
+  Moved _ _ -> True
+  _ -> False

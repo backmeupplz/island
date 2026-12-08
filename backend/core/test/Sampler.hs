@@ -7,6 +7,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
 import Island.Core.Dump (Endpoint (..), PeerState (..))
+import Island.Core.Hub (pairingHints)
 import Island.Core.Sampler
 import Island.Core.Streams (reopenAfter, reopensAtOnce)
 
@@ -87,3 +88,48 @@ prop_a_stream_that_failed_or_dropped_soon_never_reopens_at_once = property do
   lasted <- forAll (Gen.integral (Range.linear 0 (10 * reopenAfter)))
   reopensAtOnce False lasted === False
   reopensAtOnce True lasted === (lasted >= reopenAfter)
+
+prop_a_removed_peer_is_published_once_as_forgotten :: Property
+prop_a_removed_peer_is_published_once_as_forgotten = property do
+  peers <- forAll (Gen.filter (not . null) genPeers)
+  gone <- forAll (Gen.element peers)
+  let now = 100_000
+      rest = filter ((/= gone.publicKey) . (.publicKey)) peers
+      (removed, transitions) = sample now rest (fst (sample now peers Map.empty))
+  transitions === [Forgotten gone.publicKey]
+  snd (sample now rest removed) === []
+
+prop_a_cleared_endpoint_is_published_once_as_forgotten :: Property
+prop_a_cleared_endpoint_is_published_once_as_forgotten = property do
+  endpoint <- forAll genEndpoint
+  handshake <- forAll (Gen.integral (Range.linear 0 100_000))
+  let now = 100_000
+      known = fst (sample now [PeerState "member" (Just endpoint) handshake] Map.empty)
+      (cleared, transitions) = sample now [PeerState "member" Nothing handshake] known
+  transitions === [Forgotten "member"]
+  snd (sample now [PeerState "member" Nothing handshake] cleared) === []
+
+prop_a_re_enrolled_key_without_a_handshake_is_no_longer_a_pairing_hint_after_the_next_sample :: Property
+prop_a_re_enrolled_key_without_a_handshake_is_no_longer_a_pairing_hint_after_the_next_sample = property do
+  endpoint <- forAll genEndpoint
+  handshake <- forAll (Gen.integral (Range.linear 1 100_000))
+  -- The edge forgets the member and adds the same key again, with no endpoint and no handshake yet: either sampled
+  -- apart, or both within one sample.
+  removedFirst <- forAll Gen.bool
+  let now = 100_000
+      member = PeerState "member" (Just endpoint) handshake
+      again = PeerState "member" Nothing 0
+      readings = [[member]] <> [[] | removedFirst] <> [[again]]
+      -- Edge.watchSightings: the hints are refreshed from the latest reading whenever a sample publishes a transition.
+      edge (sampled, hints) (at, peers) =
+        let (after, transitions) = sample at peers sampled
+         in (after, if null transitions then hints else pairingHints ["hub"] peers)
+      (_, hints) = foldl' edge (Map.empty, Map.empty) (zip [now ..] readings)
+  hints === Map.empty
+
+prop_only_a_link_coming_alive_or_moving_revives_a_failed_publish :: Property
+prop_only_a_link_coming_alive_or_moving_revives_a_failed_publish = property do
+  endpoint <- forAll genEndpoint
+  at <- forAll (Gen.integral (Range.linear 1 100_000))
+  fmap revives [Moved "peer" endpoint, Alive "peer", Handshook "peer" at, Silent "peer", Forgotten "peer"] === [True, True, False, False, False]
+  fmap (concerning "peer") [Forgotten "peer", Forgotten "other"] === [False, False]
