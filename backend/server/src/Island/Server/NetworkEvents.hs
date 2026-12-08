@@ -5,11 +5,14 @@ module Island.Server.NetworkEvents
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, bracket, try)
 import Control.Monad (forever, void)
+import Data.Bits ((.|.))
 import Data.Foldable (for_, traverse_)
 import Data.Text qualified as T
+import Data.Word (Word16)
+import Island.Core.Netlink (Message (..), ackFlag, encodeMessage, requestFlag)
 import Island.Server.Env (Journal (..))
 import Network.Socket (Socket, SocketOption (..), close, setSocketOption, socket, pattern GeneralFamily, pattern Raw)
-import Network.Socket.ByteString (recv)
+import Network.Socket.ByteString (recv, sendAll)
 import System.Timeout (timeout)
 
 linkGroup, ipv4AddressGroup, ipv6AddressGroup :: Int
@@ -20,6 +23,9 @@ ipv6AddressGroup = 9
 addMembership :: SocketOption
 addMembership = SockOpt 270 1
 
+noop :: Word16
+noop = 1
+
 settleFor :: Int
 settleFor = 1_000_000
 
@@ -27,6 +33,8 @@ onNetworkEvents :: Journal -> IO () -> IO ()
 onNetworkEvents journal react = do
   outcome <- try @IOException $ bracket (socket (GeneralFamily 16) Raw 0) close \events -> do
     for_ [linkGroup, ipv4AddressGroup, ipv6AddressGroup] (setSocketOption events addMembership)
+    sendAll events (encodeMessage Message{kind = noop, flags = requestFlag .|. ackFlag, sequence = 1, port = 0, payload = mempty})
+    void (recv events 65536)
     forever (void (try @IOException (recv events 65536)) >> settled events >> react)
   for_ (either Just (const Nothing) outcome) \failure -> do
     journal.write ("network events are not watched: " <> T.pack (show failure))
