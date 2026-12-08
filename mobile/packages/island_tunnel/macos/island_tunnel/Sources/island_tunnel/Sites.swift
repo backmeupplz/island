@@ -52,6 +52,7 @@ final class Sites: NSObject, FlutterStreamHandler {
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.publish() }
         pending = work
+        // Clock 6 of docs/reactive.md: a burst of path changes settles once.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle, execute: work)
     }
 

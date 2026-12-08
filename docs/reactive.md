@@ -38,6 +38,9 @@ on time.
 5. **One backstop each, for lost events.** Each recovery chain below has one
    timer that fires only if the chain did not finish, says so in the log, and
    is far longer than the chain: the point is that it never fires.
+6. **Deadlines and settling.** A deadline the owner sets (a copied secret
+   leaves the clipboard after its time) and a burst of events settling into
+   one (the network's 0.3 s, the log's 2 s) are not ways to notice anything.
 
 Everything else in today's code that sleeps, polls or retries on a timer goes.
 

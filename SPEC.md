@@ -786,8 +786,16 @@ Pure core first, tested on its own:
     its handshakes and running configuration too, passing on only what
     changed. It stops for good once the platform answers that it pushes;
     nothing else in the app reads the tunnel on a timer.
-    The macOS extension's state is read when the app comes to the front,
-    on a wake and when the tunnel's state changes.
+    On macOS the plugin pushes: the tunnel's state from
+    `NEVPNStatusDidChange`, the Mac's wake from
+    `NSWorkspace.didWakeNotification`, and what the extension sees through
+    one `events` request the app keeps open at it, which the extension
+    answers the moment it has a push and otherwise after a minute, so the app
+    asks again. The extension's one sampler reads its handshakes every five
+    seconds and pushes only what changed; its log file is watched with a
+    dispatch source and each new line is pushed. Nothing on macOS waits on a
+    timer for the tunnel's state: a start or a stop waits for the system's
+    state push, with a logged backstop of 10 s and 5 s.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
@@ -827,7 +835,10 @@ Pure core first, tested on its own:
   pairing (home) and rejoining (the edge), which run the moment it goes
   silent, and only when home or the edge has stayed silent for ten minutes
   after the tunnel came up does the app restart the tunnel, saying why in
-  the log.
+  the log. On macOS the extension keeps the same one backstop itself, so it
+  holds with the app quit: armed when home or the edge goes silent and
+  disarmed when both are alive, it sets the whole tunnel again only if one
+  of them is still silent ten minutes later, logged under `watchdog`.
 - **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever

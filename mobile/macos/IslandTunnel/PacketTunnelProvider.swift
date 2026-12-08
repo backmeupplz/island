@@ -15,7 +15,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     static let aliveFor: TimeInterval = 180
     static let lookEvery: TimeInterval = 5
     static let agesEvery: TimeInterval = 60
+    static let silentBackstop: TimeInterval = 600
+    static let listenerHeld: TimeInterval = 60
+    static let appGone: TimeInterval = 300
+    static let pushesKept = 500
     static let edgeMessage = "edge="
+    static let eventsMessage = "events"
 
     private lazy var adapter = WireGuardAdapter(with: self) { level, message in
         if level == .error {
@@ -27,8 +32,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var runningText = ""
     private var pendingText = ""
     private var lastHeard = Date()
-    private var watchdog: DispatchSourceTimer?
-    private var looking: DispatchSourceTimer?
+    private var sampler: DispatchSourceTimer?
+    private var backstop: DispatchSourceTimer?
+    private var logSource: DispatchSourceFileSystemObject?
+    private var logRead: UInt64 = 0
+    private var logPartial = Data()
+    private var pushes: [[String: Any]] = []
+    private var listener: ((Data?) -> Void)?
+    private var listenerSince = Date()
+    private var pushed: [String: Int] = [:]
     private var homeDNS = false
     private var switching = false
     private var links: [String: Bool] = [:]
@@ -67,8 +79,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 completionHandler(error)
                 if error == nil {
-                    self.watch()
-                    self.look()
+                    self.sample()
+                    self.followLog()
                 }
                 if error == nil, let waiting = self.pending {
                     self.pending = nil
@@ -80,8 +92,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         IslandLog.record(.tunnel, "stop: \(WgQuick.reason(reason))")
-        watchdog?.cancel()
-        looking?.cancel()
+        DispatchQueue.main.async {
+            self.sampler?.cancel()
+            self.backstop?.cancel()
+            self.logSource?.cancel()
+            self.listener?(nil)
+            self.listener = nil
+        }
         adapter.stop { _ in completionHandler() }
     }
 
@@ -98,6 +115,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } else if message == "port" {
             adapter.getRuntimeConfiguration { runtime in
                 completionHandler?(WgQuick.listenPort(runtime ?? "").map { Data(String($0).utf8) })
+            }
+        } else if message == Self.eventsMessage {
+            DispatchQueue.main.async {
+                self.listener?(Data("[]".utf8))
+                self.listener = completionHandler
+                self.listenerSince = Date()
+                self.flush()
             }
         } else if message == "log" {
             IslandLog.queue.async {
@@ -123,30 +147,24 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 }
 
 extension PacketTunnelProvider {
-    private func watch() {
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 60, repeating: 60)
-        timer.setEventHandler { [weak self] in
-            guard let self, let running = self.running, running.peers.count > 2,
-                  Date().timeIntervalSince(self.lastHeard) > 300
-            else {
-                return
-            }
-            IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping \(running.peers.count - 2) neighbours")
-            let alone = TunnelConfiguration(name: running.name, interface: running.interface, peers: Array(running.peers.prefix(2)))
-            self.update(alone, text: "", why: "neighbours dropped") {}
-        }
-        timer.resume()
-        watchdog = timer
-    }
-
-    private func look() {
+    // Clock 1 of docs/reactive.md, reading WireGuard: the one place the
+    // extension reads its handshakes. It pushes only what changed (a new
+    // handshake, a link alive or silent) to the app, answers a request the
+    // app has held for a minute so the app speaks again, and drops the
+    // neighbours once the app has not spoken for five minutes.
+    private func sample() {
+        sampler?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 1, repeating: Self.lookEvery)
         timer.setEventHandler { [weak self] in
             guard let self, self.running != nil else {
                 return
             }
+            if let listener = self.listener, Date().timeIntervalSince(self.listenerSince) >= Self.listenerHeld {
+                self.listener = nil
+                listener(Data("[]".utf8))
+            }
+            self.dropNeighboursIfAlone()
             self.adapter.getRuntimeConfiguration { runtime in
                 let heard = WgQuick.lastHandshakes(runtime ?? "")
                 DispatchQueue.main.async {
@@ -155,7 +173,141 @@ extension PacketTunnelProvider {
             }
         }
         timer.resume()
-        looking = timer
+        sampler = timer
+    }
+
+    private func dropNeighboursIfAlone() {
+        guard let running, running.peers.count > 2, Date().timeIntervalSince(lastHeard) > Self.appGone else {
+            return
+        }
+        IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping \(running.peers.count - 2) neighbours")
+        let alone = TunnelConfiguration(name: running.name, interface: running.interface, peers: Array(running.peers.prefix(2)))
+        update(alone, text: "", why: "neighbours dropped") {}
+    }
+
+    // Clock 5 of docs/reactive.md, the link chains' one backstop: armed when
+    // home or the edge goes silent, disarmed when both are alive again. It
+    // fires only if pairing and rejoining left one silent for ten minutes,
+    // and then sets the whole tunnel again so every handshake starts over.
+    private func guardSilence(_ silent: [String]) {
+        guard !silent.isEmpty else {
+            backstop?.cancel()
+            backstop = nil
+            return
+        }
+        guard backstop == nil else {
+            return
+        }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + Self.silentBackstop)
+        timer.setEventHandler { [weak self] in
+            guard let self else {
+                return
+            }
+            self.backstop?.cancel()
+            self.backstop = nil
+            guard let running = self.running else {
+                return
+            }
+            let still = self.silentChains(running)
+            guard !still.isEmpty else {
+                return
+            }
+            let why = "\(still.joined(separator: " and ")) silent for ten minutes"
+            IslandLog.record(.watchdog, "\(why): setting the whole tunnel again")
+            self.update(running, text: self.runningText, why: why) {}
+        }
+        timer.resume()
+        backstop = timer
+    }
+
+    private func silentChains(_ running: TunnelConfiguration) -> [String] {
+        let edge = TunnelKeychain.edgeAddress()
+        return running.peers.compactMap { peer in
+            let role = WgQuick.role(peer, in: running, edge: edge)
+            return role != "neighbour" && links[peer.publicKey.base64Key] != true ? role : nil
+        }
+    }
+
+    private func push(_ event: [String: Any]) {
+        pushes.append(event)
+        if pushes.count > Self.pushesKept {
+            pushes.removeFirst(pushes.count - Self.pushesKept)
+        }
+        flush()
+    }
+
+    private func flush() {
+        guard let listener, !pushes.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: pushes)
+        else {
+            return
+        }
+        pushes = []
+        self.listener = nil
+        listener(data)
+    }
+
+    // The log file is an event source: each line written to it reaches the
+    // app as a push, read when the file grows, never on a timer.
+    private func followLog(fromStart: Bool = false) {
+        logSource?.cancel()
+        logSource = nil
+        guard let path = IslandLog.folder?.appendingPathComponent("island.log").path else {
+            return
+        }
+        let file = open(path, O_CREAT | O_RDONLY, 0o600)
+        guard file >= 0 else {
+            return
+        }
+        var info = stat()
+        logRead = fromStart || fstat(file, &info) != 0 ? 0 : UInt64(info.st_size)
+        if !fromStart {
+            logPartial = Data()
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: file, eventMask: [.write, .extend, .rename, .delete], queue: .main
+        )
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let source else {
+                return
+            }
+            self.readLog(file)
+            if !source.data.isDisjoint(with: [.rename, .delete]) {
+                self.followLog(fromStart: true)
+                if let logSource = self.logSource {
+                    self.readLog(Int32(logSource.handle))
+                }
+            }
+        }
+        source.setCancelHandler { close(file) }
+        source.resume()
+        logSource = source
+    }
+
+    private func readLog(_ file: Int32) {
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { pread(file, $0.baseAddress, $0.count, off_t(logRead)) }
+            guard count > 0 else {
+                break
+            }
+            data.append(contentsOf: buffer[0..<count])
+            logRead += UInt64(count)
+        }
+        guard !data.isEmpty else {
+            return
+        }
+        logPartial.append(data)
+        guard let end = logPartial.lastIndex(of: UInt8(ascii: "\n")) else {
+            return
+        }
+        let whole = logPartial[logPartial.startIndex...end]
+        logPartial = Data(logPartial[logPartial.index(after: end)...])
+        for line in String(decoding: whole, as: UTF8.self).split(separator: "\n") {
+            push(["event": "log", "line": String(line)])
+        }
     }
 
     private func judge(_ heard: [String: Int]) {
@@ -171,6 +323,10 @@ extension PacketTunnelProvider {
             let alive = WgQuick.alive(at, now: now)
             let name = "\(WgQuick.role(peer, in: running, edge: edge)) \(key.prefix(8))"
             ages.append("\(name) \(WgQuick.age(at, now: now))")
+            if pushed[key] != at || links[key] != alive {
+                pushed[key] = at
+                push(["event": "link", "key": key, "handshake": at * 1000])
+            }
             if links[key] != alive {
                 if links[key] != nil || alive {
                     IslandLog.record(.tunnel, "\(name) is \(alive ? "alive" : "silent"): last handshake \(WgQuick.age(at, now: now))")
@@ -180,6 +336,8 @@ extension PacketTunnelProvider {
         }
         let kept = Set(running.peers.map(\.publicKey.base64Key))
         links = links.filter { kept.contains($0.key) }
+        pushed = pushed.filter { kept.contains($0.key) }
+        guardSilence(silentChains(running))
         if now.timeIntervalSince(agesLogged) >= Self.agesEvery {
             agesLogged = now
             IslandLog.record(.tunnel, "handshakes: \(ages.joined(separator: ", ")); DNS \(homeDNS ? "through home" : "from the network")")
