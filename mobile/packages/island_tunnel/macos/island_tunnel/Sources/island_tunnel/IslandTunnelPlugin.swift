@@ -589,6 +589,9 @@ final class Pushes: NSObject, FlutterStreamHandler {
     private var listening = false
     private var lastState: String?
     private var generation = 0
+    private var reading: DispatchSourceTimer?
+    private var heard: [String: Int] = [:]
+    private var alive: [String: Bool] = [:]
 
     func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         stop()
@@ -637,6 +640,7 @@ final class Pushes: NSObject, FlutterStreamHandler {
         session = nil
         listening = false
         lastState = nil
+        unread()
     }
 
     private func changed(_ pushed: NETunnelProviderSession?) {
@@ -657,6 +661,8 @@ final class Pushes: NSObject, FlutterStreamHandler {
         said(IslandTunnelPlugin.named(pushed.status))
         if [.connected, .reasserting].contains(pushed.status) {
             listen()
+        } else {
+            unread()
         }
     }
 
@@ -676,17 +682,24 @@ final class Pushes: NSObject, FlutterStreamHandler {
         let asked = generation
         let done = { [weak self] (data: Data?) in
             DispatchQueue.main.async {
-                guard let self, self.generation == asked else {
+                guard let self else {
+                    return
+                }
+                let events = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }
+                for event in events ?? [] {
+                    self.sink?(event)
+                }
+                guard self.generation == asked else {
                     return
                 }
                 self.listening = false
-                guard let data, let events = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                guard [.connected, .reasserting].contains(session.status) else {
                     return
                 }
-                for event in events {
-                    self.sink?(event)
-                }
-                if [.connected, .reasserting].contains(session.status) {
+                if events == nil {
+                    self.read()
+                } else {
+                    self.unread()
                     self.listen()
                 }
             }
@@ -695,7 +708,55 @@ final class Pushes: NSObject, FlutterStreamHandler {
             try session.sendProviderMessage(Data("events".utf8), responseHandler: done)
         } catch {
             listening = false
+            read()
         }
+    }
+
+    // Clock 1 of docs/reactive.md, reading WireGuard, kept only while the
+    // running extension does not push (one started before an update): the
+    // app reads its handshakes every five seconds, passes on only what
+    // changed, and asks for the extension's pushes again with each read.
+    private func read() {
+        guard reading == nil else {
+            return
+        }
+        IslandLog.record(.follow, "the tunnel does not push its links: reading them every 5 s until it does")
+        heard = [:]
+        alive = [:]
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: 5)
+        timer.setEventHandler { [weak self] in
+            guard let self, let session = self.session, !self.listening else {
+                return
+            }
+            try? session.sendProviderMessage(Data("handshakes".utf8)) { data in
+                let read = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Int] } ?? [:]
+                DispatchQueue.main.async { self.readHandshakes(read) }
+            }
+            self.listen()
+        }
+        timer.resume()
+        reading = timer
+    }
+
+    private func readHandshakes(_ read: [String: Int]) {
+        guard reading != nil else {
+            return
+        }
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        for (key, at) in read {
+            let fresh = at > 0 && now - at < 180_000
+            if heard[key] != at || alive[key] != fresh {
+                heard[key] = at
+                alive[key] = fresh
+                sink?(["event": "link", "key": key, "handshake": at])
+            }
+        }
+    }
+
+    private func unread() {
+        reading?.cancel()
+        reading = nil
     }
 }
 

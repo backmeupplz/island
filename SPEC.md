@@ -812,7 +812,10 @@ Pure core first, tested on its own:
     one `events` request the app keeps open at it, which the extension
     answers the moment it has a push and otherwise empty after 20 s (the
     stream's liveness), so the app asks again; one request is held at a time,
-    a new one answering the old empty. The extension's one sampler reads its handshakes every five
+    a new one answering the old empty. When the running extension does not answer that
+    request (one started before an update), the plugin itself reads its
+    handshakes every five seconds, passing on only what changed, and asks for
+    its pushes again with each read until it answers. The extension's one sampler reads its handshakes every five
     seconds and pushes only what changed; its log file is watched with a
     dispatch source and each new line is pushed. Nothing on macOS waits on a
     timer for the tunnel's state: a start or a stop waits for the system's

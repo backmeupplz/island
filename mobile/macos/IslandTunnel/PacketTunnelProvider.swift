@@ -35,6 +35,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var sampler: DispatchSourceTimer?
     private var backstop: DispatchSourceTimer?
     private var backstopSpent: Set<String>?
+    private var dropping = false
     private var logSource: DispatchSourceFileSystemObject?
     private var logRead: UInt64 = 0
     private var logPartial = Data()
@@ -96,6 +97,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         DispatchQueue.main.async {
             self.sampler?.cancel()
             self.backstop?.cancel()
+            self.backstop = nil
+            self.backstopSpent = nil
             self.logSource?.cancel()
             self.listener?(nil)
             self.listener = nil
@@ -179,12 +182,13 @@ extension PacketTunnelProvider {
     }
 
     private func dropNeighboursIfAlone() {
-        guard let running, running.peers.count > 2, Date().timeIntervalSince(lastHeard) > Self.appGone else {
+        guard !dropping, let running, running.peers.count > 2, Date().timeIntervalSince(lastHeard) > Self.appGone else {
             return
         }
         IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping \(running.peers.count - 2) neighbours")
         let alone = TunnelConfiguration(name: running.name, interface: running.interface, peers: Array(running.peers.prefix(2)))
-        update(alone, text: "", why: "neighbours dropped") {}
+        dropping = true
+        update(alone, text: "", why: "neighbours dropped") { self.dropping = false }
     }
 
     // Clock 5 of docs/reactive.md, the link chains' one backstop: armed when
