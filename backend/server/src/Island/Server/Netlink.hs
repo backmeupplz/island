@@ -15,8 +15,8 @@ module Island.Server.Netlink
 import Control.Exception (IOException, bracket, try)
 import Control.Monad (forever)
 import Data.Bits ((.&.), (.|.))
-import Data.Foldable (for_)
 import Data.ByteString qualified as ByteString
+import Data.Foldable (for_)
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
 import Data.Text qualified as T

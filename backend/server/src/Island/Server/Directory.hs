@@ -15,6 +15,7 @@ import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Island.Core.Address (parseAddress, renderAddress)
+import Island.Core.Roster (Roster (..))
 import Island.Server.Config (Agent (..))
 import Island.Server.Env (Journal (..), trySync)
 import Island.Server.Fetch (Fetcher, fetchSmall, newFetcher)
@@ -22,9 +23,8 @@ import Island.Server.Hub (Hub (..))
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
 import Island.Server.Netlink (addressGroups, watchChanges)
-import Island.Core.Roster (Roster (..))
 import Island.Server.Roster (Verified (..))
-import Island.Server.Sampler (Listener, heard)
+import Island.Server.Sampler (heard, listen)
 import Island.Server.Sightings (View (..), signView, viewOf)
 import Island.Server.Tagged (briefly, calling)
 import Lens.Family2 ((&), (.~))
@@ -54,11 +54,11 @@ signingKey pinned directory = do
     write "ml-dsa.pub" public.mlDsa
     pure (public, private)
 
-keepPublishing :: Hub -> TVar (Maybe Verified) -> Listener -> IO ()
-keepPublishing hub current listener = go Nothing 0
+keepPublishing :: Hub -> TVar (Maybe Verified) -> IO ()
+keepPublishing hub current = listen hub.sampler >>= go Nothing 0
  where
   observed = (,,) <$> readTVar hub.members <*> (fmap (.roster.version) <$> readTVar current) <*> readTVar hub.publicEndpoint
-  go previous published = do
+  go previous published listener = do
     inputs <- atomically observed
     view <- readTVarIO current >>= \held -> viewOf hub held False []
     let undated = view{issued = 0}
@@ -70,7 +70,7 @@ keepPublishing hub current listener = go Nothing 0
     -- tried again on the next change, with that as its one backstop. Otherwise it waits for a change.
     resign <- registerDelay (fromIntegral (max 1 (published' + resignAfter - view.issued)) * 1_000_000)
     atomically (void (heard listener) `orElse` (observed >>= check . (/= inputs)) `orElse` (readTVar resign >>= check))
-    go previous' published'
+    go previous' published' listener
   publish view = do
     signed <- signView hub.signing view >>= maybe (throwIO (userError "the directory could not be signed")) pure
     void (calling hub.remote "Publish" briefly \remote -> remote.publish (defMessage & #directory .~ signed))

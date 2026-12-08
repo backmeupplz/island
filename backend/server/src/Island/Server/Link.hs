@@ -1,6 +1,7 @@
 module Island.Server.Link
   ( Link (..)
   , keepRotating
+  , keepLinked
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -21,7 +22,7 @@ import Island.Core.Sampler (aliveAt, silentAfter)
 import Island.Server.Env (Clock (..), Journal (..), trySync)
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
-import Island.Server.Sampler (Listener, Sampler (..), awaitPeer, listen)
+import Island.Server.Sampler (Listener, Sampler (..), awaitPeer, keepSampling, listen, newSampler)
 import Island.Server.Tagged (Edgeward, Remote (..), briefly, calling)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -72,6 +73,11 @@ keepRotating clock journal wg sampler link = do
   let context = Rotating{clock, journal, wg, sampler, link, guard}
   concurrently_ (rotating context) (guarding context listener)
 
+keepLinked :: Clock -> Journal -> Wg -> Link -> IO ()
+keepLinked clock journal wg link = do
+  sampler <- newSampler
+  concurrently_ (keepSampling clock journal wg link.interface sampler) (keepRotating clock journal wg sampler link)
+
 rotating :: Rotating -> IO ()
 rotating context@Rotating{..} = forever do
   -- Key freshness is policy, not a way to notice anything: the link moves off its key every `every` seconds.
@@ -83,14 +89,14 @@ rotating context@Rotating{..} = forever do
     either (\failure -> journal.write ("the link to the edge was not rotated: " <> T.pack (show failure))) pure outcome
 
 rotateOnce :: Rotating -> T.Text -> IO ()
-rotateOnce Rotating{..} current = do
+rotateOnce context@Rotating{..} current = do
   (public, private) <- keyPair >>= either (throwIO . userError . show) pure
   response <- withRemote link "Rotate" (\remote -> remote.rotate (defMessage & #kemPublicKey .~ public))
   secret <- decapsulate private (response ^. #kemCiphertext) >>= either (throwIO . userError . show) pure
   next <- either (throwIO . userError . show) pure (rotated link.base secret)
   started <- clock.now
   for_ link.pending (`TIO.writeFile` next)
-  confirmation <- confirm clock journal sampler link (defMessage & #rotation .~ response ^. #rotation) (started + confirmFor)
+  confirmation <- confirm context (defMessage & #rotation .~ response ^. #rotation) (started + confirmFor)
   now <- clock.now
   case confirmation of
     Confirmed -> do
@@ -103,8 +109,8 @@ rotateOnce Rotating{..} current = do
       atomically (writeTVar guard Guard{switched = now, fallbacks = [current]})
       journal.write "the edge never answered the confirmation; keeping the previous key as a fallback"
 
-confirm :: Clock -> Journal -> Sampler -> Link -> Wire.ConfirmRequest -> Integer -> IO Confirmation
-confirm clock journal sampler link request deadline = do
+confirm :: Rotating -> Wire.ConfirmRequest -> Integer -> IO Confirmation
+confirm Rotating{clock, journal, sampler, link} request deadline = do
   listener <- listen sampler
   let attempt = do
         outcome <- trySync (withRemote link "Confirm" (\remote -> remote.confirm request))

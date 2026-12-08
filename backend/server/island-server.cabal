@@ -75,7 +75,6 @@ library
         Island.Server.Join
         Island.Server.Kem
         Island.Server.Kernel
-        Island.Server.Keyed
         Island.Server.Link
         Island.Server.Lock
         Island.Server.Lockdown

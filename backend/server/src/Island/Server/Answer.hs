@@ -25,7 +25,7 @@ import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (Encapsulated (..), encapsulate)
 import Island.Server.Lock (Signature (..), sign)
 import Island.Server.Pairs (keepPending, updatePairs)
-import Island.Server.Sampler (Listener, Sampler (..), heard)
+import Island.Server.Sampler (Sampler (..), heard, listen)
 import Island.Server.Tagged (briefly, calling)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -87,17 +87,18 @@ answerOne hub known deliver offer = do
       updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.insert from key)
     either (\failure -> hub.journal.write ("a pair offer was not answered: " <> T.pack (show failure))) (const (hub.journal.write ("paired with " <> from))) outcome
 
-keepRollingBack :: Hub -> Listener -> IO ()
-keepRollingBack hub listener = forever do
-  rollBackOnce hub
-  waiting <- readTVarIO hub.pending
-  now <- systemClock.now
-  -- Driven by the sampler's handshakes and by new pending keys. The one backstop is the earliest pending key's
-  -- deadline: no transition says a handshake did not come, so the agent looks again then and rolls back.
-  deadline <- case [max at hub.started + 181 - now | (_, at, _) <- Map.elems waiting] of
-    [] -> newTVarIO False
-    due -> registerDelay (fromIntegral (max 1 (minimum due)) * 1_000_000)
-  atomically (void (heard listener) `orElse` (readTVar hub.pending >>= check . (/= waiting)) `orElse` (readTVar deadline >>= check))
+keepRollingBack :: Hub -> IO ()
+keepRollingBack hub =
+  listen hub.sampler >>= \listener -> forever do
+    rollBackOnce hub
+    waiting <- readTVarIO hub.pending
+    now <- systemClock.now
+    -- Driven by the sampler's handshakes and by new pending keys. The one backstop is the earliest pending key's
+    -- deadline: no transition says a handshake did not come, so the agent looks again then and rolls back.
+    deadline <- case [max at hub.started + 181 - now | (_, at, _) <- Map.elems waiting] of
+      [] -> newTVarIO False
+      first : rest -> registerDelay (fromIntegral (max 1 (foldl' min first rest)) * 1_000_000)
+    atomically (void (heard listener) `orElse` (readTVar hub.pending >>= check . (/= waiting)) `orElse` (readTVar deadline >>= check))
 
 rollBackOnce :: Hub -> IO ()
 rollBackOnce hub = do

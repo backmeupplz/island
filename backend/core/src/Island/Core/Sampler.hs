@@ -42,10 +42,10 @@ sample now peers before = (Map.fromList [(peer.publicKey, seenOf peer) | peer <-
     let key = peer.publicKey
         next = seenOf peer
         previous = Map.lookup key before
-     in [Moved key endpoint | Just endpoint <- [next.endpoint], fmap (.endpoint) previous /= Just next.endpoint]
-          <> [Handshook key next.handshake | next.handshake > 0, maybe True ((< next.handshake) . (.handshake)) previous]
-          <> [Alive key | next.alive, maybe True (not . (.alive)) previous]
-          <> [Silent key | not next.alive, maybe True (.alive) previous]
+     in [Moved key endpoint | fmap (.endpoint) previous /= Just next.endpoint, Just endpoint <- [next.endpoint]]
+          <> [Handshook key next.handshake | next.handshake > 0, all ((< next.handshake) . (.handshake)) previous]
+          <> [Alive key | next.alive, not (any (.alive) previous)]
+          <> [Silent key | not next.alive, all (.alive) previous]
 
 concerning :: T.Text -> Transition -> Bool
 concerning key = \case

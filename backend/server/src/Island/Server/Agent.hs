@@ -9,7 +9,6 @@ import Control.Monad (when)
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
 import Data.ProtoLens (decodeMessage)
-import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -21,11 +20,10 @@ import Island.Server.Directory (keepLearning, keepPublishing, signingKey)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.History (keepHistory)
 import Island.Server.Hub (Hub (..), applyMembers, openAuthority)
-import Island.Server.Keyed (untilKeyed)
 import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Pairs (loadKept, loadPending)
-import Island.Server.Sampler (keepSampling, listen, newSampler)
 import Island.Server.Roster (Verified (..), checkTrust, decodeSigned)
+import Island.Server.Sampler (keepSampling, newSampler, untilKeyed)
 import Island.Server.Serve (limited, running, stopSignal)
 import Island.Server.Tagged (Edgeward (..), Remote (..))
 import Island.Server.Trust (hubTrust)
@@ -73,8 +71,6 @@ runAgent config journal wg = do
           , edgeward = Clear
           }
   readTVarIO current >>= mapM_ (\held -> keepHistory hub held >> applyMembers hub held.roster.members)
-  publishing <- listen sampler
-  rollingBack <- listen sampler
   when (T.null base) (journal.write "the edge's pre-shared key file is not readable: the coordinator will refuse the hub")
   running
     stop
@@ -82,9 +78,9 @@ runAgent config journal wg = do
     [ keepSampling systemClock journal wg config.interface sampler
     , watching hub current
     , keepRotating systemClock journal wg sampler link
-    , keepPublishing hub current publishing
+    , keepPublishing hub current
     , keepLearning hub
-    , keepRollingBack hub rollingBack
+    , keepRollingBack hub
     ]
 
 resumed :: Map.Map T.Text T.Text -> T.Text -> (T.Text, Integer, T.Text) -> Maybe (T.Text, Integer, T.Text)

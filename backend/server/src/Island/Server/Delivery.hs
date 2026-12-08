@@ -14,7 +14,6 @@ import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Data.Word (Word32)
 import Island.Core.Roster (Admitted (..), Roster (..))
 import Island.Server.Answer (answerDirect, answerOffers)
 import Island.Server.Caller (addressOf)
@@ -118,9 +117,9 @@ watching hub current = do
       news <- awaitPeer 30 hub.config.edge.publicKey listener
       unless news (hub.journal.write "no news from the link to the edge; opening the coordinator's stream again")
 
-noticeHub :: Hub -> TVar (Maybe (T.Text, Word32)) -> Wire.WatchPeersResponse -> IO ()
+noticeHub :: Hub -> TVar (Maybe Wire.WatchHubResponse) -> Wire.WatchPeersResponse -> IO ()
 noticeHub hub sighted message = for_ (message ^. #maybe'hub) \seen -> atomically do
-  let endpoint = Just (seen ^. #host, seen ^. #port)
+  let endpoint = Just seen
   before <- readTVar sighted
   when (before /= endpoint) (writeTVar sighted endpoint >> writeTVar hub.asking True)
 

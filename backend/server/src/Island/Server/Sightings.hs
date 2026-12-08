@@ -33,11 +33,10 @@ import Island.Server.Caller (addressOf)
 import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..), Service (..))
 import Island.Server.DrainFiles (drainPublic)
 import Island.Server.Env (Clock (..), systemClock)
-import Island.Server.Hub (Hub (..))
+import Island.Server.Hub (Hub (..), sampledPeers)
 import Island.Server.Kernel (localAddresses)
 import Island.Server.Lock (LockPrivate, LockPublic, Signature (..), sign, verify)
 import Island.Server.Roster (Verified (..))
-import Island.Server.Sampler (Sampler (..))
 import Island.Server.Wg (Wg (..))
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -119,7 +118,7 @@ viewOf :: Hub -> Maybe Verified -> Bool -> [Service] -> IO View
 viewOf hub held local services = do
   now <- systemClock.now
   members <- readTVarIO hub.members
-  states <- readTVarIO hub.sampler.latest
+  states <- sampledPeers hub
   endpoint <- readTVarIO hub.publicEndpoint
   reported <- if local then Map.filter (\(_, _, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
   addresses <- if local then fromRight [] <$> localAddresses hub.config.interface else pure []

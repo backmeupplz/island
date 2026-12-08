@@ -3,6 +3,7 @@ module Island.Server.Hub
   , admittedOf
   , applyMembers
   , openAuthority
+  , sampledPeers
   ) where
 
 import Control.Concurrent (MVar)
@@ -25,7 +26,7 @@ import Island.Server.Lock (LockPrivate)
 import Island.Server.Pairs (publicFile, updatePairs)
 import Island.Server.Random (Random (..), systemRandom)
 import Island.Server.Roster (Trust (..))
-import Island.Server.Sampler (Sampler)
+import Island.Server.Sampler (Sampler (..))
 import Island.Server.SshAuthority (Authority, openAuthority)
 import Island.Server.Tagged (Remote)
 import Island.Server.Wg (Wg (..), describeWgError)
@@ -98,3 +99,6 @@ reconcile hub members = do
   publicFile hub.config.names (T.unlines [member.address <> " " <> name <> "." <> hub.config.domain | member <- members, name <- rights [admissible hub.trust.policy member]])
   for_ hub.config.drain \drain -> publicFile drain.members (membersText [(member.publicKey, name) | member <- members, name <- rights [admissible hub.trust.policy member]])
   hub.journal.write ("the hub holds " <> T.pack (show (length members)) <> " members")
+
+sampledPeers :: Hub -> IO [PeerState]
+sampledPeers hub = readTVarIO hub.sampler.latest
