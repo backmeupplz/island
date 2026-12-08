@@ -37,6 +37,7 @@ import Island.Server.Hub (Hub (..))
 import Island.Server.Kernel (localAddresses)
 import Island.Server.Lock (LockPrivate, LockPublic, Signature (..), sign, verify)
 import Island.Server.Roster (Verified (..))
+import Island.Server.Sampler (Sampler (..))
 import Island.Server.Wg (Wg (..))
 import Lens.Family2 ((&), (.~), (^.))
 import Peculiar.Rpc qualified as Rpc
@@ -118,7 +119,7 @@ viewOf :: Hub -> Maybe Verified -> Bool -> [Service] -> IO View
 viewOf hub held local services = do
   now <- systemClock.now
   members <- readTVarIO hub.members
-  states <- hub.wg.peers hub.config.interface
+  states <- readTVarIO hub.sampler.latest
   endpoint <- readTVarIO hub.publicEndpoint
   reported <- if local then Map.filter (\(_, _, at) -> now - at < 300) <$> readTVarIO hub.candidates else pure Map.empty
   addresses <- if local then fromRight [] <$> localAddresses hub.config.interface else pure []
@@ -128,8 +129,7 @@ viewOf hub held local services = do
       approved = Set.fromList (fmap (.publicKey) members) <> Set.intersection declared (Map.keysSet reported)
       seen =
         [ sightingOf reported state.publicKey at
-        | Right listed <- [states]
-        , state <- listed
+        | state <- states
         , Set.member state.publicKey approved
         , now - state.latestHandshake < 180
         , Just at <- [state.endpoint]
@@ -137,8 +137,7 @@ viewOf hub held local services = do
       heard =
         [ (state.publicKey, state.latestHandshake)
         | local
-        , Right listed <- [states]
-        , state <- listed
+        , state <- states
         , Set.member state.publicKey (Set.fromList (fmap (.publicKey) members) <> declared)
         ]
       (version, digest) = maybe (0, mempty) (\verified -> (verified.roster.version, rosterDigest (verified.signed ^. #roster))) held

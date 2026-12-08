@@ -5,11 +5,9 @@ module Island.Server.Answer
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (atomically, readTVar, readTVarIO, writeTVar)
+import Control.Concurrent.STM (atomically, check, newTVarIO, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Exception (throwIO)
 import Control.Monad (forever, void, when)
-import Data.Either (fromRight)
 import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (find, fold, for_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -27,6 +25,7 @@ import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (Encapsulated (..), encapsulate)
 import Island.Server.Lock (Signature (..), sign)
 import Island.Server.Pairs (keepPending, updatePairs)
+import Island.Server.Sampler (Listener, Sampler (..), heard)
 import Island.Server.Tagged (briefly, calling)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -88,14 +87,25 @@ answerOne hub known deliver offer = do
       updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.insert from key)
     either (\failure -> hub.journal.write ("a pair offer was not answered: " <> T.pack (show failure))) (const (hub.journal.write ("paired with " <> from))) outcome
 
-keepRollingBack :: Hub -> IO ()
-keepRollingBack hub = forever do
-  threadDelay 15_000_000
+keepRollingBack :: Hub -> Listener -> IO ()
+keepRollingBack hub listener = forever do
+  rollBackOnce hub
+  waiting <- readTVarIO hub.pending
   now <- systemClock.now
-  states <- hub.wg.peers hub.config.interface
+  -- Driven by the sampler's handshakes and by new pending keys. The one backstop is the earliest pending key's
+  -- deadline: no transition says a handshake did not come, so the agent looks again then and rolls back.
+  deadline <- case [max at hub.started + 181 - now | (_, at, _) <- Map.elems waiting] of
+    [] -> newTVarIO False
+    due -> registerDelay (fromIntegral (max 1 (minimum due)) * 1_000_000)
+  atomically (void (heard listener) `orElse` (readTVar hub.pending >>= check . (/= waiting)) `orElse` (readTVar deadline >>= check))
+
+rollBackOnce :: Hub -> IO ()
+rollBackOnce hub = do
+  now <- systemClock.now
+  states <- readTVarIO hub.sampler.latest
   keys <- hub.wg.presharedKeys hub.config.interface
   waiting <- readTVarIO hub.pending
-  for_ (fromRight [] states) \state -> for_ (either (const Nothing) (Map.lookup state.publicKey) keys) \key -> do
+  for_ states \state -> for_ (either (const Nothing) (Map.lookup state.publicKey) keys) \key -> do
     proven <- Map.lookup state.publicKey <$> readTVarIO hub.confirmed
     let after = case Map.lookup state.publicKey waiting of
           Just (_, at, expected) -> state.latestHandshake > at && key == expected
@@ -104,7 +114,7 @@ keepRollingBack hub = forever do
       when (proven /= Just key) (updatePairs hub.pairLock hub.config.state "confirmed" hub.confirmed (Map.insert state.publicKey key))
       for_ (Map.lookup state.publicKey waiting) \seen -> keepPending hub.pairLock hub.config.state hub.pending (Map.update (\held -> if held == seen then Nothing else Just held) state.publicKey)
   for_ (Map.toList waiting) \(peer, seen@(fallback, at, _)) -> do
-    let handshake = either (const 0) (maybe 0 (.latestHandshake) . find (\state -> state.publicKey == peer)) states
+    let handshake = maybe 0 (.latestHandshake) (find (\state -> state.publicKey == peer) states)
     unchanged <- (== Just seen) . Map.lookup peer <$> readTVarIO hub.pending
     when (handshake <= at && now - max at hub.started > 180 && unchanged) do
       hub.wg.setKey hub.config.interface peer fallback >>= either (hub.journal.write . describeWgError) pure

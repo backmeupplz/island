@@ -1,14 +1,13 @@
 module Island.Server.Link
   ( Link (..)
   , keepRotating
-  , staleAfter
   ) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVarIO, writeTVar)
 import Control.Exception (IOException, fromException, throwIO, try)
-import Control.Monad (forever, unless, void)
+import Control.Monad (forever, unless, void, when)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (find, for_)
 import Data.Map.Strict qualified as Map
@@ -18,9 +17,11 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Keys (rotated)
+import Island.Core.Sampler (aliveAt, silentAfter)
 import Island.Server.Env (Clock (..), Journal (..), trySync)
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
+import Island.Server.Sampler (Listener, Sampler (..), awaitPeer, listen)
 import Island.Server.Tagged (Edgeward, Remote (..), briefly, calling)
 import Island.Server.Wg (Wg (..), describeWgError)
 import Lens.Family2 ((&), (.~), (^.))
@@ -44,6 +45,7 @@ data Rotating = Rotating
   { clock :: Clock
   , journal :: Journal
   , wg :: Wg
+  , sampler :: Sampler
   , link :: Link
   , guard :: TVar Guard
   }
@@ -58,26 +60,25 @@ data Confirmation
   | Refused
   | Unanswered
 
-staleAfter :: Integer
-staleAfter = 200
-
 confirmFor :: Integer
 confirmFor = 60
 
-keepRotating :: Clock -> Journal -> Wg -> Link -> IO ()
-keepRotating clock journal wg link = do
+keepRotating :: Clock -> Journal -> Wg -> Sampler -> Link -> IO ()
+keepRotating clock journal wg sampler link = do
   started <- clock.now
   left <- maybe (pure Nothing) (fmap (either (const Nothing) (Just . T.strip)) . try @IOException . TIO.readFile) link.pending
   guard <- newTVarIO Guard{switched = started, fallbacks = foldMap pure left}
-  let context = Rotating{clock, journal, wg, link, guard}
-  concurrently_ (rotating context) (guarding context)
+  listener <- listen sampler
+  let context = Rotating{clock, journal, wg, sampler, link, guard}
+  concurrently_ (rotating context) (guarding context listener)
 
 rotating :: Rotating -> IO ()
 rotating context@Rotating{..} = forever do
+  -- Key freshness is policy, not a way to notice anything: the link moves off its key every `every` seconds.
   threadDelay (link.every * 1_000_000)
-  state <- linkState wg link
+  state <- linkState context
   now <- clock.now
-  for_ state \(current, handshake) -> unless (now - handshake >= staleAfter) do
+  for_ state \(current, handshake) -> when (aliveAt now handshake) do
     outcome <- trySync (rotateOnce context current)
     either (\failure -> journal.write ("the link to the edge was not rotated: " <> T.pack (show failure))) pure outcome
 
@@ -89,7 +90,7 @@ rotateOnce Rotating{..} current = do
   next <- either (throwIO . userError . show) pure (rotated link.base secret)
   started <- clock.now
   for_ link.pending (`TIO.writeFile` next)
-  confirmation <- confirm clock link (defMessage & #rotation .~ response ^. #rotation) (started + confirmFor)
+  confirmation <- confirm clock journal sampler link (defMessage & #rotation .~ response ^. #rotation) (started + confirmFor)
   now <- clock.now
   case confirmation of
     Confirmed -> do
@@ -102,16 +103,25 @@ rotateOnce Rotating{..} current = do
       atomically (writeTVar guard Guard{switched = now, fallbacks = [current]})
       journal.write "the edge never answered the confirmation; keeping the previous key as a fallback"
 
-confirm :: Clock -> Link -> Wire.ConfirmRequest -> Integer -> IO Confirmation
-confirm clock link request deadline = do
-  outcome <- trySync (withRemote link "Confirm" (\remote -> remote.confirm request))
-  case outcome of
-    Right _ -> pure Confirmed
-    Left failure
-      | answered failure -> pure Refused
-      | otherwise -> do
-          now <- clock.now
-          if now >= deadline then pure Unanswered else threadDelay 3_000_000 >> confirm clock link request deadline
+confirm :: Clock -> Journal -> Sampler -> Link -> Wire.ConfirmRequest -> Integer -> IO Confirmation
+confirm clock journal sampler link request deadline = do
+  listener <- listen sampler
+  let attempt = do
+        outcome <- trySync (withRemote link "Confirm" (\remote -> remote.confirm request))
+        case outcome of
+          Right _ -> pure Confirmed
+          Left failure
+            | answered failure -> pure Refused
+            | otherwise -> do
+                now <- clock.now
+                if now >= deadline
+                  then pure Unanswered
+                  else do
+                    -- Retried when the link to the edge handshakes or moves; the one backstop is a last try at the deadline.
+                    heard <- awaitPeer (deadline - now) link.edgeKey listener
+                    unless heard (journal.write "the confirmation had no answer and the link to the edge no news; trying once more")
+                    attempt
+  attempt
  where
   answered failure = case fromException failure of
     Just (rpcFailure :: Rpc.RpcError) -> rpcFailure.status.code `notElem` [Rpc.Unavailable, Rpc.DeadlineExceeded, Rpc.Unknown, Rpc.Cancelled]
@@ -123,31 +133,33 @@ forgetPending link = for_ link.pending (void . try @IOException . removeFile)
 withRemote :: Link -> T.Text -> (IslandClient -> IO a) -> IO a
 withRemote link = calling Remote{host = link.coordinator, port = link.port, base = link.base, edgeward = link.edgeward} `flip` briefly
 
-guarding :: Rotating -> IO ()
-guarding Rotating{..} = forever do
-  threadDelay 5_000_000
-  state <- linkState wg link
+guarding :: Rotating -> Listener -> IO ()
+guarding context@Rotating{..} listener = forever do
+  -- Driven by the sampler's news about the link to the edge. The one backstop: a key tried after silence has
+  -- silentAfter seconds to handshake, and no transition says it did not, so the guard looks again then.
+  heard <- awaitPeer silentAfter link.edgeKey listener
+  state <- linkState context
   now <- clock.now
   current <- readTVarIO guard
   for_ state \(installed, handshake) ->
     if handshake > current.switched
       then unless (null current.fallbacks) (atomically (writeTVar guard current{fallbacks = []}))
-      else unless (now - current.switched < staleAfter || now - handshake < staleAfter) do
+      else unless (now - current.switched < silentAfter || aliveAt now handshake) do
         let candidates = filter (/= installed) (nubOrd (current.fallbacks <> [link.base | link.baseIsFallback]))
         case candidates of
           [] -> pure ()
           candidate : rest -> do
             install journal wg link candidate
             atomically (writeTVar guard Guard{switched = now, fallbacks = rest <> [installed]})
-            journal.write "the link to the edge is silent; trying another key"
+            journal.write (if heard then "the link to the edge is silent; trying another key" else "the key tried on the link to the edge never handshook; trying another")
 
-linkState :: Wg -> Link -> IO (Maybe (T.Text, Integer))
-linkState wg link = do
+linkState :: Rotating -> IO (Maybe (T.Text, Integer))
+linkState Rotating{wg, sampler, link} = do
   keys <- wg.presharedKeys link.interface
-  peers <- wg.peers link.interface
+  peers <- readTVarIO sampler.latest
   pure do
     current <- either (const Nothing) (Map.lookup link.edgeKey) keys
-    peer <- either (const Nothing) (find (\state -> state.publicKey == link.edgeKey)) peers
+    peer <- find (\state -> state.publicKey == link.edgeKey) peers
     pure (current, peer.latestHandshake)
 
 install :: Journal -> Wg -> Link -> T.Text -> IO ()

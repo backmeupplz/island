@@ -25,6 +25,7 @@ import Island.Server.Lock (LockPrivate)
 import Island.Server.Pairs (publicFile, updatePairs)
 import Island.Server.Random (Random (..), systemRandom)
 import Island.Server.Roster (Trust (..))
+import Island.Server.Sampler (Sampler)
 import Island.Server.SshAuthority (Authority, openAuthority)
 import Island.Server.Tagged (Remote)
 import Island.Server.Wg (Wg (..), describeWgError)
@@ -51,6 +52,8 @@ data Hub = Hub
   , started :: Integer
   , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
   , authority :: Authority
+  , sampler :: Sampler
+  , asking :: TVar Bool
   }
 
 admittedOf :: Hub -> Wire.WatchPeersResponse -> [Admitted]

@@ -7,10 +7,15 @@ module Island.Server.Netlink
   , routeFamily
   , netfilterFamily
   , resolveFamily
+  , addressGroups
+  , linkGroups
+  , watchChanges
   ) where
 
 import Control.Exception (IOException, bracket, try)
+import Control.Monad (forever)
 import Data.Bits ((.&.), (.|.))
+import Data.Foldable (for_)
 import Data.ByteString qualified as ByteString
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Set qualified as Set
@@ -18,7 +23,7 @@ import Data.Text qualified as T
 import Data.Word (Word16, Word32)
 import Foreign.C.Types (CInt)
 import Island.Core.Netlink
-import Network.Socket (Family, Socket, close, socket, pattern GeneralFamily, pattern Raw)
+import Network.Socket (Family, Socket, SocketOption (SockOpt), close, setSocketOption, socket, pattern GeneralFamily, pattern Raw)
 import Network.Socket.ByteString (recv, sendAll)
 import System.Timeout (timeout)
 
@@ -108,3 +113,16 @@ transact channel messages = do
           Right answers -> case [errno | answer <- answers, Right (Failed errno) <- [reply answer]] of
             errno : _ -> pure (Left (Refused errno))
             [] -> settle (foldr (Set.delete . (.sequence)) waiting [answer | answer <- answers, Right Acknowledged <- [reply answer]])
+
+addressGroups :: [Int]
+addressGroups = [5, 7, 9, 11]
+
+linkGroups :: [Int]
+linkGroups = [1]
+
+watchChanges :: [Int] -> IO () -> IO (Either NetlinkError ())
+watchChanges groups changed =
+  withChannel routeFamily \channel ->
+    try @IOException (for_ groups (setSocketOption channel.socket (SockOpt 270 1)) >> forever (recv channel.socket 65536 >> changed)) >>= \case
+      Left failure -> changed >> pure (Left (SocketFailed (T.pack (show failure))))
+      Right never -> pure never

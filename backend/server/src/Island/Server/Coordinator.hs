@@ -105,13 +105,14 @@ admittedOf edge current everyone
 watchPeersWith :: Edge -> Rpc.Context -> Wire.WatchPeersRequest -> (Wire.WatchPeersResponse -> IO ()) -> IO ()
 watchPeersWith edge context _ send = do
   require edge HubOnly context
-  let observed = (,) <$> readTVar edge.generation <*> (Map.keys <$> readTVar edge.offers)
+  let observed = (,,) <$> readTVar edge.generation <*> (Map.keys <$> readTVar edge.offers) <*> readTVar edge.sighting
       tell _ = do
         everyone <- edge.store.everyone
         current <- readTVarIO edge.roster
         offers <- atomically (offersFor edge edge.config.hub.publicKey)
         earliest <- edge.store.earliestRoster
-        pure (Just (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest))
+        sighting <- readTVarIO edge.sighting
+        pure (Just (peersMessage (admittedOf edge current everyone) & #maybe'roster .~ fmap (.signed) current & #offers .~ offers & #earliest .~ sum earliest & #maybe'hub .~ fmap hubMessage sighting))
   following edge "peers" observed tell send
 
 publishWith :: Edge -> Rpc.Context -> Wire.PublishRequest -> IO Wire.PublishResponse

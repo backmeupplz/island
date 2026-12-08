@@ -29,6 +29,7 @@ import Island.Server.Neighbours (Mesh (..), Tables (..), adopt, currentKey, hand
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
 import Island.Server.Reach (choose, located, route)
 import Island.Server.Roster (checkTrust)
+import Island.Server.Sampler (keepSampling, newSampler)
 import Island.Server.Tagged (Edgeward (..), Remote (..), briefly, calling)
 import Island.Server.Trust (trustOf)
 import Island.Server.Wg (Wg (..), describeWgError)
@@ -107,6 +108,7 @@ followOnce journal Following{..} = do
   either (throwIO . userError . T.unpack) pure (checkTrust trusting.lockKeys trusting.recoveryKey trusting.rosterDigest)
   own <- netlinkWg.ownKey interface >>= either (throwIO . userError . T.unpack . describeWgError) pure
   tables <- newTables
+  sampler <- newSampler
   let remote = Remote{host, port, base = edgeBase, edgeward}
       link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward}
       trust = trustOf trusting
@@ -123,7 +125,8 @@ followOnce journal Following{..} = do
           , forever (pairNeighbours mesh >> threadDelay 5_000_000)
           , forever (rollBack mesh >> threadDelay 15_000_000)
           , forever (void (trySync (catchUp trust journal hub (Just remote) tables.roster)) >> threadDelay 30_000_000)
-          , keepRotating systemClock journal netlinkWg link
+          , keepSampling systemClock journal netlinkWg interface sampler
+          , keepRotating systemClock journal netlinkWg sampler link
           , forever (pairWithHub mesh signing hubKey >> threadDelay (every * 1_000_000))
           ]
       )

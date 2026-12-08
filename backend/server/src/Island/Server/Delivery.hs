@@ -4,9 +4,9 @@ module Island.Server.Delivery
   , watching
   ) where
 
-import Control.Concurrent (threadDelay, withMVar)
-import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
-import Control.Monad (forever, when)
+import Control.Concurrent (withMVar)
+import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVar, readTVarIO, writeTVar)
+import Control.Monad (forever, unless, when)
 import Data.ByteString qualified as ByteString
 import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (find, for_)
@@ -14,10 +14,11 @@ import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
+import Data.Word (Word32)
 import Island.Core.Roster (Admitted (..), Roster (..))
 import Island.Server.Answer (answerDirect, answerOffers)
 import Island.Server.Caller (addressOf)
-import Island.Server.Config (Agent (..))
+import Island.Server.Config (Agent (..), Machine (..))
 import Island.Server.Env (Journal (..), trySync)
 import Island.Server.History (historyAfter, historyBefore, keepHistory)
 import Island.Server.Hub (Hub (..), admittedOf, applyMembers)
@@ -25,6 +26,7 @@ import Island.Server.HubService (HubServer (..))
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Pairs (durably)
 import Island.Server.Roster (Verified (..), lockdown, verifySigned)
+import Island.Server.Sampler (awaitPeer, listen)
 import Island.Server.Sightings (directoryWith)
 import Island.Server.SshHub (certifyWith, revokedWith)
 import Island.Server.Tagged (briefly, calling)
@@ -103,10 +105,24 @@ accepted hub current signed = withMVar hub.accepting \_ -> do
           pure (Just verified)
 
 watching :: Hub -> TVar (Maybe Verified) -> IO ()
-watching hub current = forever do
-  outcome <- trySync (calling hub.remote "WatchPeers" Nothing \remote -> remote.watchPeers defMessage (received hub current))
-  hub.journal.write ("the coordinator's stream ended: " <> either (T.pack . show) (const "closed") outcome)
-  threadDelay 5_000_000
+watching hub current = do
+  sighted <- newTVarIO Nothing
+  forever do
+    spoke <- newTVarIO False
+    outcome <- trySync (calling hub.remote "WatchPeers" Nothing \remote -> remote.watchPeers defMessage \message -> atomically (writeTVar spoke True) >> noticeHub hub sighted message >> received hub current message)
+    hub.journal.write ("the coordinator's stream ended: " <> either (T.pack . show) (const "closed") outcome)
+    established <- readTVarIO spoke
+    unless established do
+      listener <- listen hub.sampler
+      -- Asked again when the link to the edge handshakes or moves. The one backstop, logged, is 30 s.
+      news <- awaitPeer 30 hub.config.edge.publicKey listener
+      unless news (hub.journal.write "no news from the link to the edge; opening the coordinator's stream again")
+
+noticeHub :: Hub -> TVar (Maybe (T.Text, Word32)) -> Wire.WatchPeersResponse -> IO ()
+noticeHub hub sighted message = for_ (message ^. #maybe'hub) \seen -> atomically do
+  let endpoint = Just (seen ^. #host, seen ^. #port)
+  before <- readTVar sighted
+  when (before /= endpoint) (writeTVar sighted endpoint >> writeTVar hub.asking True)
 
 received :: Hub -> TVar (Maybe Verified) -> Wire.WatchPeersResponse -> IO ()
 received hub current message = do

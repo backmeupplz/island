@@ -2,7 +2,7 @@ module Island.Server.Agent
   ( runAgent
   ) where
 
-import Control.Concurrent (newMVar, threadDelay)
+import Control.Concurrent (newMVar)
 import Control.Concurrent.STM (newTVarIO, readTVarIO)
 import Control.Exception (IOException, try)
 import Control.Monad (when)
@@ -21,8 +21,10 @@ import Island.Server.Directory (keepLearning, keepPublishing, signingKey)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.History (keepHistory)
 import Island.Server.Hub (Hub (..), applyMembers, openAuthority)
+import Island.Server.Keyed (untilKeyed)
 import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Pairs (loadKept, loadPending)
+import Island.Server.Sampler (keepSampling, listen, newSampler)
 import Island.Server.Roster (Verified (..), checkTrust, decodeSigned)
 import Island.Server.Serve (limited, running, stopSignal)
 import Island.Server.Tagged (Edgeward (..), Remote (..))
@@ -36,7 +38,7 @@ runAgent :: Agent -> Journal -> Wg -> IO ()
 runAgent config journal wg = do
   either (\problem -> journal.write problem >> exitFailure) pure (checkTrust config.lockKeys config.recoveryKey config.rosterDigest)
   stop <- stopSignal
-  own <- untilKnown
+  own <- untilKeyed journal wg config.interface
   stored <- try @IOException (ByteString.readFile (config.state </> "roster"))
   current <- newTVarIO (either (const Nothing) (either (const Nothing) decodeSigned . decodeMessage) stored)
   answered <- newTVarIO Set.empty
@@ -49,13 +51,15 @@ runAgent config journal wg = do
   pairLock <- newMVar ()
   publicEndpoint <- newTVarIO Nothing
   candidates <- newTVarIO Map.empty
+  sampler <- newSampler
+  asking <- newTVarIO True
   started <- systemClock.now
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   authority <- openAuthority journal (config.state </> "ssh")
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
   let remote = Remote{host = config.coordinator, port = config.port, base, edgeward = Clear}
-      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority}
+      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority, sampler, asking}
       link =
         Link
           { interface = config.interface
@@ -69,16 +73,19 @@ runAgent config journal wg = do
           , edgeward = Clear
           }
   readTVarIO current >>= mapM_ (\held -> keepHistory hub held >> applyMembers hub held.roster.members)
+  publishing <- listen sampler
+  rollingBack <- listen sampler
   when (T.null base) (journal.write "the edge's pre-shared key file is not readable: the coordinator will refuse the hub")
   running
     stop
     [Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.host = config.hubAddress, Rpc.port = config.deliver}) [Rpc.endpoint (delivery hub current)]]
-    [watching hub current, keepRotating systemClock journal wg link, keepPublishing hub current, keepLearning hub, keepRollingBack hub]
- where
-  untilKnown =
-    wg.ownKey config.interface >>= \case
-      Right key | not (T.null key) -> pure key
-      _ -> journal.write "the hub's WireGuard key is not readable yet" >> threadDelay 5_000_000 >> untilKnown
+    [ keepSampling systemClock journal wg config.interface sampler
+    , watching hub current
+    , keepRotating systemClock journal wg sampler link
+    , keepPublishing hub current publishing
+    , keepLearning hub
+    , keepRollingBack hub rollingBack
+    ]
 
 resumed :: Map.Map T.Text T.Text -> T.Text -> (T.Text, Integer, T.Text) -> Maybe (T.Text, Integer, T.Text)
 resumed confirmed peer held@(_, _, expected)

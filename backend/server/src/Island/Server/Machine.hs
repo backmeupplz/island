@@ -17,6 +17,7 @@ import Island.Server.Catchup (catchUp, movedFrom)
 import Island.Server.Config (Trusting (..))
 import Island.Server.Env (Journal (..), trySync)
 import Island.Server.Kernel (netlinkWg)
+import Island.Server.Keyed (untilKeyed)
 import Island.Server.MachinePairs (machineServer)
 import Island.Server.Neighbours (Mesh (..), Tables (..), forget, newTables, prune, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), decodeNetwork, describeNetworkError, encodeNetwork, loadNetwork, trustingOf)
@@ -24,7 +25,6 @@ import Island.Server.Reach (choose, located, route)
 import Island.Server.Roster (checkTrust)
 import Island.Server.Serve (limited, running, stopSignal)
 import Island.Server.Trust (trustOf)
-import Island.Server.Wg (Wg (..), describeWgError)
 import Peculiar.Rpc qualified as Rpc
 
 data Serving = Serving
@@ -48,7 +48,7 @@ takePart :: Journal -> Serving -> MVar () -> Network -> IO (Maybe ByteString.Byt
 takePart journal serving stop network = do
   let trusting = trustingOf network
   either (throwIO . userError . T.unpack) pure (checkTrust trusting.lockKeys trusting.recoveryKey trusting.rosterDigest)
-  own <- untilKnown
+  own <- untilKeyed journal netlinkWg serving.interface
   address <- maybe (throwIO (userError "this machine's WireGuard key is not among the network's machines")) (pure . (.address)) (find (\machine -> machine.publicKey == own) network.machines)
   tables <- newTables
   let port = fromIntegral network.deliverPort
@@ -89,9 +89,3 @@ takePart journal serving stop network = do
   forget mesh
   journal.write "left direct links: every neighbour goes through the hub again"
   readIORef moved
- where
-  untilKnown =
-    netlinkWg.ownKey serving.interface >>= \case
-      Right key | not (T.null key) -> pure key
-      Right _ -> journal.write "the interface has no key yet" >> threadDelay 5_000_000 >> untilKnown
-      Left failure -> journal.write (describeWgError failure) >> threadDelay 5_000_000 >> untilKnown

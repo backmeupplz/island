@@ -4,11 +4,12 @@ module Island.Server.Directory
   , keepLearning
   ) where
 
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
+import Control.Concurrent.Async (mapConcurrently, withAsync)
+import Control.Concurrent.STM (TVar, atomically, check, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Exception (throwIO)
 import Control.Monad (forever, void, when)
 import Data.ByteString qualified as ByteString
+import Data.Either (isRight)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Text qualified as T
@@ -20,7 +21,10 @@ import Island.Server.Fetch (Fetcher, fetchSmall, newFetcher)
 import Island.Server.Hub (Hub (..))
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
-import Island.Server.Roster (Verified)
+import Island.Server.Netlink (addressGroups, watchChanges)
+import Island.Core.Roster (Roster (..))
+import Island.Server.Roster (Verified (..))
+import Island.Server.Sampler (Listener, heard)
 import Island.Server.Sightings (View (..), signView, viewOf)
 import Island.Server.Tagged (briefly, calling)
 import Lens.Family2 ((&), (.~))
@@ -50,25 +54,41 @@ signingKey pinned directory = do
     write "ml-dsa.pub" public.mlDsa
     pure (public, private)
 
-keepPublishing :: Hub -> TVar (Maybe Verified) -> IO ()
-keepPublishing hub current = go Nothing 0
+keepPublishing :: Hub -> TVar (Maybe Verified) -> Listener -> IO ()
+keepPublishing hub current listener = go Nothing 0
  where
+  observed = (,,) <$> readTVar hub.members <*> (fmap (.roster.version) <$> readTVar current) <*> readTVar hub.publicEndpoint
   go previous published = do
+    inputs <- atomically observed
     view <- readTVarIO current >>= \held -> viewOf hub held False []
     let undated = view{issued = 0}
-        due = previous /= Just undated || view.issued - published >= 120
+        due = previous /= Just undated || view.issued - published >= resignAfter
     outcome <- if due then trySync (publish view) else pure (Right ())
     either (\failure -> hub.journal.write ("the directory was not published: " <> T.pack (show failure))) pure outcome
-    threadDelay 10_000_000
-    either (const (go previous published)) (const (if due then go (Just undated) view.issued else go previous published)) outcome
+    let (previous', published') = if due && isRight outcome then (Just undated, view.issued) else (previous, published)
+    -- Directory freshness: re-signed every resignAfter seconds so no reader ages it out. A failed publish is
+    -- tried again on the next change, with that as its one backstop. Otherwise it waits for a change.
+    resign <- registerDelay (fromIntegral (max 1 (published' + resignAfter - view.issued)) * 1_000_000)
+    atomically (void (heard listener) `orElse` (observed >>= check . (/= inputs)) `orElse` (readTVar resign >>= check))
+    go previous' published'
   publish view = do
     signed <- signView hub.signing view >>= maybe (throwIO (userError "the directory could not be signed")) pure
     void (calling hub.remote "Publish" briefly \remote -> remote.publish (defMessage & #directory .~ signed))
 
+resignAfter :: Integer
+resignAfter = 120
+
 keepLearning :: Hub -> IO ()
-keepLearning hub =
-  newFetcher >>= \fetcher -> forever do
-    answers <- traverse (ask fetcher) hub.config.publicAddressSources
+keepLearning hub = do
+  fetcher <- newFetcher
+  let asked = atomically (writeTVar hub.asking True)
+      watched = watchChanges addressGroups asked >>= either (hub.journal.write . ("address changes could not be watched: " <>) . T.pack . show) pure
+  withAsync watched \_ -> forever do
+    -- Asked when netlink reports a local address or route change, or the edge sees home's endpoint move. The one
+    -- backstop asks once an hour and says so if the answer had changed unnoticed.
+    backstop <- registerDelay 3_600_000_000
+    late <- atomically ((False <$ (readTVar hub.asking >>= check >> writeTVar hub.asking False)) `orElse` (True <$ (readTVar backstop >>= check)))
+    answers <- mapConcurrently (ask fetcher) hub.config.publicAddressSources
     case answers of
       first : rest
         | Just address <- first
@@ -77,9 +97,8 @@ keepLearning hub =
             let endpoint = (address, hub.config.hubPort)
             when (before /= Just endpoint) do
               atomically (writeTVar hub.publicEndpoint (Just endpoint))
-              hub.journal.write "the hub's public address changed"
+              hub.journal.write (if late then "the backstop found the hub's public address changed unnoticed" else "the hub's public address changed")
       _ -> pure ()
-    threadDelay 60_000_000
  where
   ask :: Fetcher -> T.Text -> IO (Maybe T.Text)
   ask fetcher source =
