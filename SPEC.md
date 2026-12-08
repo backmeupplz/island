@@ -137,8 +137,9 @@ No traffic but the coordinator's messages ever reaches the edge.
     reads the same listing of itself and drops every /32 of its own in the
     same way, so neither end stays direct while the other goes through the
     hub. A pairing that fails while a neighbour is direct drops that /32
-    too, so the next attempt travels through the hub. Members and machines
-    read the hub's directory every ten seconds.
+    too, so the next attempt travels through the hub. The apps hold home's
+    directory stream (`Hub.WatchDirectory`), which pushes each change at
+    once; machines read the hub's directory as their section says.
     A member reports its candidates again as soon as its network changes,
     and once more if that report was already in flight.
   - A member or machine that starts without the peers it had (an app opened
@@ -502,7 +503,9 @@ and short-lived:
   first time without a handshake, gets 180 seconds to handshake before its
   key moves. The rotation itself is policy, not a way to notice anything. A
   confirmation that went unanswered is tried again when the link to the
-  edge handshakes or moves, and once more at its deadline.
+  edge handshakes or moves, and once more at its deadline. The apps confirm
+  once: unanswered, they use the new key with the previous as the fallback,
+  and if the link then goes silent they rejoin (below).
 - **Rejoin.** A device that starts its tunnel, wakes or changes network calls
   `Enrolment.Rejoin` on the edge's public enrolment address (it needs no
   tunnel) and, once the edge answers, puts its edge link on its base key. The
@@ -515,6 +518,8 @@ and short-lived:
   base key at once and journals it, and the next rotation moves it off the
   base as usual. The edge's one backstop: a member's link silent for 10
   minutes with no rejoin goes back on its base key, journalled when it fires.
+  The apps rejoin as the first step of their wake chain (below) and the
+  moment their edge link goes silent; they never cycle keys on a timer.
   The edge never cycles keys on a timer; it checks for that silence, and
   that its WireGuard peers still match its store, once a minute, and says so
   in the log only when it had to act.
@@ -525,10 +530,14 @@ and short-lived:
   the two peers can derive: HKDF-SHA256 over the X25519 agreement of their
   WireGuard keys (salt `island/v1 pair proof`, info both public keys, sorted).
   It does not depend on which pre-shared key either side last saw work, so a
-  stalled rotation cannot leave the two sides unable to prove an offer. A
-  failed pairing with a neighbour or machine is tried again after 5, 10,
-  20, 40 and then every 60 seconds until it succeeds, in the apps and in
-  the command-line member.
+  stalled rotation cannot leave the two sides unable to prove an offer. In
+  the apps a failed pairing with a neighbour or machine is tried again on
+  the next event that could make it succeed: a network change, the edge
+  naming the neighbour again, or its link coming alive, with one backstop
+  try a minute later if none comes. A failed pairing with home is tried
+  again likewise when either link comes alive, and at the next two-minute
+  pairing. The command-line member tries a failed pairing again after 5,
+  10, 20, 40 and then every 60 seconds until it succeeds.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
   trust file or the network file its join saved, every endpoint only from the hub's signed directory. Started from a network file, it rejoins the edge on start, before pairing with home, and again a second after each burst of link or address changes the kernel reports (rtnetlink).
@@ -732,12 +741,45 @@ Pure core first, tested on its own:
     the tunnel keeps its last keys and endpoints.
   - From each verified directory it takes the hub's endpoint and its
     neighbours' endpoints, and peers directly only with neighbours a directory
-    younger than five minutes lists. Every two minutes, and whenever a
-    directory shows a newer roster, it reads the roster from the hub itself.
+    younger than five minutes lists. Whenever a directory shows a newer
+    roster, or home's own directory another version than the one it holds,
+    it reads the roster from the hub itself; there is no periodic read.
     While it cannot reach the hub, as before it is approved, or when the hub
     does not answer, it reads the history from the edge instead and verifies
     it link by link from what it holds, or from its pins.
-  - It reopens the stream when the network changes or the device wakes.
+  - It reopens the stream when the network changes, and when it broke, also
+    on a rejoin or the edge link coming alive, with one backstop reopen a
+    minute after it broke.
+  - It holds home's directory stream (`Hub.WatchDirectory`) with its local
+    candidates, opened when the tunnel starts or the device is approved and
+    again on every network event, and when home's link comes back. Each
+    directory it pushes is taken at once. The stream speaks every 20 s, so a
+    minute without a word opens it again. Against a hub that does not offer
+    the stream (an older server) the app asks `Hub.Directory` instead, on
+    the same events and once a minute.
+- **On events.** The app acts when something happens, never on a clock but
+  the ones `docs/reactive.md` keeps: the two-minute rotation and pairing,
+  the directory stream's liveness, and one backstop per chain.
+  - **The wake chain.** When the tunnel starts, the device wakes or its
+    network changes, the app at once and in this order rejoins the edge,
+    pairs with home, reopens home's directory stream with its new
+    candidates and ships its logs. A step that fails waits for the next
+    event; the later steps run anyway.
+  - **Link transitions.** A link is alive while its last handshake is
+    younger than 180 seconds. When home's link goes silent the app pairs
+    with home at once; when the edge's does, it rejoins at once; when
+    home's comes back, it reopens the directory stream.
+  - **The tunnel's pushes.** The tunnel tells the app what it sees on the
+    `island/events` channel (`TunnelEvent`): its state (`state`), a
+    peer's latest handshake whenever it changes and when it passes 180
+    seconds (`link`, the public key and the handshake in Unix
+    milliseconds), a wake (`wake`) and each log line it writes (`log`); it
+    answers `pushes` with true once it does. Until a platform's tunnel
+    pushes, the app itself is that tunnel's one WireGuard sampler and reads
+    it every five seconds, passing on only a change of the running
+    configuration; nothing else in the app reads the tunnel on a timer.
+    The macOS extension's state is read when the app comes to the front,
+    on a wake and when the tunnel's state changes.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
@@ -764,18 +806,20 @@ Pure core first, tested on its own:
   up while island is off is taken down. The home screen shows the tunnel as
   the system reports it, and says so plainly when that disagrees with the
   choice. While island is on, a tunnel stopped by anything but switching off is
-  started again within five seconds, and while that keeps failing after 5,
-  10, 20, 40 and then every 60 seconds, each attempt logged with the
-  system's reason; the screen says "starting" only while an attempt is under
-  way, and otherwise shows the error and when the next one comes. On Linux
+  started again the moment the app learns it stopped, and while that keeps
+  failing again on each network change, wake or change of the tunnel's
+  state, with one backstop attempt a minute after the last, each attempt
+  logged with the system's reason; an apply that failed is retried the same
+  way. The screen says "starting" only while an attempt is under way, and
+  otherwise shows the error and when the backstop comes. On Linux
   the helper keeps each user's choice in `/var/lib/island-tunnel`, refuses
   to start a tunnel while it is off, and brings back an interface that went
   away on the same schedule itself, so it does with the app closed too.
-- **The watchdog** restarts the tunnel when neither home nor the edge has
-  answered for five minutes, at most once every ten minutes, or when one of
-  them has been silent for fifteen while the other works, once for that
-  silence. One silent link is first left to pairing (home) and the key cycle
-  (the edge), which a restart would only set back.
+- **The watchdog** is the link chains' backstop: a silent link is left to
+  pairing (home) and rejoining (the edge), which run the moment it goes
+  silent, and only when home or the edge has stayed silent for ten minutes
+  after the tunnel came up does the app restart the tunnel, saying why in
+  the log.
 - **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
@@ -788,9 +832,14 @@ Pure core first, tested on its own:
   the extension's into its own when the log is read. On Linux the helper keeps that file for each
   user in `/var/lib/island-tunnel`, readable by root alone, and writes every
   line to its journal too.
-- **Logs go home by themselves.** Every minute while island is on, the app
-  sends the lines its log has gained to the hub's log drain, at the address
-  home's own directory signs (`log_drain`) and the app keeps, so it reaches
+- **Logs go home by themselves.** A line written to the log is an event:
+  while island is on, two seconds after the last line of a burst, on every
+  network event (the wake chain) and when it learns the drain, the app
+  sends the lines its log has gained to the hub's log drain; a failed send
+  goes again on the next of those, with one backstop try a minute later.
+  The drain is at the address home's own directory signs (`log_drain`), or
+  the edge's relayed directory when home cannot be reached, and the app
+  keeps it, so it reaches
   the drain whether or not the tunnel is up. Each batch, at most 120 kB, is
   sealed as `ShipRequest` describes: ML-KEM-768 to the drain's key together
   with the X25519 agreement of the member's WireGuard key and the drain's, so

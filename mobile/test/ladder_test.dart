@@ -368,4 +368,22 @@ void main() {
     expect(status.seen, isTrue);
     expect(Status.saved("not json"), const Status.stopped());
   });
+
+  test("a link is alive for 180 s after its handshake, then silent", () {
+    final now = DateTime(2026, 12, 8, 12);
+    int ago(int seconds) =>
+        now.subtract(Duration(seconds: seconds)).millisecondsSinceEpoch;
+    expect(
+      Plan.alive({"home": ago(10), "edge": ago(179), "gone": ago(180)}, now),
+      {"home", "edge"}.toISet(),
+    );
+    expect(Plan.alive({"never": 0}, now), isEmpty);
+  });
+
+  test("a directory naming a newer roster asks for it, never an older", () {
+    expect(SignedDirectoryCheck.newerRoster(Int64(5), Int64(4)), isTrue);
+    expect(SignedDirectoryCheck.newerRoster(Int64(1), null), isTrue);
+    expect(SignedDirectoryCheck.newerRoster(Int64(4), Int64(4)), isFalse);
+    expect(SignedDirectoryCheck.newerRoster(Int64(3), Int64(4)), isFalse);
+  });
 }

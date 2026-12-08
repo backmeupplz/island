@@ -20,6 +20,7 @@ import "package:island/island/model/held.dart";
 import "package:island/island/model/network.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/status.dart";
+import "package:island/island/store/sampler.dart";
 import "package:island/lock/model/roster_check.dart";
 import "package:island/logs/store/shipping.dart";
 import "package:island_tunnel/island_tunnel.dart";
@@ -76,7 +77,10 @@ void note(
   String category,
   String message, {
   bool error = false,
-}) => unawaited(tunnel(ctx).log(category, message, error: error));
+}) {
+  unawaited(tunnel(ctx).log(category, message, error: error));
+  logWritten(ctx);
+}
 
 String startedAfresh() {
   final random = Random.secure();
@@ -227,23 +231,15 @@ final pairKeys = Store<IMap<String, String>>.accum((ctx) {
 const hubRosterAsked = Event<void>(debugLabel: "hubRosterAsked");
 
 final hubRoster = Store<void>.accum((ctx) {
-  final timer = Timer.periodic(
-    const Duration(minutes: 2),
-    (_) => hubRosterAsked(ctx),
-  );
-  ctx
-    ..on(ctx.dispose, (_) async* {
-      timer.cancel();
-    })
-    ..on(hubRosterAsked, (_) async* {
-      final at = ctx.read(deployment);
-      if (at == null || !ctx.read(active)) {
-        return;
-      }
-      try {
-        await syncWithHome(ctx, at);
-      } on Object catch (_) {}
-    }, concurrency: Concurrency.drop);
+  ctx.on(hubRosterAsked, (_) async* {
+    final at = ctx.read(deployment);
+    if (at == null || !ctx.read(active)) {
+      return;
+    }
+    try {
+      await syncWithHome(ctx, at);
+    } on Object catch (_) {}
+  }, concurrency: Concurrency.drop);
 }, debugLabel: "hubRoster");
 
 Future<void> syncWithHome(StoreAcc<Object?> ctx, Deployment at) async {
@@ -401,9 +397,15 @@ final plan = Store<Plan?>.accum((ctx) {
       );
       if (endpoints != null) {
         vouchedDigest(ctx, endpoints.rosterDigest);
-        final held = ctx.read(trusted)?.roster.version.unsigned ?? BigInt.zero;
-        if (endpoints.rosterVersion.unsigned > held) {
+        if (SignedDirectoryCheck.newerRoster(
+          endpoints.rosterVersion,
+          ctx.read(trusted)?.roster.version,
+        )) {
           hubRosterAsked(ctx);
+        }
+        if (Directory.fromBuffer(signed.directory) case final listed
+            when listed.hasLogDrain()) {
+          logDrainHeard(ctx, listed.logDrain);
         }
         if (endpoints.hub case final String hub
             when hub != ctx.read(savedHub)) {
@@ -431,6 +433,9 @@ final plan = Store<Plan?>.accum((ctx) {
         if (Directory.fromBuffer(signed.directory) case final listed
             when listed.hasLogDrain()) {
           logDrainHeard(ctx, listed.logDrain);
+        }
+        if (seen.rosterVersion != ctx.read(trusted)?.roster.version) {
+          hubRosterAsked(ctx);
         }
         final next = current.located(
           seen,
@@ -528,27 +533,87 @@ final restart = Store<Restart>.accum((ctx) {
   return noRestart;
 }, debugLabel: "restart");
 
-Duration restartBackoff(int attempt) =>
-    Duration(seconds: min(60, 5 * pow(2, max(0, attempt - 1)).toInt()));
+final links = Store<ISet<String>>.accum((ctx) {
+  ctx.on(handshakesRead, (read) async* {
+    yield Plan.alive(read, DateTime.now());
+  });
+  return const ISetConst({});
+}, debugLabel: "links");
+
+const tunnelStarted = Event<void>(debugLabel: "tunnelStarted");
+const restartDue = Event<String>(debugLabel: "restartDue");
 
 final applied = Store<Applied>.accum((ctx) {
   ctx
     ..read(active)
-    ..read(restart);
-  Timer? again;
+    ..read(restart)
+    ..read(links);
+  Timer? backstop;
+  Timer? silence;
   var attempts = 0;
   var starting = false;
-  var triedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  var started = false;
   var retryAt = DateTime.fromMillisecondsSinceEpoch(0);
   void restarting() => restartSet(ctx, (
     attempt: attempts,
     starting: starting,
     retryAt: attempts == 0 ? 0 : retryAt.millisecondsSinceEpoch,
   ));
-  var since = DateTime.now();
-  var restarted = DateTime.fromMillisecondsSinceEpoch(0);
-  var deferred = DateTime.fromMillisecondsSinceEpoch(0);
-  var drifted = false;
+  void retryLater(String why) {
+    if (backstop != null) {
+      return;
+    }
+    retryAt = DateTime.now().add(Applied.retryBackstop);
+    // The restart chain's one backstop: a failed start is tried again on the
+    // next network, wake or tunnel-state event, and only if none comes, once
+    // after a minute.
+    backstop = Timer(Applied.retryBackstop, () {
+      backstop = null;
+      restartDue(ctx, why);
+    });
+  }
+
+  void settled() {
+    backstop?.cancel();
+    backstop = null;
+  }
+
+  void watched(ISet<String> alive) {
+    final current = ctx.read(plan);
+    if (!ctx.read(active) || current == null || ctx.current.config == null) {
+      silence?.cancel();
+      silence = null;
+      return;
+    }
+    if (alive.contains(current.hub.publicKey) &&
+        alive.contains(current.edge.publicKey)) {
+      silence?.cancel();
+      silence = null;
+      return;
+    }
+    // The watchdog is the link chains' one backstop: rejoining and pairing
+    // run the moment a link goes silent, and only if neither brought it back
+    // for ten minutes is the tunnel restarted.
+    silence ??= Timer(Applied.silentBackstop, () {
+      silence = null;
+      final now = ctx.read(links);
+      final home = now.contains(current.hub.publicKey);
+      final edge = now.contains(current.edge.publicKey);
+      if (home && edge) {
+        return;
+      }
+      restartDue(
+        ctx,
+        "${home
+            ? "the edge"
+            : edge
+            ? "home"
+            : "neither home nor the edge"} "
+        "has not answered for ${Applied.silentBackstop.inMinutes} min",
+      );
+    });
+  }
+
   Plan? last;
   Stream<Applied> apply(Plan? next) async* {
     final config = next?.config;
@@ -571,71 +636,28 @@ final applied = Store<Applied>.accum((ctx) {
         yield const Applied();
         return;
       }
-      since = DateTime.now();
       last = next;
+      settled();
       note(ctx, "follow", "applied: $changes");
       yield Applied(config: config);
+      watched(ctx.read(links));
+      if (!started) {
+        started = true;
+        tunnelStarted(ctx);
+      }
     } on Object catch (error) {
       note(
         ctx,
         "follow",
-        "applying failed, again in five seconds: ${described(error)}",
+        "applying failed, again on the next event: ${described(error)}",
         error: true,
       );
       yield Applied(config: ctx.current.config, failure: described(error));
-      again?.cancel();
-      if (attempts == 0) {
-        again = Timer(const Duration(seconds: 5), () => applyAsked(ctx));
-      }
+      retryLater("applying failed");
     }
   }
 
-  Stream<Applied> watch(Map<String, int> read) async* {
-    final current = ctx.read(plan);
-    if (!ctx.read(active) || current == null || ctx.current.config == null) {
-      return;
-    }
-    final now = DateTime.now();
-    DateTime quiet(String key) {
-      final heard = DateTime.fromMillisecondsSinceEpoch(read[key] ?? 0);
-      return heard.isAfter(since) ? heard : since;
-    }
-
-    final home = quiet(current.hub.publicKey);
-    final edge = quiet(current.edge.publicKey);
-    final latest = home.isAfter(edge) ? home : edge;
-    final oldest = home.isAfter(edge) ? edge : home;
-    final silentKey = oldest == home
-        ? current.hub.publicKey
-        : current.edge.publicKey;
-    final heardSinceRestart = DateTime.fromMillisecondsSinceEpoch(
-      read[silentKey] ?? 0,
-    ).isAfter(restarted);
-    final reason = now.difference(latest) > Applied.silentFor
-        ? "neither home nor the edge has answered for "
-              "${now.difference(latest).inMinutes} min"
-        : now.difference(oldest) > Applied.oneSilentFor &&
-              (heardSinceRestart || restarted.millisecondsSinceEpoch == 0)
-        ? "${oldest == home ? "home" : "the edge"} has not answered for "
-              "${now.difference(oldest).inMinutes} min while the other link "
-              "works"
-        : null;
-    if (reason == null) {
-      return;
-    }
-    if (now.difference(restarted) <= Applied.restartEvery) {
-      if (now.difference(deferred) > Applied.restartEvery) {
-        deferred = now;
-        note(
-          ctx,
-          "watchdog",
-          "$reason; the last restart was "
-              "${now.difference(restarted).inMinutes} min ago, so it waits",
-        );
-      }
-      return;
-    }
-    restarted = now;
+  Stream<Applied> restartNow(String reason) async* {
     note(ctx, "watchdog", "restarting the tunnel: $reason");
     await tunnel(ctx).down();
     if (!ctx.read(active)) {
@@ -647,9 +669,57 @@ final applied = Store<Applied>.accum((ctx) {
     applyAsked(ctx);
   }
 
+  Stream<Applied> attempt() async* {
+    if (starting) {
+      final why =
+          await tunnel(ctx).lastError() ??
+          ctx.current.failure ??
+          "the system did not bring the tunnel up";
+      note(
+        ctx,
+        "follow",
+        "attempt $attempts did not bring the tunnel up: $why; again on the "
+            "next event",
+        error: true,
+      );
+      yield Applied(failure: why);
+    } else if (attempts == 0) {
+      final shows = (await tunnel(ctx).state())?.name ?? "unknown";
+      note(
+        ctx,
+        "follow",
+        "the tunnel stopped while island is on (the system shows it $shows)",
+      );
+    }
+    attempts++;
+    starting = true;
+    note(ctx, "follow", "starting the tunnel again: attempt $attempts");
+    settled();
+    retryLater("the tunnel is still down");
+    restarting();
+    yield Applied(failure: ctx.current.failure);
+    applyAsked(ctx);
+  }
+
+  Stream<Applied> retried(Object? _) async* {
+    final config = ctx.read(plan)?.config;
+    if (!ctx.read(active) || config == null) {
+      return;
+    }
+    if (ctx.current.failure != null && attempts == 0) {
+      settled();
+      applyAsked(ctx);
+      return;
+    }
+    if (attempts > 0 && await tunnel(ctx).running() == null) {
+      yield* attempt();
+    }
+  }
+
   ctx
     ..on(ctx.dispose, (_) async* {
-      again?.cancel();
+      backstop?.cancel();
+      silence?.cancel();
     })
     ..on(plan, apply, concurrency: Concurrency.queue)
     ..on(
@@ -658,29 +728,45 @@ final applied = Store<Applied>.accum((ctx) {
       concurrency: Concurrency.queue,
     )
     ..on(active, (on) async* {
-      again?.cancel();
+      settled();
+      silence?.cancel();
+      silence = null;
       attempts = 0;
       starting = false;
+      started = false;
       restarting();
       yield const Applied();
       if (on) {
-        since = DateTime.now();
         applyAsked(ctx);
       }
     })
-    ..on(handshakesRead, watch, concurrency: Concurrency.drop)
-    ..on(
-      handshakesMissed,
-      (_) => watch(const {}),
-      concurrency: Concurrency.drop,
-    )
+    ..on(links, (alive) async* {
+      watched(alive);
+    })
+    ..on(restartDue, (reason) async* {
+      final config = ctx.read(plan)?.config;
+      if (!ctx.read(active) || config == null) {
+        return;
+      }
+      if (ctx.current.failure != null && attempts == 0) {
+        applyAsked(ctx);
+        return;
+      }
+      if (attempts > 0) {
+        yield* attempt();
+        return;
+      }
+      yield* restartNow(reason);
+    }, concurrency: Concurrency.drop)
+    ..on(networkChanged, retried, concurrency: Concurrency.drop)
+    ..on(systemRead, retried, concurrency: Concurrency.drop)
+    ..on(deviceWoke, retried, concurrency: Concurrency.drop)
     ..on(tunnelRead, (running) async* {
       final config = ctx.read(plan)?.config;
       if (!ctx.read(active) || config == null) {
         return;
       }
       if (running.digest == config.digest) {
-        drifted = false;
         if (attempts > 0) {
           note(
             ctx,
@@ -690,64 +776,28 @@ final applied = Store<Applied>.accum((ctx) {
           );
           attempts = 0;
           starting = false;
+          settled();
           restarting();
+          tunnelStarted(ctx);
         }
         return;
       }
       if (running.digest != null) {
-        if (!drifted) {
-          drifted = true;
+        if (running.digest != ctx.current.config?.digest) {
           note(
             ctx,
             "follow",
             "the tunnel runs another configuration: applying again",
           );
+          yield const Applied();
+          applyAsked(ctx);
         }
-        yield const Applied();
-        applyAsked(ctx);
         return;
       }
-      final now = DateTime.now();
-      if (starting) {
-        if (now.difference(triedAt) < const Duration(seconds: 5)) {
-          return;
-        }
-        final why =
-            await tunnel(ctx).lastError() ??
-            ctx.current.failure ??
-            "the system did not bring the tunnel up";
-        starting = false;
-        retryAt = triedAt.add(restartBackoff(attempts));
-        note(
-          ctx,
-          "follow",
-          "attempt $attempts did not bring the tunnel up: $why; next in "
-              "${retryAt.difference(now).inSeconds.clamp(0, 60)} s",
-          error: true,
-        );
-        restarting();
-        yield Applied(failure: why);
+      if (ctx.current.config == null || starting) {
         return;
       }
-      if (now.isBefore(retryAt) && attempts > 0) {
-        return;
-      }
-      if (attempts == 0) {
-        final shows = (await tunnel(ctx).state())?.name ?? "unknown";
-        note(
-          ctx,
-          "follow",
-          "the tunnel stopped while island is on (the system shows it "
-              "$shows)",
-        );
-      }
-      attempts++;
-      starting = true;
-      triedAt = now;
-      note(ctx, "follow", "starting the tunnel again: attempt $attempts");
-      restarting();
-      yield Applied(failure: ctx.current.failure);
-      applyAsked(ctx);
+      yield* attempt();
     }, concurrency: Concurrency.drop);
   applyAsked(ctx);
   return const Applied();

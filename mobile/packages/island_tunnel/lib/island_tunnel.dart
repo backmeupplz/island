@@ -1,9 +1,11 @@
 import "dart:typed_data";
 
 import "package:island_tunnel/src/channel_tunnel.dart";
+import "package:island_tunnel/src/tunnel_event.dart";
 
 export "package:island_tunnel/src/linux_scanner.dart" show IslandScanner;
 export "package:island_tunnel/src/linux_tunnel.dart" show IslandTunnelLinux;
+export "package:island_tunnel/src/tunnel_event.dart";
 
 final class KeyPair {
   const KeyPair({required this.private, required this.public});
@@ -93,6 +95,12 @@ abstract interface class TunnelTermux {
 
 abstract interface class TunnelNetwork {
   Stream<List<String>> networkChanges();
+}
+
+abstract interface class TunnelEvents {
+  Future<bool> pushes();
+
+  Stream<TunnelEvent> events();
 }
 
 abstract interface class TunnelPort {
@@ -313,6 +321,25 @@ final class IslandTunnel {
                 before.length == after.length &&
                 before.toSet().containsAll(after),
           ),
+    _ => const Stream.empty(),
+  };
+
+  Future<bool> pushes() async {
+    if (platform case final TunnelEvents system) {
+      try {
+        return await system.pushes().timeout(
+          answerWithin,
+          onTimeout: () => false,
+        );
+      } on Object catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  Stream<TunnelEvent> events() => switch (platform) {
+    final TunnelEvents system => system.events().handleError((Object _) {}),
     _ => const Stream.empty(),
   };
 

@@ -14,8 +14,6 @@ final class Rotator {
 
   final IslandTunnel tunnel;
 
-  static const _confirmFor = Duration(seconds: 60);
-
   static const _transient = {
     StatusCode.unavailable,
     StatusCode.deadlineExceeded,
@@ -45,12 +43,7 @@ final class Rotator {
       );
       final next = secret.rotatedFrom(base);
       await aside(next);
-      return await _confirm(
-        client,
-        response.rotation,
-        next,
-        DateTime.now().add(_confirmFor),
-      );
+      return await _confirm(client, response.rotation, next);
     } finally {
       await channel.shutdown();
     }
@@ -60,20 +53,14 @@ final class Rotator {
     IslandClient client,
     Int64 rotation,
     String next,
-    DateTime deadline,
   ) async {
     try {
       await client.confirm(ConfirmRequest(rotation: rotation));
       return Rotated.confirmed(next);
     } on GrpcError catch (error) {
-      if (!_transient.contains(error.code)) {
-        return const Rotated.refused();
-      }
-      if (DateTime.now().isAfter(deadline)) {
-        return Rotated.unanswered(next);
-      }
-      await Future<void>.delayed(const Duration(seconds: 3));
-      return _confirm(client, rotation, next, deadline);
+      return _transient.contains(error.code)
+          ? Rotated.unanswered(next)
+          : const Rotated.refused();
     }
   }
 }

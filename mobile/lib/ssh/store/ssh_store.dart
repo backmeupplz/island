@@ -11,6 +11,8 @@ import "package:island/ssh/termux_access.dart";
 const sshAsked = Event<void>(debugLabel: "sshAsked");
 
 final sshAccess = Store<TermuxMissing?>.accum((ctx) {
+  // Key freshness policy, like the edge key's rotation: home's revocation
+  // list and this device's SSH certificate are renewed on this schedule.
   final timer = Timer.periodic(
     Platform.isAndroid ? const Duration(hours: 6) : const Duration(minutes: 2),
     (_) => sshAsked(ctx),

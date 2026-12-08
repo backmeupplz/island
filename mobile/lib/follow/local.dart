@@ -15,24 +15,59 @@ const homeDirectoryHeard = Event<SignedDirectory>(
   debugLabel: "homeDirectoryHeard",
 );
 const homeDirectoryDue = Event<void>(debugLabel: "homeDirectoryDue");
+const homeDirectoryOutcome = Event<String?>(debugLabel: "homeDirectoryOutcome");
+const homeDirectoryStreamless = Event<void>(
+  debugLabel: "homeDirectoryStreamless",
+);
 
 final homeDirectory = Store<String?>.accum((ctx) {
-  final timer = Timer.periodic(
-    const Duration(seconds: 30),
-    (_) => homeDirectoryDue(ctx),
-  );
-  final first = Timer(const Duration(seconds: 1), () => homeDirectoryDue(ctx));
-  var moved = false;
-  final changes = tunnel(ctx).networkChanges().listen((own) {
-    moved = true;
-    networkChanged(ctx, own.toIList());
-    homeDirectoryDue(ctx);
-  });
+  StreamSubscription<SignedDirectory>? listening;
+  Timer? liveness;
+  var streamless = false;
+  void close() {
+    liveness?.cancel();
+    unawaited(listening?.cancel());
+    listening = null;
+  }
+
+  void listened() {
+    liveness?.cancel();
+    // Stream liveness: home's directory stream speaks at least every 20 s,
+    // so a minute without a word means home is gone and the stream is opened
+    // again. Against a hub without WatchDirectory the same timer asks
+    // Hub.Directory again, well before the directory it signed ages out.
+    liveness = Timer(const Duration(minutes: 1), () => homeDirectoryDue(ctx));
+  }
+
   ctx
     ..on(ctx.dispose, (_) async* {
-      timer.cancel();
-      first.cancel();
-      await changes.cancel();
+      close();
+    })
+    ..on(active, (on) async* {
+      if (!on) {
+        close();
+        streamless = false;
+      }
+    })
+    ..on(approved, (yes) async* {
+      if (yes && listening == null) {
+        homeDirectoryDue(ctx);
+      }
+    })
+    ..on(homeDirectoryOutcome, (outcome) async* {
+      yield outcome;
+    })
+    ..on(homeDirectoryStreamless, (_) async* {
+      if (!streamless) {
+        streamless = true;
+        note(
+          ctx,
+          "follow",
+          "home does not offer the directory stream: asking for its "
+              "directory instead",
+        );
+        homeDirectoryDue(ctx);
+      }
     })
     ..on(homeDirectoryDue, (_) async* {
       final at = ctx.read(deployment);
@@ -43,7 +78,9 @@ final homeDirectory = Store<String?>.accum((ctx) {
           current == null) {
         return;
       }
-      moved = false;
+      close();
+      listened();
+      final IList<String> offered;
       try {
         final own = [
           for (final face in await NetworkInterface.list())
@@ -51,20 +88,36 @@ final homeDirectory = Store<String?>.accum((ctx) {
         ].toIList();
         localsRead(ctx, own);
         final port = await tunnel(ctx).listenPort() ?? current.listenPort;
-        final offered = Ladder.accepted(at.subnet, [
+        offered = Ladder.accepted(at.subnet, [
           for (final address in own) ?Plan.endpointFrom(address, port),
         ]);
-        homeDirectoryHeard(
-          ctx,
-          await Edge.hubDirectory(at, offered, current.start),
-        );
-        yield null;
       } on Object catch (error) {
         yield described(error);
+        return;
       }
-      if (moved) {
-        Timer.run(() => homeDirectoryDue(ctx));
+      if (streamless) {
+        try {
+          homeDirectoryHeard(
+            ctx,
+            await Edge.hubDirectory(at, offered, current.start),
+          );
+          yield null;
+        } on Object catch (error) {
+          yield described(error);
+        }
+        return;
       }
-    }, concurrency: Concurrency.drop);
+      listening = Edge.watchDirectory(at, offered, current.start).listen(
+        (directory) {
+          listened();
+          homeDirectoryHeard(ctx, directory);
+          ctx.fire(homeDirectoryOutcome, null);
+        },
+        onError: (Object error) => error is HubStreamless
+            ? homeDirectoryStreamless(ctx)
+            : ctx.fire(homeDirectoryOutcome, described(error)),
+        cancelOnError: true,
+      );
+    }, concurrency: Concurrency.restart);
   return null;
 }, debugLabel: "homeDirectory");

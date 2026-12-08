@@ -7,10 +7,14 @@ import "package:island/island/model/deployment.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/served.dart";
+import "package:island/lock/model/roster_check.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 extension SignedDirectoryCheck on SignedDirectory {
   static const freshFor = Duration(minutes: 5);
+
+  static bool newerRoster(Int64 seen, Int64? held) =>
+      seen.unsigned > (held ?? Int64.ZERO).unsigned;
 
   static Uint8List signedBytes(List<int> directory) => Uint8List.fromList([
     ...utf8.encode("island/v1 directory"),

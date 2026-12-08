@@ -469,6 +469,11 @@ abstract class Plan with _$Plan {
     _ => hubLocal == null,
   };
 
+  static ISet<String> alive(Map<String, int> handshakes, DateTime now) => {
+    for (final MapEntry(:key, :value) in handshakes.entries)
+      if (_fresh(value, now)) key,
+  }.toISet();
+
   static bool _fresh(int millis, DateTime now) =>
       millis > 0 &&
       now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) < freshFor;

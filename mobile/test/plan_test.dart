@@ -2,7 +2,6 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
-import "package:island/follow/model/rotation.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/plan.dart";
@@ -223,15 +222,6 @@ void main() {
         .request(name: "Phone", publicKey: "key=");
     expect(request.pin, "0427");
     expect(request.hasCode(), isFalse);
-  });
-
-  test("a silent link to the edge cycles through every key it might hold", () {
-    final now = DateTime(2026, 11, 27);
-    final first = const Rotation(fallback: "old").cycled("new", "base", now);
-    expect(first.key, "old");
-    final second = first.next.cycled("old", "base", now);
-    expect(second.key, "base");
-    expect(second.next.cycled("base", "base", now).key, "new");
   });
 
   test("an apply says what changed, never a key", () {
