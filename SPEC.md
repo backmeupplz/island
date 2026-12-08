@@ -114,8 +114,9 @@ No traffic but the coordinator's messages ever reaches the edge.
     network that stays connected after the system moved to mobile data no
     longer counts as the device's network. The watcher logs every network
     callback it receives, with the network's handle and transport, and every
-    list it reports, and checks the system's list of networks every five
-    seconds so a network that went without a callback still counts as gone.
+    list it reports. Its one backstop checks the system's list of networks
+    once a minute, so a network that went without a callback still counts as
+    gone.
   - A candidate of an address family the device holds no address in, such
     as an IPv6 address on a network with IPv4 only, is no rung, and a row
     gives no "not answering" reason for it.
@@ -808,6 +809,20 @@ Pure core first, tested on its own:
     new watch, so nothing is missed.
     The macOS extension's state is read when the app comes to the front,
     on a wake and when the tunnel's state changes.
+    On Android the plugin pushes, and answers `pushes` with true: the
+    tunnel's state from `GoBackend`'s state callback, which runs on every
+    start and stop and when the system revokes or destroys the VPN service;
+    each link from the plugin's one WireGuard sampler, which reads
+    `GoBackend`'s handshakes every five seconds and publishes only the
+    transitions of the core's sampler (a new handshake, alive, silent after
+    180 seconds, forgotten), a new handshake and a silence each as a `link`;
+    and every line the plugin itself logs (not the app's own lines, which
+    the app already knows). A new listener gets the state and every link the
+    sampler holds at once. The network reaches the app as before, from the
+    connectivity callbacks on `island/network`. Besides the sampler and the
+    network's one-minute backstop the plugin keeps no timer but deadlines
+    and settling: a copied secret's time on the clipboard, Termux's
+    30-second answer and the network's 0.3-second settle.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
