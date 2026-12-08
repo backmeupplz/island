@@ -5,11 +5,14 @@ module Island.Server.Hub
   , openAuthority
   , sampledPeers
   , awaitEdge
+  , readDrain
+  , keepReadingDrain
+  , publishInputs
   ) where
 
-import Control.Concurrent (MVar)
-import Control.Concurrent.STM (TVar, atomically, readTVar, readTVarIO, writeTVar)
-import Control.Monad (unless, when, (>=>))
+import Control.Concurrent (MVar, threadDelay)
+import Control.Concurrent.STM (STM, TVar, atomically, readTVar, readTVarIO, writeTVar)
+import Control.Monad (forever, unless, when, (>=>))
 import Data.ByteString qualified as ByteString
 import Data.Either (rights)
 import Data.Foldable (for_)
@@ -17,16 +20,18 @@ import Data.Map.Strict qualified as Map
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
+import Data.Word (Word64)
 import Island.Core.Drain (membersText)
 import Island.Core.Dump (Endpoint, PeerState (..))
 import Island.Core.Peers (Wanted (..))
-import Island.Core.Roster (Admitted (..), admissible)
+import Island.Core.Roster (Admitted (..), Roster (..), admissible)
 import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..))
+import Island.Server.DrainFiles (drainPublic)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.Lock (LockPrivate)
 import Island.Server.Pairs (publicFile, updatePairs)
 import Island.Server.Random (Random (..), systemRandom)
-import Island.Server.Roster (Trust (..))
+import Island.Server.Roster (Trust (..), Verified (..))
 import Island.Server.Sampler (Sampler (..), awaitPeer, listen)
 import Island.Server.SshAuthority (Authority, openAuthority)
 import Island.Server.Tagged (Remote)
@@ -54,6 +59,7 @@ data Hub = Hub
   , started :: Integer
   , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
   , authority :: Authority
+  , drainKeys :: TVar (Maybe (ByteString.ByteString, ByteString.ByteString))
   , sampler :: Sampler
   , asking :: TVar (Maybe T.Text)
   }
@@ -111,3 +117,15 @@ awaitEdge hub since seconds = do
   if any (\peer -> peer.publicKey == hub.config.edge.publicKey && peer.latestHandshake >= since) peers
     then pure True
     else awaitPeer seconds hub.config.edge.publicKey listener
+
+readDrain :: IO (Maybe (ByteString.ByteString, ByteString.ByteString)) -> TVar (Maybe (ByteString.ByteString, ByteString.ByteString)) -> IO ()
+readDrain drain held = drain >>= \drained -> atomically (readTVar held >>= \before -> when (before /= drained) (writeTVar held drained))
+
+keepReadingDrain :: Hub -> IO ()
+keepReadingDrain hub = forever do
+  readDrain (maybe (pure Nothing) (drainPublic . (.keys)) hub.config.drain) hub.drainKeys
+  -- The drain's key files: the drain unit writes them and announces nothing, so they are read every 2 s.
+  threadDelay 2_000_000
+
+publishInputs :: TVar [Admitted] -> TVar (Maybe Verified) -> TVar (Maybe (T.Text, Int)) -> TVar (Maybe (ByteString.ByteString, ByteString.ByteString)) -> STM ([Admitted], Maybe Word64, Maybe (T.Text, Int), Maybe (ByteString.ByteString, ByteString.ByteString))
+publishInputs members current endpoint drain = (,,,) <$> readTVar members <*> (fmap (.roster.version) <$> readTVar current) <*> readTVar endpoint <*> readTVar drain

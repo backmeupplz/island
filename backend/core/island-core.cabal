@@ -59,6 +59,7 @@ library
         Island.Core.Links
         Island.Core.Mesh
         Island.Core.Netlink
+        Island.Core.News
         Island.Core.Offers
         Island.Core.Peers
         Island.Core.Phrase
@@ -196,6 +197,20 @@ test-suite island-core-sampler-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Sampler.hs
+    ghc-options:      -threaded
+    default-extensions: TemplateHaskell
+    build-depends:
+        base,
+        containers,
+        hedgehog,
+        island-core,
+        text
+
+test-suite island-core-news-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          News.hs
     ghc-options:      -threaded
     default-extensions: TemplateHaskell
     build-depends:

@@ -122,6 +122,15 @@ service Hub {
   // learn anyone's local network.
   rpc Directory(HubDirectoryRequest) returns (HubDirectoryResponse);
 
+  // The same directory as a stream, for the same callers: signed and sent at
+  // once, again the moment anything in it changes for the caller (a
+  // partner's endpoint or candidates, a link alive or silent, the roster's
+  // version, home's public address, services, the log drain), and every 20 s
+  // whether or not anything changed, so a quiet stream means home is gone and
+  // no directory ages out. The caller opens it again on every network event,
+  // with its new candidates.
+  rpc WatchDirectory(WatchDirectoryRequest) returns (stream WatchDirectoryResponse);
+
   // Signs an SSH certificate for the public key the caller generated itself.
   // The caller is known only by the island address its tunnel authenticated:
   // a member by its roster name, a machine by the name the hub's
@@ -198,6 +207,16 @@ message HubDirectoryRequest {
 }
 
 message HubDirectoryResponse {
+  SignedDirectory directory = 1;
+}
+
+// The fields of HubDirectoryRequest, under the stream's own name.
+message WatchDirectoryRequest {
+  repeated Candidate candidates = 1;
+  bytes start = 2;
+}
+
+message WatchDirectoryResponse {
   SignedDirectory directory = 1;
 }
 

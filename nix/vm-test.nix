@@ -448,6 +448,17 @@ in
           hub.wait_until_succeeds(f"! wg show island peers | grep -qF '{guest_key}'", timeout=30)
           guest.succeed("systemctl stop island-follow")
 
+      def watched(machine, seconds):
+          _, out = machine.execute(
+              f"${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time {seconds} -import-path ${../proto} -proto island/v1/island.proto -d '{{}}' 10.20.0.1:740 island.v1.Hub/WatchDirectory"
+          )
+          return [json.loads(message) for message in re.findall(r'^\{.*?^\}', out, re.M | re.S)]
+
+      with subtest("Hub.WatchDirectory sends the signed directory at once and speaks again within 20 s"):
+          first = watched(member, 3)
+          assert len(first) == 1 and first[0]["directory"]["directory"], first
+          assert len(watched(member, 24)) >= 2
+
       with subtest("only callers holding their link's key are served, whatever their island address"):
           hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.3:7401 island.v1.Island/Members")
           hub.fail("${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -H 'island-call: 1.00' -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.3:7401 island.v1.Island/Members")

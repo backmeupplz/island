@@ -21,7 +21,7 @@ import Island.Core.Sampler (revives)
 import Island.Server.Config (Agent (..))
 import Island.Server.Env (Journal (..), trySync)
 import Island.Server.Fetch (Fetcher, fetchSmall, newFetcher)
-import Island.Server.Hub (Hub (..))
+import Island.Server.Hub (Hub (..), publishInputs)
 import Island.Server.IslandService (IslandClient (..))
 import Island.Server.Lock (LockPrivate (..), LockPublic (..), lockKeyPair)
 import Island.Server.NetworkEvents (onRouteEvents)
@@ -59,7 +59,7 @@ signingKey pinned directory = do
 keepPublishing :: Hub -> TVar (Maybe Verified) -> IO ()
 keepPublishing hub current = listen hub.sampler >>= go Nothing 0
  where
-  observed = (,,) <$> readTVar hub.members <*> (fmap (.roster.version) <$> readTVar current) <*> readTVar hub.publicEndpoint
+  observed = publishInputs hub.members current hub.publicEndpoint hub.drainKeys
   go previous published listener = do
     inputs <- atomically observed
     view <- readTVarIO current >>= \held -> viewOf hub held False []

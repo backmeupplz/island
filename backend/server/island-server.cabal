@@ -124,6 +124,7 @@ library
         Island.Server.Tunneld.Monitor
         Island.Server.Tunneld.Secrets
         Island.Server.Tunneld.Serve
+        Island.Server.Watch
         Island.Server.Wg
     c-sources:        cbits/pq.c cbits/certificate.c
     pkgconfig-depends: libcrypto
@@ -169,7 +170,7 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    other-modules:    Approval, Candidates, Descriptor, Drained
+    other-modules:    Approval, Candidates, Descriptor, Drained, Watching
     ghc-options:      -threaded
     default-extensions: TemplateHaskell
     build-depends:
@@ -189,6 +190,7 @@ test-suite island-server-test
         peculiar-rpc,
         proto-lens,
         sqlite-simple,
+        stm,
         temporary,
         text,
         time

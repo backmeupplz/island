@@ -19,7 +19,7 @@ import Island.Server.Delivery (delivery, watching)
 import Island.Server.Directory (keepLearning, keepPublishing, signingKey)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.History (keepHistory)
-import Island.Server.Hub (Hub (..), applyMembers, openAuthority)
+import Island.Server.Hub (Hub (..), applyMembers, keepReadingDrain, openAuthority)
 import Island.Server.Link (Link (..), keepRotating)
 import Island.Server.Pairs (loadKept, loadPending)
 import Island.Server.Roster (Verified (..), checkTrust, decodeSigned)
@@ -51,13 +51,14 @@ runAgent config journal wg = do
   candidates <- newTVarIO Map.empty
   sampler <- newSampler
   asking <- newTVarIO (Just "the agent started")
+  drainKeys <- newTVarIO Nothing
   started <- systemClock.now
   known <- readTVarIO confirmed
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   authority <- openAuthority journal (config.state </> "ssh")
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
   let remote = Remote{host = config.coordinator, port = config.port, base, edgeward = Clear}
-      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority, sampler, asking}
+      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, confirmed, pairLock, started, candidates, authority, drainKeys, sampler, asking}
       link =
         Link
           { interface = config.interface
@@ -79,6 +80,7 @@ runAgent config journal wg = do
     [ keepSampling systemClock journal wg config.interface sampler
     , watching hub current
     , keepRotating systemClock journal wg sampler link
+    , keepReadingDrain hub
     , keepPublishing hub current
     , keepLearning hub
     , keepRollingBack hub
