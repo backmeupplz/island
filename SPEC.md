@@ -496,10 +496,16 @@ and short-lived:
   derives the next key from the secret and its base (salt = base,
   `island/v1 rotate edge`). `Confirm` puts it on the edge's side. The
   ephemeral key is dropped. A device that never hears the confirmation keeps
-  the previous key as a fallback; when a link stays silent, both ends fall
+  the previous key as a fallback; when a link goes silent, both ends fall
   back to the base, and the edge adopts it once a handshake succeeds on it.
-  A link counts as silent only from a real reading: a peer the tunnel has just
-  (re)created gets 200 seconds to handshake before its key moves.
+  The edge offers the base the moment its sampler (below) sees the link go
+  silent; its one backstop gives a member silent for ten minutes its other
+  key, and says so in the log. A link counts as silent only from a real
+  reading: a peer the tunnel has just (re)created gets 180 seconds to
+  handshake before its key moves. The rotation itself is policy, not a way
+  to notice anything. A confirmation that went unanswered is tried again
+  when the link to the edge handshakes or moves, and once more at its
+  deadline.
 - **Pairs.** Members pair with the hub at once and every two minutes after,
   and again whenever the hub link goes quiet; members pair with each other
   the same way. The new key comes from ML-KEM between the two ends. Each
@@ -519,11 +525,22 @@ and short-lived:
 
 ## Coordinator (`backend/`, Haskell)
 
-- Reads the edge's own WireGuard state through `wg show <interface> dump`
-  (the maintained tool, wrapped, not reimplemented) and picks the hub's peer
-  by its public key.
-- Notices a change of the hub's endpoint as soon as WireGuard records it.
-  Reading local kernel state is cheap; nothing is asked over the network.
+- **One WireGuard sampler per machine.** WireGuard announces nothing about
+  handshakes, so the edge, the hub's agent and the command-line member each
+  read their interface once a second in one place and publish only
+  transitions: a peer's endpoint changed, a new handshake, a link became
+  alive, a link went silent (no handshake for 180 s, WireGuard's
+  reject-after time). Nothing else in them reads handshakes or endpoints;
+  what used to poll waits on those transitions, on netlink or on its
+  stream, with at most one backstop timer per chain, which says in the log
+  when it found something left to do (`docs/reactive.md`).
+- Picks the hub's peer by its public key and notices a change of the hub's
+  endpoint at the sampler's next transition. Reading local kernel state is
+  cheap; nothing is asked over the network. `WatchPeers` carries where the
+  edge sees the hub, so the hub's agent hears of a move at once.
+- Puts its WireGuard peers back to what its store says when a device enrols
+  or is removed; a ten-minute backstop does it again, logged only when it
+  had to change anything.
 - Serves `Island` on the edge's island address only, never on a public
   address, to callers that hold their link's key (the call tag above). Waiting
   devices see only their own entry: no roster, no neighbours, no endpoints.
@@ -535,9 +552,20 @@ and short-lived:
   holds a `WatchPeers` stream from the coordinator, verifies every roster
   itself and keeps the hub's WireGuard peers equal to the roster's members.
   Machines declared in the host's configuration are left alone. It also:
-  - asks two HTTPS services for the home line's address every minute and
-    signs it into the directory when they agree, so the edge never says where
-    the hub is;
+  - asks two HTTPS services at once for the home line's address when it
+    starts, when netlink reports a local address or route change, and when
+    the edge's `WatchPeers` shows the hub's endpoint moved, and signs it
+    into the directory when they agree, so the edge never says where the
+    hub is. Its one backstop asks once an hour and logs only an answer that
+    had changed unnoticed;
+  - publishes its directory to the edge when its members, roster, public
+    address or a link's state changes, and re-signs it every two minutes so
+    it never ages out;
+  - waits for its WireGuard key at start on netlink link changes, with a
+    logged 30-second backstop, as `island machine` does; reopens a
+    `WatchPeers` stream that ended at once when it had been open, and
+    otherwise when the link to the edge handshakes or moves, with a logged
+    30-second backstop;
   - serves `Hub.Deliver` and `Hub.Current` on the hub's island address, on a
     privileged port, so devices read the current roster from the hub and
     sign on top of it, and a removal reaches the hub whatever the edge does;
