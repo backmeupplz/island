@@ -114,8 +114,11 @@ No traffic but the coordinator's messages ever reaches the edge.
     network that stays connected after the system moved to mobile data no
     longer counts as the device's network. The watcher logs every network
     callback it receives, with the network's handle and transport, and every
-    list it reports, and checks the system's list of networks every five
-    seconds so a network that went without a callback still counts as gone.
+    list it reports. Its one backstop, armed when it starts watching and
+    re-armed by every callback, checks the system's list of networks once,
+    a minute after the last callback, so a network that went without a
+    callback still counts as gone; it never arms itself again, and logs
+    each network it finds gone.
   - A candidate of an address family the device holds no address in, such
     as an IPv6 address on a network with IPv4 only, is no rung, and a row
     gives no "not answering" reason for it.
@@ -820,6 +823,24 @@ Pure core first, tested on its own:
     new watch, so nothing is missed.
     The macOS extension's state is read when the app comes to the front,
     on a wake and when the tunnel's state changes.
+    On Android the plugin pushes, and answers `pushes` with true: the
+    tunnel's state from `GoBackend`'s state callback, which runs on every
+    start and stop and when the system revokes or destroys the VPN service;
+    each link from the plugin's one WireGuard sampler, which reads
+    `GoBackend`'s handshakes every five seconds and publishes only the
+    transitions of the core's sampler (a new handshake, alive, silent after
+    180 seconds, forgotten), a new handshake and a silence each as a `link`;
+    and every line the plugin itself logs (not the app's own lines, which
+    the app already knows). A new listener gets the state and every link the
+    sampler holds at once, and each engine the plugin is attached to (the
+    app's and the foreground task's) listens with its own. A peer the
+    tunnel no longer has, and a peer whose handshake WireGuard reset to none
+    between two readings (removed and added again in place, as an apply
+    does when an endpoint changes), is pushed as a `link` with handshake 0,
+    so the app never keeps a handshake the tunnel forgot; such a push is no
+    `silent`, and a peer added again still has its 180 seconds before the
+    sampler calls it silent. The network reaches the app as
+    before, from the connectivity callbacks on `island/network`.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a

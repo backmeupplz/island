@@ -61,6 +61,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -76,6 +77,8 @@ class IslandTunnelPlugin :
     PluginRegistry.ActivityResultListener {
     private lateinit var channel: MethodChannel
     private lateinit var network: EventChannel
+    private lateinit var events: EventChannel
+    private val listener = Pushes.Listener()
     private lateinit var sites: Sites
     private lateinit var context: Context
     private var activity: ActivityPluginBinding? = null
@@ -91,11 +94,15 @@ class IslandTunnelPlugin :
         sites = Sites(context)
         network = EventChannel(binding.binaryMessenger, "island/network")
         network.setStreamHandler(sites)
+        events = EventChannel(binding.binaryMessenger, "island/events")
+        events.setStreamHandler(listener)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         network.setStreamHandler(null)
+        events.setStreamHandler(null)
+        listener.onCancel(null)
         sites.close()
     }
 
@@ -129,6 +136,7 @@ class IslandTunnelPlugin :
                 result.success(null)
             }
             "state" -> Island.work(result, main) { Island.state() }
+            "pushes" -> result.success(true)
             "log" -> {
                 IslandLog.record(call.argument<String>("category") ?: "follow", call.argument<String>("message").orEmpty(), call.argument<Boolean>("error") == true, "app")
                 result.success(null)
@@ -358,9 +366,8 @@ object Island : Tunnel {
     private val ticks = Executors.newSingleThreadScheduledExecutor()
     private var homeDns: Boolean? = null
     private var divertedTo = ""
-    private val links = HashMap<String, Boolean>()
+    private var seen = emptyMap<String, Sampler.Seen>()
     private var agesLogged = 0L
-    private const val ALIVE_FOR = 180_000L
     private const val LOOK_EVERY = 5L
     private const val AGES_EVERY = 60_000L
     private const val WANTED = "island.wanted"
@@ -380,7 +387,25 @@ object Island : Tunnel {
 
     override fun getName() = "island"
 
-    override fun onStateChange(newState: Tunnel.State) = Unit
+    // GoBackend calls this on every start and stop it makes, and its VpnService
+    // when the system revokes or destroys the VPN: the tunnel's state is pushed
+    // from here, never read on a clock.
+    override fun onStateChange(newState: Tunnel.State) {
+        when (newState) {
+            Tunnel.State.UP -> Pushes.state("connected")
+            Tunnel.State.DOWN -> Pushes.state("disconnected")
+            Tunnel.State.TOGGLE -> Unit
+        }
+    }
+
+    // On a new listener: the state and every link the sampler holds, at once, so
+    // nothing pushed before it listened is missed.
+    fun replay(sink: EventChannel.EventSink) {
+        executor.execute {
+            runCatching { Pushes.to(sink, Pushes.stateOf(state())) }
+            seen.forEach { (key, link) -> Pushes.to(sink, Pushes.linkOf(key, link.handshake)) }
+        }
+    }
 
     fun attach(context: Context) {
         if (backend != null) return
@@ -406,6 +431,9 @@ object Island : Tunnel {
                 }
             }
         }
+        // Clock 1 of docs/reactive.md, reading WireGuard: the plugin's one
+        // sampler. GoBackend announces no handshake, so it is read every five
+        // seconds and only what changed is published.
         ticks.scheduleWithFixedDelay(
             { executor.execute { runCatching { look() }.onFailure { IslandLog.record("tunnel", "reading the links failed: ${describe(it)}", true) } } },
             LOOK_EVERY,
@@ -442,7 +470,7 @@ object Island : Tunnel {
             running = null
             bound = null
             homeDns = null
-            links.clear()
+            seen = emptyMap()
             if (port != wanted) IslandLog.record("tunnel", "listen port $wanted is taken: listening on $port instead")
             backend!!.setState(this, Tunnel.State.UP, if (port == wanted) config else Config.parse(text.replace(Regex("(?m)^ListenPort\\s*=.*$"), "ListenPort = $port").byteInputStream()))
             bound = port.takeIf { it != 0 }
@@ -459,7 +487,7 @@ object Island : Tunnel {
         bound = null
         homeDns = null
         divertedTo = ""
-        links.clear()
+        seen = emptyMap()
         wgSetDns("", "")
         backend!!.setState(this, Tunnel.State.DOWN, null)
         saved.delete()
@@ -478,19 +506,23 @@ object Island : Tunnel {
         val now = System.currentTimeMillis()
         val edge = keptEdge()
         val heard = config.peers.associate { it.publicKey.toBase64() to (statistics.peer(it.publicKey)?.latestHandshakeEpochMillis ?: 0L) }
-        val ages = mutableListOf<String>()
-        config.peers.forEach { peer ->
-            val key = peer.publicKey.toBase64()
-            val at = heard[key] ?: 0L
-            val alive = alive(at, now)
-            val name = "${role(peer, config, edge)} ${key.take(8)}"
-            ages += "$name ${age(at, now)}"
-            if (links[key] != alive) {
-                if (links[key] != null || alive) IslandLog.record("tunnel", "$name is ${if (alive) "alive" else "silent"}: last handshake ${age(at, now)}")
-                links[key] = alive
+        val (after, transitions) = Sampler.sample(now, heard.map { (key, at) -> Sampler.Peer(key, at) }, seen)
+        seen = after
+        val names = config.peers.associate { it.publicKey.toBase64() to "${role(it, config, edge)} ${it.publicKey.toBase64().take(8)}" }
+        transitions.forEach { transition ->
+            val at = heard[transition.key] ?: 0L
+            when (transition) {
+                is Sampler.Transition.Alive -> IslandLog.record("tunnel", "${names[transition.key]} is alive: last handshake ${age(at, now)}")
+                is Sampler.Transition.Silent -> IslandLog.record("tunnel", "${names[transition.key]} is silent: last handshake ${age(at, now)}")
+                else -> Unit
             }
         }
-        links.keys.retainAll(heard.keys)
+        transitions
+            .filter { it is Sampler.Transition.Handshook || it is Sampler.Transition.Silent }
+            .map { it.key }
+            .distinct()
+            .forEach { key -> Pushes.link(key, heard[key] ?: 0L) }
+        val ages = config.peers.map { peer -> "${names[peer.publicKey.toBase64()]} ${age(heard[peer.publicKey.toBase64()] ?: 0L, now)}" }
         if (now - agesLogged >= AGES_EVERY) {
             agesLogged = now
             IslandLog.record("tunnel", "handshakes: ${ages.joinToString(", ")}; DNS ${if (homeDns == false) "from the network" else "through home"}")
@@ -498,7 +530,7 @@ object Island : Tunnel {
         val resolver = config.`interface`.dnsServers.firstOrNull() ?: return
         val home = home(config, resolver) ?: return
         val at = heard[home.publicKey.toBase64()] ?: 0L
-        val through = alive(at, now)
+        val through = Sampler.aliveAt(now, at)
         val servers = if (through) "" else underlyingDns().joinToString(",")
         if (homeDns == through && servers == divertedTo) return
         if (wgSetDns(resolver.hostAddress.orEmpty(), servers) != 0) {
@@ -515,8 +547,6 @@ object Island : Tunnel {
             !through -> IslandLog.record("tunnel", "DNS from the network: its resolvers changed, now ${servers.split(',').size}")
         }
     }
-
-    private fun alive(handshake: Long, now: Long) = handshake > 0 && now - handshake < ALIVE_FOR
 
     private fun age(handshake: Long, now: Long): String {
         if (handshake <= 0) return "never"
@@ -811,11 +841,57 @@ object IslandLog {
                 it.write("${stamp.get()!!.format(Date())} $origin $category${if (error) " error" else ""}: $message\n".toByteArray())
             }
         }
+        // A line is an event: the plugin's own are pushed; the app's came from the app.
+        if (origin != "app") Pushes.log("$origin $category${if (error) " error" else ""}: $message")
     }
 
     @Synchronized
     fun read(): String {
         val target = file ?: return ""
         return listOf(File("${target.path}.1"), target).filter { it.exists() }.joinToString("") { it.readText() }
+    }
+}
+
+// The plugin's pushes on island/events (`TunnelEvent` in the app): the tunnel's
+// state, a link's handshake whenever it changes and when it passes 180 s, and
+// each line the plugin logs. Every engine the plugin is attached to (the app's
+// and the foreground task's) listens with its own sink.
+object Pushes {
+    private val main = Handler(Looper.getMainLooper())
+    private val sinks = CopyOnWriteArraySet<EventChannel.EventSink>()
+
+    class Listener : EventChannel.StreamHandler {
+        private var sink: EventChannel.EventSink? = null
+
+        override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+            sink?.let(sinks::remove)
+            sink = events
+            sinks.add(events)
+            Island.replay(events)
+        }
+
+        override fun onCancel(arguments: Any?) {
+            sink?.let(sinks::remove)
+            sink = null
+        }
+    }
+
+    fun state(state: String) = push(stateOf(state))
+
+    fun link(key: String, handshake: Long) = push(linkOf(key, handshake))
+
+    fun log(line: String) = push(mapOf("event" to "log", "line" to line))
+
+    fun stateOf(state: String): Map<String, Any> = mapOf("event" to "state", "state" to state)
+
+    fun linkOf(key: String, handshake: Long): Map<String, Any> = mapOf("event" to "link", "key" to key, "handshake" to handshake)
+
+    fun to(sink: EventChannel.EventSink, event: Map<String, Any>) {
+        main.post { if (sink in sinks) sink.success(event) }
+    }
+
+    private fun push(event: Map<String, Any>) {
+        if (sinks.isEmpty()) return
+        main.post { sinks.forEach { it.success(event) } }
     }
 }
