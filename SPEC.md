@@ -866,7 +866,10 @@ Pure core first, tested on its own:
   holds with the app quit: armed when home or the edge goes silent and
   disarmed when both are alive, it sets the whole tunnel again only if one
   of them is still silent ten minutes later, logged under `watchdog`, and
-  arms again only when one of them goes silent anew.
+  arms again only when one of them goes silent anew. A peer the tunnel has
+  just set again as a whole (by this backstop or any other whole update)
+  is pending until its first handshake and never arms it, so with the edge
+  down for an hour the tunnel is set again once, not every ten minutes.
 - **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever

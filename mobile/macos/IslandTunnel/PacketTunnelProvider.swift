@@ -35,6 +35,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var sampler: DispatchSourceTimer?
     private var backstop: DispatchSourceTimer?
     private var backstopSpent: Set<String>?
+    private var pending: Set<String> = []
     private var dropping = false
     private var logSource: DispatchSourceFileSystemObject?
     private var logRead: UInt64 = 0
@@ -198,9 +199,11 @@ extension PacketTunnelProvider {
     // home or the edge goes silent, disarmed when both are alive again. It
     // fires only if pairing and rejoining left one silent for ten minutes,
     // and then sets the whole tunnel again so every handshake starts over.
-    // It fires once: only a link going silent again arms it again.
-    private func guardSilence(_ silent: [String]) {
-        guard !silent.isEmpty else {
+    // It fires once: only a link going silent again arms it again, and a peer
+    // the tunnel itself just set again is pending until its first handshake,
+    // so a reset is never taken for a new silence.
+    private func guardSilence(_ down: [String], _ silent: [String]) {
+        guard !down.isEmpty else {
             backstop?.cancel()
             backstop = nil
             backstopSpent = nil
@@ -212,7 +215,7 @@ extension PacketTunnelProvider {
                 return
             }
         }
-        guard backstop == nil else {
+        guard backstop == nil, !silent.isEmpty else {
             return
         }
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -239,11 +242,15 @@ extension PacketTunnelProvider {
         backstop = timer
     }
 
-    private func silentChains(_ running: TunnelConfiguration) -> [String] {
+    private func silentChains(_ running: TunnelConfiguration, pendingToo: Bool = true) -> [String] {
         let edge = TunnelKeychain.edgeAddress()
         return running.peers.compactMap { peer in
+            let key = peer.publicKey.base64Key
             let role = WgQuick.role(peer, in: running, edge: edge)
-            return role != "neighbour" && links[peer.publicKey.base64Key] != true ? role : nil
+            guard role != "neighbour", links[key] != true, pendingToo || !pending.contains(key) else {
+                return nil
+            }
+            return role
         }
     }
 
@@ -346,6 +353,9 @@ extension PacketTunnelProvider {
                 pushed[key] = at
                 push(["event": "link", "key": key, "handshake": at * 1000])
             }
+            if alive {
+                pending.remove(key)
+            }
             if links[key] != alive {
                 if links[key] != nil || alive {
                     IslandLog.record(.tunnel, "\(name) is \(alive ? "alive" : "silent"): last handshake \(WgQuick.age(at, now: now))")
@@ -356,7 +366,8 @@ extension PacketTunnelProvider {
         let kept = Set(running.peers.map(\.publicKey.base64Key))
         links = links.filter { kept.contains($0.key) }
         pushed = pushed.filter { kept.contains($0.key) }
-        guardSilence(silentChains(running))
+        pending = pending.intersection(kept)
+        guardSilence(silentChains(running), silentChains(running, pendingToo: false))
         if now.timeIntervalSince(agesLogged) >= Self.agesEvery {
             agesLogged = now
             IslandLog.record(.tunnel, "handshakes: \(ages.joined(separator: ", ")); DNS \(homeDNS ? "through home" : "from the network")")
@@ -425,6 +436,7 @@ extension PacketTunnelProvider {
                     self.running = configuration
                     self.runningText = text
                     self.links = [:]
+                    self.pending = Set(configuration.peers.map(\.publicKey.base64Key))
                     IslandLog.record(.tunnel, "applied the whole tunnel, every handshake starts again: \(why)")
                 }
                 done()
