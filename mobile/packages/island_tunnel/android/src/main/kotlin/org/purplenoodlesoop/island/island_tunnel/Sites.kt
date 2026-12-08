@@ -21,13 +21,12 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
     private var best: Network? = null
     private var reported: List<String>? = null
     private val report = Runnable { publish() }
-    private val sweep =
-        object : Runnable {
-            override fun run() {
-                swept()
-                main.postDelayed(this, SWEEP)
-            }
-        }
+    // The network chain's one backstop (docs/reactive.md, clock 5): armed when
+    // the watch starts and re-armed by every network callback, it fires once a
+    // minute after the last of them and never arms itself again, so a network
+    // the system dropped without its callback still counts as gone. It logs
+    // only when it finds one.
+    private val sweep = Runnable { swept() }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         close()
@@ -88,6 +87,11 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
                 IslandLog.record("follow", "watching the best network failed: ${Island.describe(it)}", true)
             }
         }
+        armed()
+    }
+
+    private fun armed() {
+        main.removeCallbacks(sweep)
         main.postDelayed(sweep, SWEEP)
     }
 
@@ -116,6 +120,7 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
         change: () -> Unit,
     ) {
         if (callback !== watching && callback !== carrying) return
+        armed()
         change()
         IslandLog.record("follow", "network ${network.networkHandle} (${kinds[network] ?: "unknown"}): $what")
         changed()
@@ -128,7 +133,7 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
         val gone = links.keys.filter { it !in present }
         if (gone.isEmpty() && (best == null || best in present)) return
         gone.forEach { network ->
-            IslandLog.record("follow", "network ${network.networkHandle} (${kinds[network] ?: "unknown"}): gone without a callback")
+            IslandLog.record("follow", "network ${network.networkHandle} (${kinds[network] ?: "unknown"}): gone without a callback, found by the backstop")
             links.remove(network)
             kinds.remove(network)
         }
@@ -169,6 +174,6 @@ class Sites(private val context: Context) : EventChannel.StreamHandler {
 
     private companion object {
         const val SETTLE = 300L
-        const val SWEEP = 5000L
+        const val SWEEP = 60_000L
     }
 }

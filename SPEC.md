@@ -114,8 +114,11 @@ No traffic but the coordinator's messages ever reaches the edge.
     network that stays connected after the system moved to mobile data no
     longer counts as the device's network. The watcher logs every network
     callback it receives, with the network's handle and transport, and every
-    list it reports, and checks the system's list of networks every five
-    seconds so a network that went without a callback still counts as gone.
+    list it reports. Its one backstop, armed when it starts watching and
+    re-armed by every callback, checks the system's list of networks once,
+    a minute after the last callback, so a network that went without a
+    callback still counts as gone; it never arms itself again, and logs
+    each network it finds gone.
   - A candidate of an address family the device holds no address in, such
     as an IPv6 address on a network with IPv4 only, is no rung, and a row
     gives no "not answering" reason for it.
@@ -822,6 +825,22 @@ Pure core first, tested on its own:
     dispatch source and each new line is pushed. Nothing on macOS waits on a
     timer for the tunnel's state: a start or a stop waits for the system's
     state push, with a logged backstop of 10 s and 5 s.
+    On Android the plugin pushes, and answers `pushes` with true: the
+    tunnel's state from `GoBackend`'s state callback, which runs on every
+    start and stop and when the system revokes or destroys the VPN service;
+    each link from the plugin's one WireGuard sampler, which reads
+    `GoBackend`'s handshakes every five seconds and publishes only the
+    transitions of the core's sampler (a new handshake, alive, silent after
+    180 seconds, forgotten), a new handshake and a silence each as a `link`;
+    and every line the plugin itself logs (not the app's own lines, which
+    the app already knows). A new listener gets the state and every link the
+    sampler holds at once, and each engine the plugin is attached to (the
+    app's and the foreground task's) listens with its own. A peer the
+    tunnel no longer has is not pushed: on Android every change of the
+    tunnel's peers is an apply the app made (always-on starts the
+    configuration the app last applied), and a stop is pushed as the state,
+    on which the app reads the tunnel whole. The network reaches the app as
+    before, from the connectivity callbacks on `island/network`.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
