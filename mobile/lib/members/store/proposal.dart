@@ -16,7 +16,14 @@ typedef CheckedProposal = ({
 });
 
 final checkedProposal = Store<CheckedProposal?>.accum((ctx) {
-  ({SignedRoster proposal, SignedRoster? current, Deployment at})? checkedFor;
+  // The answer is kept, not only the fact of the check: a check that
+  // Concurrency.restart cancelled still finishes but its yield is dropped,
+  // so the same listing heard again yields the kept answer.
+  ({
+    ({SignedRoster proposal, SignedRoster? current, Deployment at}) asked,
+    CheckedProposal? answer,
+  })?
+  checked;
 
   Stream<CheckedProposal?> check(Listing listed) async* {
     final at = ctx.read(deployment);
@@ -24,26 +31,27 @@ final checkedProposal = Store<CheckedProposal?>.accum((ctx) {
         when at != null) {
       final current = ctx.read(trusted)?.signed;
       final asked = (proposal: proposal, current: current, at: at);
-      if (asked == checkedFor) {
+      if (checked case (asked: final held, :final answer) when held == asked) {
+        yield answer;
         return;
       }
-      final checked = await proposal.proposed(
+      final verified = await proposal.proposed(
         current: current,
         deployment: at,
         tunnel: tunnel(ctx),
       );
-      checkedFor = asked;
-      yield checked == null
+      final answer = verified == null
           ? null
           : (
               signed: proposal,
-              roster: checked.roster,
-              by: checked.by,
-              valid: checked.valid,
-              network: checked.network,
+              roster: verified.roster,
+              by: verified.by,
+              valid: verified.valid,
+              network: verified.network,
             );
+      checked = (asked: asked, answer: answer);
+      yield answer;
     } else {
-      checkedFor = null;
       yield null;
     }
   }

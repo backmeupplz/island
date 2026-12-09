@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:typed_data";
 
@@ -33,6 +34,9 @@ final class _Kept implements SecretStore {
 final class _Tunnel implements TunnelPlatform {
   var _verified = 0;
 
+  /// When set, each verification waits here until the test answers it.
+  List<Completer<bool>>? held;
+
   @override
   Future<bool> lockVerify({
     required Uint8List ed25519Public,
@@ -42,7 +46,13 @@ final class _Tunnel implements TunnelPlatform {
     required Uint8List mlDsaSignature,
   }) async {
     _verified++;
-    return true;
+    final waiting = held;
+    if (waiting == null) {
+      return true;
+    }
+    final answer = Completer<bool>();
+    waiting.add(answer);
+    return answer.future;
   }
 
   @override
@@ -155,6 +165,43 @@ void main() {
     }
     expect(scope.read(checkedProposal)?.signed, _first);
     expect(tunnel._verified, 1);
+  });
+
+  testWidgets("a check cut short still answers the proposal heard again", (
+    tester,
+  ) async {
+    final scope = made()..read(checkedProposal);
+    await tester.pump();
+    final second = _first.deepCopy()..ed25519Signature = List.filled(64, 5);
+    void list(SignedRoster proposal, String? working) => _listed(
+      scope,
+      Listing.listed(
+        members: const IListConst([]),
+        offered: const IListConst([]),
+        proposal: proposal.deepCopy(),
+        working: working,
+      ),
+    );
+
+    list(_first, null);
+    await tester.pump();
+    expect(scope.read(checkedProposal)?.signed, _first);
+
+    final held = tunnel.held = [];
+    list(second, "a");
+    await tester.pump();
+    list(second, "b");
+    await tester.pump();
+    expect(held, hasLength(2));
+    held.first.complete(true);
+    await tester.pump();
+    list(second, null);
+    await tester.pump();
+    for (final answer in held.skip(1)) {
+      answer.complete(true);
+    }
+    await tester.pump(const Duration(minutes: 1));
+    expect(scope.read(checkedProposal)?.signed, second);
   });
 
   test("a long log is read off the UI isolate into the same batches", () async {
