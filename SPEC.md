@@ -756,7 +756,13 @@ Pure core first, tested on its own:
     its directory signs, or Home without one) and every member. Under a row
     whose address serves services, their names in one wrapped line in the
     accent colour, in the hub's order: a tap opens the URL in the browser, a
-    long press copies it. Every row shows its island address and the same three facts: the
+    long press copies it. Every row's grey line starts with one word saying
+    what it is: `Device` for this device and every member, `Hub` for home,
+    `Edge` for the edge, `Server` for each machine from the network
+    descriptor; then, after ` · `, the facts below (`Device · On`,
+    `Hub · Direct · 3 s ago`, `Server · Via home`). Nothing else marks the
+    kind: no icon, colour or heading. Every row shows its island address
+    and the same three facts: the
     route (Direct, Direct, control only for the edge, or Via home), the
     address used (marked "(local)" for a private one), and the last answer,
     or, without a direct link, the plain reason ("no address outside home",
@@ -1179,7 +1185,8 @@ nothing.
   member the roster removed or renamed, a machine taken out of the
   configuration or renamed. It is answered only to members and named
   machines, with the authority's public key and the hosts the island's
-  host certificates name. Removing a device from the roster therefore
+  host certificates name, machine by machine: its name, `<name>.<domain>`,
+  then its island address. Removing a device from the roster therefore
   cuts its SSH everywhere at once: the hub no longer identifies it, so it
   gets no new certificate, and every machine's `island ssh` reads the new
   KRL within ten seconds and sshd refuses its certificates from the next
@@ -1267,11 +1274,15 @@ revokes), on approval, when the tunnel starts, on a wake and on a network
 change, with one backstop six hours after the last time, and keeps
 `~/.ssh/island/config`: for the island's hosts (`Match host`), the key, the
 certificate, `~/.ssh/known_hosts` with the island's `@cert-authority`
-file beside it, and the KRL as `RevokedHostKeys`. It puts one line,
-`Include ~/.ssh/island/config`, at the top of `~/.ssh/config`; a
-configuration that is a link, as home-manager makes, is left alone and
-the log says to add the line there. Then `ssh server` just works, with no
-host key to confirm. The sandbox reaches `~/.ssh` through a home-relative
+file beside it, and the KRL as `RevokedHostKeys`; then, for each machine
+`Hub.Revoked` lists, `Host <name> <name>.<domain>` with `HostName` its
+island address, every name before an address belonging to that address;
+and last `Match all`. So no resolver is asked for a machine's name. It
+puts one line, `Include ~/.ssh/island/config`, at the top of
+`~/.ssh/config`; a configuration that is a link, as home-manager makes, is
+left alone and the log says to add the line there. Then `ssh server` and
+`ssh server.<domain>` just work for every machine, hub and edge included,
+with nothing in the user's own configuration and no host key to confirm. The sandbox reaches `~/.ssh` through a home-relative
 read-write exception, which a Developer ID build may carry.
 
 ### Android, through Termux
