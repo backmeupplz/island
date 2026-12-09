@@ -183,6 +183,27 @@ No traffic but the coordinator's messages ever reaches the edge.
     has been silent too for 180 seconds. Leaving that network moves home
     back to its public endpoint at once. `island follow` and `island
     machine` reach home only on its public endpoint.
+  - **Home's last known local candidates.** A member that comes onto home's
+    LAN while home's public endpoint does not answer it (a port forward
+    bound to the wrong card, a router without hairpin NAT) gets no fresh
+    directory, so the rule above has nothing to try. The apps therefore
+    keep home's local candidates from the last directory home signed for
+    them, with the time it was signed, in the device's secure storage beside
+    home's public endpoint, across restarts of the app and the tunnel. A
+    newer directory from home replaces them, one listing none clears them,
+    and leaving the island deletes them. A candidate from a directory less
+    than five minutes old is a rung as above. An older one, up to 30 days
+    old, is tried only once home has given no handshake for 180 seconds
+    (counted from the tunnel coming up when it has had none since), only on
+    a network that shares a /24 or /64 with it, and then exactly as the rung
+    above: ten seconds, 150 seconds of silence, kept silent with the network
+    under it, tried again on the same events. One older than 30 days is
+    never tried. A handshake on it brings home's directory over the link,
+    and that fresh directory takes over. The log says so, such as `home
+    silent for 180 s: trying home's last known address 192.168.1.2:51820
+    (listed 3 days ago)`. This reveals nothing new: the addresses are those
+    home signed for this device, they stay on it and go nowhere, and the
+    device sends only WireGuard initiations to them.
   - **Home dials a member on its own LAN.** A member that cannot reach
     home's public endpoint (a port forward bound to the wrong card, a router
     without hairpin NAT) has no directory from home, so it cannot learn
