@@ -422,7 +422,14 @@ roster chain:
   the version the device holds; it waits on the edge as a proposal, which a
   second trusted device shows with the same words and confirms, or the
   recovery phrase does. Both devices check every rule above before they
-  sign.
+  sign. A waiting proposal is countersigned, never replaced: while the
+  members list carries a proposal one version past the roster the device
+  holds, whose carried version has an offer's content, that offer is not
+  shown, so the proposal's Confirm is the only way to sign that version on
+  the screen; and Trust on an offer first asks the edge again and, when a
+  proposal like that is waiting, confirms it instead of signing a second
+  one (or, when this device already signed it, signs nothing and says it
+  waits for a second device).
 - **Approving from the command line.** `island network --trust <file>
   (--lock <dir>)... [--phrase] [--from <descriptor>] [--out <file>]
   show | propose --network <file> | approve --proposal <file>` reads the
