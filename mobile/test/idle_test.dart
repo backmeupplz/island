@@ -7,6 +7,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/follower.dart";
+import "package:island/follow/local.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/keeper.dart";
 import "package:island/island/model/deployment.dart";
@@ -202,6 +203,35 @@ void main() {
     }
     await tester.pump(const Duration(minutes: 1));
     expect(scope.read(checkedProposal)?.signed, second);
+  });
+
+  testWidgets("a directory heard again with the same bytes checks nothing", (
+    tester,
+  ) async {
+    final scope = made()..read(plan);
+    await tester.pump();
+    final signed = SignedDirectory(
+      directory: Directory(
+        issuedUnix: Int64(DateTime.now().millisecondsSinceEpoch ~/ 1000),
+      ).writeToBuffer(),
+      ed25519Signature: List.filled(64, 6),
+      mlDsaSignature: List.filled(3309, 7),
+    );
+    directoryHeard(scope, signed);
+    await tester.pump();
+    expect(tunnel._verified, 1);
+
+    directoryHeard(scope, signed.deepCopy());
+    homeDirectoryHeard(scope, signed.deepCopy());
+    await tester.pump();
+    expect(tunnel._verified, 1);
+
+    directoryHeard(
+      scope,
+      signed.deepCopy()..ed25519Signature = List.filled(64, 8),
+    );
+    await tester.pump();
+    expect(tunnel._verified, 2);
   });
 
   test("a long log is read off the UI isolate into the same batches", () async {
