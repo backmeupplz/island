@@ -756,7 +756,13 @@ Pure core first, tested on its own:
     its directory signs, or Home without one) and every member. Under a row
     whose address serves services, their names in one wrapped line in the
     accent colour, in the hub's order: a tap opens the URL in the browser, a
-    long press copies it. Every row shows its island address and the same three facts: the
+    long press copies it. Every row's grey line starts with one word saying
+    what it is: `Device` for this device and every member, `Hub` for home,
+    `Edge` for the edge, `Server` for each machine from the network
+    descriptor; then, after ` · `, the facts below (`Device · On`,
+    `Hub · Direct · 3 s ago`, `Server · Via home`). Nothing else marks the
+    kind: no icon, colour or heading. Every row shows its island address
+    and the same three facts: the
     route (Direct, Direct, control only for the edge, or Via home), the
     address used (marked "(local)" for a private one), and the last answer,
     or, without a direct link, the plain reason ("no address outside home",
