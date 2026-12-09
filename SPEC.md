@@ -599,10 +599,17 @@ and short-lived:
   naming the neighbour again, or its link coming alive, with one backstop
   try a minute later if none comes; when that try fails too, the next such
   event (or the two-minute pairing) tries again and only it arms a backstop
-  again. A failed pairing with home is tried
-  again likewise when either link comes alive, and at the next two-minute
-  pairing. The command-line member tries a failed pairing again after 5,
-  10, 20, 40 and then every 60 seconds until it succeeds.
+  again. A failed pairing with home is never left waiting for an event:
+  the apps, like the command-line member, try it again after 5, 10, 20, 40
+  and then every 60 seconds until one succeeds, each retry logged
+  (`pairing with home failed (attempt <n>): <reason>; again in <s> s`),
+  and also at once whenever either link comes alive or the network
+  changes, which does not restart the ladder. A success, or switching
+  island off, ends the ladder; the next failure starts it again at 5 s.
+  The two-minute pairing goes on beside it. An attempt with home that has
+  not finished within 60 seconds counts as failed, so no stuck call can
+  hold back the attempts after it. A coordinator restart so costs a device
+  seconds, never an off and on.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
   trust file or the network file its join saved, every endpoint only from the hub's signed directory. Started from a network file, it rejoins the edge on start, before pairing with home, and again a second after each burst of link or address changes the kernel reports (rtnetlink).
@@ -839,7 +846,8 @@ Pure core first, tested on its own:
     the same events and once a minute.
 - **On events.** The app acts when something happens, never on a clock but
   the ones `docs/reactive.md` keeps: the two-minute rotation and pairing,
-  the directory stream's liveness, and one backstop per chain. A backstop
+  the directory stream's liveness, the retry ladder of a failed pairing
+  with home (above, **Pairs**), and one backstop per chain. A backstop
   fires once: when what it tried fails again, the chain waits for its next
   event, which may arm one backstop again; a backstop never arms another,
   so a chain that keeps failing with no event is quiet after one try.
