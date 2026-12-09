@@ -911,6 +911,22 @@ Pure core first, tested on its own:
     `silent`, and a peer added again still has its 180 seconds before the
     sampler calls it silent. The network reaches the app as
     before, from the connectivity callbacks on `island/network`.
+- **The screen never freezes.** The UI thread only draws and passes events
+  on; with nothing happening, on any screen (Your devices included), the app
+  does no work and makes no calls beyond the clocks `docs/reactive.md` keeps,
+  and idles near 0% of a core.
+  - Checking a signature (Ed25519 and ML-DSA, for a roster, a proposal, a
+    directory or a pairing offer) runs off the UI thread on every platform:
+    on macOS on the plugin's own lock queue, its answer handed back on the
+    main thread, as Android already does and Linux's helper does.
+  - What was checked is not checked again: a signed roster, proposal or
+    directory whose bytes the app already checked, against the same trusted
+    roster and descriptor, gives the same answer from that check. Hearing
+    the roster the app already holds changes nothing and starts nothing.
+  - A store acts on another's change only when its value really changed; an
+    equal value wakes nothing, so no two stores, the members listing, the
+    proposal check and the trusted roster included, can set each other off
+    in a loop.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
@@ -1410,6 +1426,10 @@ Settled trade-offs, so reviews do not reopen them:
   QR payload and as text), the descriptor's encoding and digest against the
   vector the Haskell tests hold, and the stored descriptor: a pinned build
   seeds it and leaves the membership alone, a later public build finds it.
+  And idling: with Your devices open against a fake tunnel and hub that
+  change nothing, the stores settle after a bounded number of signature
+  checks and members calls and make none after, and hearing the held roster
+  again checks no signature.
 - **Haskell, the descriptor:** hedgehog properties that it round-trips
   canonically, that any single change to a field moves its digest, that
   foreign bytes and other versions are refused, and that invitations
