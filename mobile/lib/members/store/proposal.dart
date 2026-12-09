@@ -16,15 +16,23 @@ typedef CheckedProposal = ({
 });
 
 final checkedProposal = Store<CheckedProposal?>.accum((ctx) {
+  ({SignedRoster proposal, SignedRoster? current, Deployment at})? checkedFor;
+
   Stream<CheckedProposal?> check(Listing listed) async* {
     final at = ctx.read(deployment);
     if (listed case ListingListed(:final SignedRoster proposal)
         when at != null) {
+      final current = ctx.read(trusted)?.signed;
+      final asked = (proposal: proposal, current: current, at: at);
+      if (asked == checkedFor) {
+        return;
+      }
       final checked = await proposal.proposed(
-        current: ctx.read(trusted)?.signed,
+        current: current,
         deployment: at,
         tunnel: tunnel(ctx),
       );
+      checkedFor = asked;
       yield checked == null
           ? null
           : (
@@ -35,6 +43,7 @@ final checkedProposal = Store<CheckedProposal?>.accum((ctx) {
               network: checked.network,
             );
     } else {
+      checkedFor = null;
       yield null;
     }
   }

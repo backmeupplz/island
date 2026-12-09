@@ -86,19 +86,19 @@ final logShipping = Store<String?>.accum((ctx) {
           final shipper = Shipper(tunnel(ctx), own, privateKey);
           final log = await tunnel(ctx).readLog();
           final kept = await keeper(ctx).shipped();
-          final unsent = Shipped.unsent(log, kept);
-          await Shipped.batches(unsent).fold<Future<Shipped?>>(
-            Future.value(kept),
-            (previous, batch) async {
-              final before = await previous;
-              await shipper.ship(drain, batch);
-              final after = Shipped.through(batch, before);
-              if (after != null) {
-                await keeper(ctx).keepShipped(after);
-              }
-              return after;
-            },
-          );
+          final batches = await Shipped.pending(log, kept);
+          await batches.fold<Future<Shipped?>>(Future.value(kept), (
+            previous,
+            batch,
+          ) async {
+            final before = await previous;
+            await shipper.ship(drain, batch);
+            final after = Shipped.through(batch, before);
+            if (after != null) {
+              await keeper(ctx).keepShipped(after);
+            }
+            return after;
+          });
           sent();
           if (ctx.current != null) {
             note(ctx, "follow", "logs reach home");

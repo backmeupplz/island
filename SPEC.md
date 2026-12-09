@@ -931,8 +931,12 @@ Pure core first, tested on its own:
   and idles near 0% of a core.
   - Checking a signature (Ed25519 and ML-DSA, for a roster, a proposal, a
     directory or a pairing offer) runs off the UI thread on every platform:
-    on macOS on the plugin's own lock queue, its answer handed back on the
-    main thread, as Android already does and Linux's helper does.
+    on macOS on a background queue (not the lock queue, which waits on Touch
+    ID), its answer handed back on the main thread, as Android already does
+    and Linux's helper does.
+  - Reading the log to ship it (finding the unsent lines and cutting them
+    into batches) runs in a background isolate and takes time linear in the
+    log's length: a few megabytes of log never hold the screen.
   - What was checked is not checked again: a signed roster, proposal or
     directory whose bytes the app already checked, against the same trusted
     roster and descriptor, gives the same answer from that check. Hearing
@@ -1445,10 +1449,9 @@ Settled trade-offs, so reviews do not reopen them:
   QR payload and as text), the descriptor's encoding and digest against the
   vector the Haskell tests hold, and the stored descriptor: a pinned build
   seeds it and leaves the membership alone, a later public build finds it.
-  And idling: with Your devices open against a fake tunnel and hub that
-  change nothing, the stores settle after a bounded number of signature
-  checks and members calls and make none after, and hearing the held roster
-  again checks no signature.
+  And idling: hearing the held roster again checks no signature, a waiting
+  proposal re-listed unchanged is not checked again, and a long log is cut
+  into the same batches off the UI isolate.
 - **Haskell, the descriptor:** hedgehog properties that it round-trips
   canonically, that any single change to a field moves its digest, that
   foreign bytes and other versions are refused, and that invitations

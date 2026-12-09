@@ -74,13 +74,21 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                 result(false)
                 return
             }
-            result(Lock.verify(
-                ed25519Public: bytes("ed25519Public"),
-                mlDsaPublic: bytes("mlDsaPublic"),
-                message: bytes("message"),
-                ed25519Signature: bytes("ed25519Signature"),
-                mlDsaSignature: bytes("mlDsaSignature")
-            ))
+            let ed25519Public = bytes("ed25519Public")
+            let mlDsaPublic = bytes("mlDsaPublic")
+            let message = bytes("message")
+            let ed25519Signature = bytes("ed25519Signature")
+            let mlDsaSignature = bytes("mlDsaSignature")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let answer = Lock.verify(
+                    ed25519Public: ed25519Public,
+                    mlDsaPublic: mlDsaPublic,
+                    message: message,
+                    ed25519Signature: ed25519Signature,
+                    mlDsaSignature: mlDsaSignature
+                )
+                DispatchQueue.main.async { result(answer) }
+            }
         case "lockPublicFromSeeds":
             let seeds = (call.arguments as? FlutterStandardTypedData)?.data
             guard #available(macOS 26.0, *) else {
