@@ -326,7 +326,7 @@ does, besides allowing the network extension once. An earlier development
 build is replaced in place: the app removes its old VPN configuration and
 makes the new one, and keeps its keys, membership and lock key.
 
-CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-store --export` of the new `libwg-go` closure to a draft release and run the Seed cache workflow to push it to the island-vpn cache.
+CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, where it is pinned; after a Go bump the first run on `main` builds it on the GitHub runner, pushes it and pins it.
 
 | Path | What it is |
 | --- | --- |
