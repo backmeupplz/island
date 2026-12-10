@@ -70,6 +70,26 @@ in
       org.gradle.daemon=false
       kotlin.compiler.execution.strategy=in-process
       EOF
+      mkdir -p "$GRADLE_USER_HOME/init.d"
+      cat > "$GRADLE_USER_HOME/init.d/maven-central-mirror.gradle" <<'EOF'
+      def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+      def mirrored = { repos ->
+        repos.all { repo ->
+          if (repo instanceof MavenArtifactRepository && repo.url.host == 'repo.maven.apache.org') {
+            repo.url = mirror
+          }
+        }
+      }
+      beforeSettings { settings ->
+        settings.pluginManagement.repositories.maven { url = mirror }
+        mirrored(settings.pluginManagement.repositories)
+        mirrored(settings.dependencyResolutionManagement.repositories)
+      }
+      allprojects {
+        mirrored(buildscript.repositories)
+        mirrored(repositories)
+      }
+      EOF
       if [ -z "''${ISLAND_KEYSTORE:-}" ]; then
         echo "ISLAND_KEYSTORE is not set: signing with the debug key." >&2
       fi
