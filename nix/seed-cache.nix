@@ -6,7 +6,7 @@ let
 in
 {
   tasks.seed-cache = {
-    description = "Import a store path exported to a draft release, check its NAR hash, push it to the island-vpn cache and delete the draft";
+    description = "Import a store path exported to a draft release, check its NAR hash, push and pin it in the island-vpn cache, so its size limit never evicts it, and delete the draft";
     body = ''
       set -euo pipefail
       tag=''${1:?seed-cache needs the draft release tag}
@@ -26,6 +26,7 @@ in
         exit 1
       fi
       ${pkgs.cachix}/bin/cachix push island-vpn "$path"
+      ${pkgs.cachix}/bin/cachix pin island-vpn "$(${pkgs.coreutils}/bin/basename "$path" | ${pkgs.coreutils}/bin/cut -d- -f2-)" "$path" --keep-revisions 1
       ${gh} release delete "$tag" --yes
     '';
   };
