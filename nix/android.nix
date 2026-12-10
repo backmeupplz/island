@@ -82,6 +82,7 @@ in
       }
       beforeSettings { settings ->
         settings.pluginManagement.repositories.maven { url = mirror }
+        settings.pluginManagement.repositories.gradlePluginPortal()
         mirrored(settings.pluginManagement.repositories)
         mirrored(settings.dependencyResolutionManagement.repositories)
       }
