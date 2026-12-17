@@ -67,7 +67,7 @@ No traffic but the coordinator's messages ever reaches the edge.
   router's address, which leads nowhere from inside, so the hub's view alone
   never links two devices on the same network. Every member, and every
   machine taking part (below), reports its own local candidates to the hub
-  on `Hub.Directory`, over its link to the hub and so bound to the address
+  on `Hub.Directory` or `Hub.WatchDirectory`, over its link to the hub and so bound to the address
   the tunnel authenticated: its private (RFC 1918) and link-local IPv4
   addresses and its unique local or global IPv6 addresses, each with its
   WireGuard listen port. IPv6 link-local addresses are left out, since they
@@ -86,8 +86,13 @@ No traffic but the coordinator's messages ever reaches the edge.
     sharing a /24 (IPv4) or /64 (IPv6) with one of the member's own
     addresses, then the public endpoint, then the other candidates, ten
     seconds each, skipping any address the member holds itself (such as a
-    container bridge every Linux machine has). After the last it rests two
-    minutes on the public endpoint and starts again. A fresh handshake ends
+    container bridge every Linux machine has). The ten seconds bound one
+    rung's handshake attempt; they never schedule another. After the last
+    rung it rests on the public endpoint. In the apps the ladder starts again
+    on an event (a network change, new candidates, the neighbour starting
+    again), and only if none comes is it walked once more after two minutes,
+    its one backstop, then rests until an event; a machine rests two minutes
+    and starts again. A fresh handshake ends
     the search and the endpoint stays as WireGuard roamed it; a re-applied
     configuration never moves an endpoint that did not change. The /32 moves
     to the neighbour only on a fresh handshake and back after 180 seconds
@@ -109,8 +114,11 @@ No traffic but the coordinator's messages ever reaches the edge.
     network that stays connected after the system moved to mobile data no
     longer counts as the device's network. The watcher logs every network
     callback it receives, with the network's handle and transport, and every
-    list it reports, and checks the system's list of networks every five
-    seconds so a network that went without a callback still counts as gone.
+    list it reports. Its one backstop, armed when it starts watching and
+    re-armed by every callback, checks the system's list of networks once,
+    a minute after the last callback, so a network that went without a
+    callback still counts as gone; it never arms itself again, and logs
+    each network it finds gone.
   - A candidate of an address family the device holds no address in, such
     as an IPv6 address on a network with IPv4 only, is no rung, and a row
     gives no "not answering" reason for it.
@@ -137,8 +145,9 @@ No traffic but the coordinator's messages ever reaches the edge.
     reads the same listing of itself and drops every /32 of its own in the
     same way, so neither end stays direct while the other goes through the
     hub. A pairing that fails while a neighbour is direct drops that /32
-    too, so the next attempt travels through the hub. Members and machines
-    read the hub's directory every ten seconds.
+    too, so the next attempt travels through the hub. The apps hold home's
+    directory stream (`Hub.WatchDirectory`), which pushes each change at
+    once; machines read the hub's directory as their section says.
     A member reports its candidates again as soon as its network changes,
     and once more if that report was already in flight.
   - A member or machine that starts without the peers it had (an app opened
@@ -159,11 +168,69 @@ No traffic but the coordinator's messages ever reaches the edge.
     instead of carrying the old session to the new address until its next
     rekey.
   - Home publishes its own local candidates the same way, only in the copy
-    it serves itself. An app on a network that shares a /24 or /64 with one
-    of them uses that address for home; with no handshake ten seconds after
-    the switch, or none for 150 seconds after, it goes back to home's public
-    endpoint and stays there until the device's network changes. Leaving
-    that network moves home back to its public endpoint at once.
+    it serves itself, to limited members too. An app on a network that
+    shares a /24 or /64 with one of them tries that address for home as a
+    rung: with no handshake ten seconds after the switch, or none for 150
+    seconds after, it goes back to home's public endpoint. A tunnel that
+    gives no reading of its handshakes counts as no handshake, so a tunnel
+    that is down or being started again never keeps home on a local address
+    it has not proven. The address that stayed silent is kept with the
+    network under it and is not tried again while that network stays: the
+    tunnel's own address coming and going, another address on another
+    interface, or a new IPv6 address on the same network changes nothing,
+    and a restart of the tunnel applies the public endpoint. It is tried
+    again once the network under it changes, or when home's public endpoint
+    has been silent too for 180 seconds. Leaving that network moves home
+    back to its public endpoint at once. `island follow` and `island
+    machine` reach home only on its public endpoint.
+  - **Home's last known local candidates.** A member that comes onto home's
+    LAN while home's public endpoint does not answer it (a port forward
+    bound to the wrong card, a router without hairpin NAT) gets no fresh
+    directory, so the rule above has nothing to try. The apps therefore
+    keep home's local candidates from the last directory home signed for
+    them, with the time it was signed, in the device's secure storage beside
+    home's public endpoint, across restarts of the app and the tunnel. A
+    newer directory from home replaces them, one listing none clears them,
+    and leaving the island deletes them. A candidate from a directory less
+    than five minutes old is a rung as above. An older one, up to 30 days
+    old, is tried only once home has given no handshake for 180 seconds
+    (counted from the tunnel coming up when it has had none since), only on
+    a network that shares a /24 or /64 with it, and then exactly as the rung
+    above: ten seconds, 150 seconds of silence, kept silent with the network
+    under it, tried again on the same events. One older than 30 days is
+    never tried. A handshake on it brings home's directory over the link,
+    and that fresh directory takes over. The log says so, such as `home
+    silent for 180 s: trying home's last known address 192.168.1.2:51820
+    (listed 3 days ago)`. This reveals nothing new: the addresses are those
+    home signed for this device, they stay on it and go nowhere, and the
+    device sends only WireGuard initiations to them.
+  - **Home dials a member on its own LAN.** A member that cannot reach
+    home's public endpoint (a port forward bound to the wrong card, a router
+    without hairpin NAT) has no directory from home, so it cannot learn
+    home's local candidates. No channel carries them to it: home reaches out
+    instead. Home keeps the local candidates each member last reported to
+    it, for this alone and in memory, beyond the five minutes the directory
+    keeps them, and never puts the older ones in any directory. When a
+    member has had no handshake with home for 180 seconds and has reported
+    a candidate that shares a /24 or /64 with an address home holds, home
+    points its peer for that member at that candidate and sends it one
+    keepalive, so WireGuard starts a handshake from home's side; each
+    candidate gets ten seconds, in the order the member reported them, and
+    a handshake ends it.
+    The member's WireGuard takes home's LAN address from that handshake as
+    it roams any peer, and from then on the link works as any other: the
+    member reads home's directory over it, with home's candidates. Home
+    tries when a member's handshake goes stale, when home's own network
+    changes, and two minutes after its last try while the member stays
+    silent, and stops trying a member a day after its last handshake, until
+    it reports again. A public handshake from the member at any time moves
+    the endpoint back as WireGuard roams it. This reveals nothing new: home
+    sends only WireGuard initiations, only to addresses the member reported
+    itself and only on networks home sits on, nothing reaches the edge, and
+    only the member's key can answer. Each try reads in home's log, such as
+    `dialling phone on 192.168.1.160:51841: no handshake for 180 s`,
+    and its outcome, `phone answered on
+    192.168.1.160:51841` or `phone did not answer on its LAN`.
   - The apps listen on a fixed port, 51820 plus the last octet of their
     island address, so their candidates name a port that stays the same.
 - **Last heard.** The copy the hub serves itself also carries, for every
@@ -187,13 +254,16 @@ No traffic but the coordinator's messages ever reaches the edge.
 - **`Island`**, on the edge's island address: over TLS pinned to the edge's
   certificate for the apps, in plaintext on the next port for the hub's agent
   alone, and on a root-only unix socket for the edge's own command line.
-- **`Enrolment`**, the one call a device makes before it is a member, on the
-  edge's public address.
+- **`Enrolment`**, the calls a device makes before it is a member, and its
+  `Rejoin` (below), on the edge's public address.
 - **`Hub`**, served by the hub's agent on the hub's island address: members
   deliver signed rosters straight to the hub, so the edge cannot hold back a
   removal.
 - **`Machine`**, served on a machine taking part in direct links (below), on
   its island address: members agree a pair key with it there.
+
+`Hub` also certifies SSH keys (`Certify`) and serves the revocation list
+(`Revoked`), below.
 
 Every call to `Island` carries `island-call: <unix time>.<tag>`, an
 HMAC-SHA256 over `island/v1 call`, the method's path and the time, under a key
@@ -346,13 +416,20 @@ roster chain:
   unsigned and never applied by themselves.
 - **Approving in the app.** Your devices shows each offer as a pending
   change, worded from the device's own copy, for example
-  `Adds machine nas · 10.66.0.5`, `Replaces the edge's certificate` or
+  `Adds machine nas · 10.20.0.5`, `Replaces the edge's certificate` or
   `Replaces home's directory key`, with who offered it and "Approve it only
   if you made this change". Trust signs a roster naming the offer, linked to
   the version the device holds; it waits on the edge as a proposal, which a
   second trusted device shows with the same words and confirms, or the
   recovery phrase does. Both devices check every rule above before they
-  sign.
+  sign. A waiting proposal is countersigned, never replaced: while the
+  members list carries a proposal one version past the roster the device
+  holds, whose carried version has an offer's content, that offer is not
+  shown, so the proposal's Confirm is the only way to sign that version on
+  the screen; and Trust on an offer first asks the edge again and, when a
+  proposal like that is waiting, confirms it instead of signing a second
+  one (or, when this device already signed it, signs nothing and says it
+  waits for a second device).
 - **Approving from the command line.** `island network --trust <file>
   (--lock <dir>)... [--phrase] [--from <descriptor>] [--out <file>]
   show | propose --network <file> | approve --proposal <file>` reads the
@@ -483,10 +560,32 @@ and short-lived:
   derives the next key from the secret and its base (salt = base,
   `island/v1 rotate edge`). `Confirm` puts it on the edge's side. The
   ephemeral key is dropped. A device that never hears the confirmation keeps
-  the previous key as a fallback; when a link stays silent, both ends fall
-  back to the base, and the edge adopts it once a handshake succeeds on it.
-  A link counts as silent only from a real reading: a peer the tunnel has just
-  (re)created gets 200 seconds to handshake before its key moves.
+  the previous key as a fallback; when a link stays silent, the device falls
+  back to the base. A link counts as silent only from a real reading: a peer
+  the tunnel has just (re)created, or that a device's sampler meets for the
+  first time without a handshake, gets 180 seconds to handshake before its
+  key moves. The rotation itself is policy, not a way to notice anything. A
+  confirmation that went unanswered is tried again when the link to the
+  edge handshakes or moves, and once more at its deadline. The apps confirm
+  once: unanswered, they use the new key with the previous as the fallback,
+  and if the link then goes silent they rejoin (below).
+- **Rejoin.** A device that starts its tunnel, wakes or changes network calls
+  `Enrolment.Rejoin` on the edge's public enrolment address (it needs no
+  tunnel) and, once the edge answers, puts its edge link on its base key. The
+  request carries the device's public key, the unix time and an HMAC-SHA256
+  under its edge base key over `island/v1 rejoin`, a zero byte, the public
+  key, a zero byte and the time in decimal. The edge takes it only from an
+  enrolled member whose proof checks, issued within 60 seconds of the edge's
+  clock and later than the last rejoin it took from that member (kept with
+  the member, so a restart does not reopen a replay); it puts the link on the
+  base key at once and journals it, and the next rotation moves it off the
+  base as usual. The edge's one backstop: a member's link silent for 10
+  minutes with no rejoin goes back on its base key, journalled when it fires.
+  The apps rejoin as the first step of their wake chain (below) and the
+  moment their edge link goes silent; they never cycle keys on a timer.
+  The edge never cycles keys on a timer; it checks for that silence, and
+  that its WireGuard peers still match its store, once a minute, and says so
+  in the log only when it had to act.
 - **Pairs.** Members pair with the hub at once and every two minutes after,
   and again whenever the hub link goes quiet; members pair with each other
   the same way. The new key comes from ML-KEM between the two ends. Each
@@ -494,23 +593,56 @@ and short-lived:
   the two peers can derive: HKDF-SHA256 over the X25519 agreement of their
   WireGuard keys (salt `island/v1 pair proof`, info both public keys, sorted).
   It does not depend on which pre-shared key either side last saw work, so a
-  stalled rotation cannot leave the two sides unable to prove an offer. A
-  failed pairing with a neighbour or machine is tried again after 5, 10,
-  20, 40 and then every 60 seconds until it succeeds, in the apps and in
-  the command-line member.
+  stalled rotation cannot leave the two sides unable to prove an offer. In
+  the apps a failed pairing with a neighbour or machine is tried again on
+  the next event that could make it succeed: a network change, the edge
+  naming the neighbour again, or its link coming alive, with one backstop
+  try a minute later if none comes; when that try fails too, the next such
+  event (or the two-minute pairing) tries again and only it arms a backstop
+  again. A failed pairing with home is never left waiting for an event:
+  the apps, like the command-line member, try it again after 5, 10, 20, 40
+  and then every 60 seconds until one succeeds, each retry logged
+  (`pairing with home failed (attempt <n>): <reason>; again in <s> s`),
+  and also at once whenever either link comes alive or the network
+  changes, which does not restart the ladder. A success, or switching
+  island off, ends the ladder; the next failure starts it again at 5 s.
+  The two-minute pairing goes on beside it. An attempt with home that has
+  not finished within 60 seconds counts as failed, so no stuck call can
+  hold back the attempts after it. A coordinator restart so costs a device
+  seconds, never an off and on.
 - **The command-line member** (`island follow`, used by the VM test) applies
   the apps' rules: neighbours only from a roster it verifies from a pinned
-  trust file or the network file its join saved, every endpoint only from the hub's signed directory.
+  trust file or the network file its join saved, every endpoint only from the hub's signed directory. Started from a network file, it rejoins the edge on start, before pairing with home, and again a second after each burst of link or address changes the kernel reports (rtnetlink).
 - **Machines.** Links between the operator's machines keep the pre-shared keys
   written on each machine, which never crossed a network.
 
 ## Coordinator (`backend/`, Haskell)
 
-- Reads the edge's own WireGuard state through `wg show <interface> dump`
-  (the maintained tool, wrapped, not reimplemented) and picks the hub's peer
-  by its public key.
-- Notices a change of the hub's endpoint as soon as WireGuard records it.
-  Reading local kernel state is cheap; nothing is asked over the network.
+- **One WireGuard sampler per machine.** WireGuard announces nothing about
+  handshakes, so the edge and the hub's agent each read their interface
+  once a second in one place and publish only transitions: a peer's
+  endpoint changed, a new handshake, a link became alive, a link went
+  silent (no handshake for 180 s, WireGuard's reject-after time), and a
+  peer forgotten (gone from the interface, or its endpoint cleared), each
+  once. A forgotten peer is not a link coming alive or moving, so it does
+  not retry a failed publish. Within one sample of a peer being forgotten
+  the edge no longer offers its old endpoint as a pairing hint, also when
+  the same key enrols again and has not handshaken yet. A peer
+  first seen without a recent handshake is not silent until it has had
+  those 180 s. Nothing else in the edge or the agent reads handshakes or
+  endpoints; what used to poll waits on those transitions, on netlink or
+  on its stream, with at most one backstop timer per chain, which says in
+  the log when it found something left to do (`docs/reactive.md`). The
+  command-line member reads its link to the edge through a sampler of its
+  own; its pairing with neighbours and its roll-back still read WireGuard
+  themselves, on their own timers, until the member is converted too.
+- Picks the hub's peer by its public key and notices a change of the hub's
+  endpoint at the sampler's next transition. Reading local kernel state is
+  cheap; nothing is asked over the network. `WatchPeers` carries where the
+  edge sees the hub, so the hub's agent hears of a move at once.
+- Puts its WireGuard peers back to what its store says when a device enrols
+  or is removed; a once-a-minute backstop does it again, logged only when
+  it had to change anything.
 - Serves `Island` on the edge's island address only, never on a public
   address, to callers that hold their link's key (the call tag above). Waiting
   devices see only their own entry: no roster, no neighbours, no endpoints.
@@ -522,9 +654,22 @@ and short-lived:
   holds a `WatchPeers` stream from the coordinator, verifies every roster
   itself and keeps the hub's WireGuard peers equal to the roster's members.
   Machines declared in the host's configuration are left alone. It also:
-  - asks two HTTPS services for the home line's address every minute and
-    signs it into the directory when they agree, so the edge never says where
-    the hub is;
+  - asks two HTTPS services at once for the home line's address when it
+    starts, when netlink reports a local address or route change, and when
+    the edge's `WatchPeers` shows the hub's endpoint moved, and signs it
+    into the directory when they agree, so the edge never says where the
+    hub is. Its one backstop asks again a minute after an ask that found no
+    agreed answer, saying in the log that the address is still unknown, and
+    otherwise once an hour, logging only an answer that had changed
+    unnoticed;
+  - publishes its directory to the edge when its members, roster, public
+    address, log drain or a link's state changes, and re-signs it every two
+    minutes so it never ages out;
+  - waits for its WireGuard key at start on netlink link changes, with a
+    logged 30-second backstop, as `island machine` does; reopens a
+    `WatchPeers` stream that ended at once only when it handled messages and
+    lasted at least 30 seconds, and otherwise when the link to the edge
+    handshakes or moves, with a logged 30-second backstop;
   - serves `Hub.Deliver` and `Hub.Current` on the hub's island address, on a
     privileged port, so devices read the current roster from the hub and
     sign on top of it, and a removal reaches the hub whatever the edge does;
@@ -550,8 +695,34 @@ and short-lived:
   - serves `Hub.Directory` to members and to the machines it declares,
     except the edge, keeping each caller's local candidates for five
     minutes and signing them into the directory it answers with;
+  - serves `Hub.WatchDirectory` to the same callers, the same directory as a
+    stream: signed and sent at once, then again the moment anything in it
+    changes for that caller (a partner's endpoint or candidates, a link alive
+    or silent, the roster's version, its own public address, the services,
+    the log drain), and every 20 s whether or not anything changed, so a
+    quiet stream means home is gone and no directory ages out. A change to a
+    member the caller may not pair with (a limited member's, below) is no
+    news to it. The caller's candidates are kept while its stream is open;
+    a caller opens the stream again, with its new candidates, on every
+    network event. `Hub.Directory` stays for the command line and for apps
+    that predate the stream;
+  - reads the log drain's public key files every 2 s, since the drain
+    announces nothing when it writes them, and acts only when they changed;
+    endpoints and links come from the WireGuard sampler above;
   - signs its own name, when the host gives it one
     (`services.island.agent.name`), into every directory;
+  - signs the log drain (`services.island.agent.drain`), its address and its
+    X25519 and ML-KEM keys, into every directory, the one the edge relays
+    included, so a device that cannot reach home still learns where its logs
+    go, and keeps a
+    file of the members' public keys and names for it. The drain is its own
+    unit with its own user, on 127.0.0.1, its public keys readable by the agent and its private keys by itself alone, which the host serves at the
+    drain's address: it opens a batch only under a member's key, labels the
+    lines with that member's name, keeps each line's own time (lines older
+    than six days, which the log store refuses, are dropped, and a time
+    ahead of the drain's clock is taken as now) and hands them to Loki. A
+    batch the log store does not take is answered `Unavailable`, so the app
+    sends it again;
   - signs the island's services (`services.island.agent.services`: each the
     island address of the member or machine serving it, a name and a URL, in
     order) into the directory it serves itself, never into the one the edge
@@ -585,7 +756,13 @@ Pure core first, tested on its own:
     its directory signs, or Home without one) and every member. Under a row
     whose address serves services, their names in one wrapped line in the
     accent colour, in the hub's order: a tap opens the URL in the browser, a
-    long press copies it. Every row shows its island address and the same three facts: the
+    long press copies it. Every row's grey line starts with one word saying
+    what it is: `Device` for this device and every member, `Hub` for home,
+    `Edge` for the edge, `Server` for each machine from the network
+    descriptor; then, after ` · `, the facts below (`Device · On`,
+    `Hub · Direct · 3 s ago`, `Server · Via home`). Nothing else marks the
+    kind: no icon, colour or heading. Every row shows its island address
+    and the same three facts: the
     route (Direct, Direct, control only for the edge, or Via home), the
     address used (marked "(local)" for a private one), and the last answer,
     or, without a direct link, the plain reason ("no address outside home",
@@ -638,7 +815,19 @@ Pure core first, tested on its own:
     methods. It also does the app's X25519, ML-KEM and lock-key work, and
     hands DNS to systemd-resolved for every domain. Only members of the
     group `island` reach it; `island tunneld install` sets it up as a
-    hardened unit with `CAP_NET_ADMIN` alone.
+    hardened unit with `CAP_NET_ADMIN` alone. A `watch` call turns the
+    connection into the helper's events, the ones the other platforms push
+    on `island/events`: the tunnel's state at once and whenever it changes
+    (`state`), the current handshake of each link at once and every new
+    handshake or link going silent (`link`, in Unix seconds, which the app
+    turns into milliseconds; to the tunnel's owner only, from
+    the helper's one WireGuard sampler, every five seconds), `wake` when
+    logind sends `PrepareForSleep(false)` (followed with `busctl monitor`,
+    matched to logind's own name) or netlink reports a link or address
+    change on any interface but the tunnel's own, and each line the helper
+    writes to that user's log (`log`). A network change also has the helper
+    look at the tunnel at once and try a failed start again now. An app
+    holding a watching connection counts as speaking to the helper.
 
   Nothing of WireGuard is reimplemented.
 - **The push:**
@@ -648,24 +837,142 @@ Pure core first, tested on its own:
     the tunnel keeps its last keys and endpoints.
   - iOS suspends apps in the background, so there the packet tunnel
     extension follows home itself: `mobile/ios/WireGuardGo/follow` is the
-    same follower (streams, rotation, pairing, roster and directory
-    following, the ladder and the watchdog) ported to Go and built into the
-    extension's WireGuard library, where Go's own ML-KEM-768 and ML-DSA-65
-    do the post-quantum work. The extension's own sockets bypass its tunnel,
-    so every call it makes is bound to the interface carrying the device's
-    island address. It reads the app's kept entries from the shared
-    keychain, writes back what it changes, and reads them again whenever
-    the app writes one; the app starts the tunnel, asks it for the status
-    every five seconds while open, and reads the roster and descriptor the
-    extension kept.
+    app's follower from before island 0.2.0 (streams, rotation, pairing,
+    roster and directory following, the ladder and the watchdog) ported to
+    Go and built into the extension's WireGuard library, without the
+    changes since: it still reads the roster every two minutes, never calls
+    `Rejoin` (it cycles the edge's keys instead), and lacks 0.2.1's rules
+    for a neighbour's first start token and candidates.
+    Go's own ML-KEM-768
+    and ML-DSA-65 do the post-quantum work. The extension's own sockets
+    bypass its tunnel, so every call it makes is bound to the interface
+    carrying the device's island address. It reads the app's kept entries
+    from the shared keychain, writes back what it changes, and reads them
+    again whenever the app writes one; the app starts the tunnel, asks it
+    for the status every five seconds while open, and reads the roster and
+    descriptor the extension kept.
   - From each verified directory it takes the hub's endpoint and its
     neighbours' endpoints, and peers directly only with neighbours a directory
-    younger than five minutes lists. Every two minutes, and whenever a
-    directory shows a newer roster, it reads the roster from the hub itself.
+    younger than five minutes lists. Whenever a directory shows a newer
+    roster, or home's own directory another version than the one it holds,
+    it reads the roster from the hub itself; there is no periodic read.
     While it cannot reach the hub, as before it is approved, or when the hub
     does not answer, it reads the history from the edge instead and verifies
     it link by link from what it holds, or from its pins.
-  - It reopens the stream when the network changes or the device wakes.
+  - It reopens the stream when the network changes, and when it broke, also
+    on a rejoin or the edge link coming alive, with one backstop reopen a
+    minute after it broke. When the stream that reopen made breaks before
+    it delivers anything, the app waits for one of those events; a stream
+    that delivered a message has finished its chain, so its next break arms
+    the backstop again.
+  - It holds home's directory stream (`Hub.WatchDirectory`) with its local
+    candidates, opened when the tunnel starts or the device is approved and
+    again on every network event, and when home's link comes back. Each
+    directory it pushes is taken at once. The stream speaks every 20 s, so a
+    minute without a word opens it again. Against a hub that does not offer
+    the stream (an older server) the app asks `Hub.Directory` instead, on
+    the same events and once a minute.
+- **On events.** The app acts when something happens, never on a clock but
+  the ones `docs/reactive.md` keeps: the two-minute rotation and pairing,
+  the directory stream's liveness, the retry ladder of a failed pairing
+  with home (above, **Pairs**), and one backstop per chain. A backstop
+  fires once: when what it tried fails again, the chain waits for its next
+  event, which may arm one backstop again; a backstop never arms another,
+  so a chain that keeps failing with no event is quiet after one try.
+  - **The wake chain.** When the tunnel starts, the device wakes or its
+    network changes, the app at once and in this order rejoins the edge,
+    pairs with home, reopens home's directory stream with its new
+    candidates and ships its logs. A step that fails waits for the next
+    event; the later steps run anyway.
+  - **Link transitions.** A link is alive while its last handshake is
+    younger than 180 seconds. When home's link goes silent the app pairs
+    with home at once; when the edge's does, it rejoins at once; when
+    home's comes back, it reopens the directory stream.
+  - **The tunnel's pushes.** The tunnel tells the app what it sees on the
+    `island/events` channel (`TunnelEvent`): its state (`state`), a
+    peer's latest handshake whenever it changes and when it passes 180
+    seconds (`link`, the public key and the handshake in Unix
+    milliseconds), a wake (`wake`) and each log line it writes (`log`); it
+    answers `pushes` with true once it does. Until a platform's tunnel
+    pushes, the app itself is that tunnel's one WireGuard sampler and reads
+    it every five seconds: the system's state always, so a tunnel brought up
+    while island is off is noticed and taken down, and while island is on
+    its handshakes and running configuration too, passing on only what
+    changed. It stops once the platform answers that it pushes, and runs
+    again only when that platform's push connection ends; nothing else in
+    the app reads the tunnel on a timer.
+    On Linux the app reads these from the helper's `watch` connection on
+    `/run/island/tunnel.sock`: `pushes` is true when a `watch` call answers
+    `watching` (that connection is then closed), and false when it answers
+    an error (an older helper) or the helper is missing. The events are the
+    frames after the `watching` reply, each decoded as a `TunnelEvent`; the
+    helper sends a link's handshake in Unix seconds and the app turns it
+    into milliseconds (0 stays 0); an unknown frame is skipped. Cancelling
+    closes the connection. When the connection ends or fails (the helper
+    restarted), the app goes back to reading the tunnel every five seconds
+    and asks `pushes` again with each read until it answers true, then
+    watches again; the helper sends the state and every link at once on a
+    new watch, so nothing is missed.
+    On iOS the tunnel answers `pushes` with false and the app reads only the
+    system's state every five seconds, since the extension follows home
+    itself; while the app is open it also asks the extension for its status
+    every five seconds, and starts a stopped tunnel again after 5, 10, 20, 40
+    and then every 60 seconds. None of this, nor the rejoin in the wake
+    chain, applies to the extension's follower, which keeps its own timers.
+    On macOS the plugin pushes: the tunnel's state from
+    `NEVPNStatusDidChange`, the Mac's wake from
+    `NSWorkspace.didWakeNotification`, and what the extension sees through
+    one `events` request the app keeps open at it, which the extension
+    answers the moment it has a push and otherwise empty after 20 s (the
+    stream's liveness), so the app asks again; one request is held at a time,
+    a new one answering the old empty. A held request counts as the app speaking until
+    it is answered, across a sleep too, so a Mac waking after a long sleep
+    keeps its neighbours. When the running extension does not answer that
+    request (one started before an update), the plugin itself reads its
+    handshakes every five seconds, passing on only what changed, and asks for
+    its pushes again with each read until it answers. The extension's one sampler reads its handshakes every five
+    seconds and pushes only what changed; its log file is watched with a
+    dispatch source and each new line is pushed. Nothing on macOS waits on a
+    timer for the tunnel's state: a start or a stop waits for the system's
+    state push, with a logged backstop of 10 s and 5 s.
+    On Android the plugin pushes, and answers `pushes` with true: the
+    tunnel's state from `GoBackend`'s state callback, which runs on every
+    start and stop and when the system revokes or destroys the VPN service;
+    each link from the plugin's one WireGuard sampler, which reads
+    `GoBackend`'s handshakes every five seconds and publishes only the
+    transitions of the core's sampler (a new handshake, alive, silent after
+    180 seconds, forgotten), a new handshake and a silence each as a `link`;
+    and every line the plugin itself logs (not the app's own lines, which
+    the app already knows). A new listener gets the state and every link the
+    sampler holds at once, and each engine the plugin is attached to (the
+    app's and the foreground task's) listens with its own. A peer the
+    tunnel no longer has, and a peer whose handshake WireGuard reset to none
+    between two readings (removed and added again in place, as an apply
+    does when an endpoint changes), is pushed as a `link` with handshake 0,
+    so the app never keeps a handshake the tunnel forgot; such a push is no
+    `silent`, and a peer added again still has its 180 seconds before the
+    sampler calls it silent. The network reaches the app as
+    before, from the connectivity callbacks on `island/network`.
+- **The screen never freezes.** The UI thread only draws and passes events
+  on; with nothing happening, on any screen (Your devices included), the app
+  does no work and makes no calls beyond the clocks `docs/reactive.md` keeps,
+  and idles near 0% of a core.
+  - Checking a signature (Ed25519 and ML-DSA, for a roster, a proposal, a
+    directory or a pairing offer) runs off the UI thread on every platform:
+    on macOS on a background queue (not the lock queue, which waits on Touch
+    ID), its answer handed back on the main thread, as Android already does
+    and Linux's helper does.
+  - Reading the log to ship it (finding the unsent lines and cutting them
+    into batches) runs in a background isolate and takes time linear in the
+    log's length: a few megabytes of log never hold the screen.
+  - What was checked is not checked again: a signed roster, proposal or
+    directory whose bytes the app already checked, against the same trusted
+    roster and descriptor, gives the same answer from that check. Hearing
+    the roster the app already holds changes nothing and starts nothing.
+  - A store acts on another's change only when its value really changed; an
+    equal value wakes nothing, so no two stores, the members listing, the
+    proposal check and the trusted roster included, can set each other off
+    in a loop.
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
@@ -692,18 +999,32 @@ Pure core first, tested on its own:
   up while island is off is taken down. The home screen shows the tunnel as
   the system reports it, and says so plainly when that disagrees with the
   choice. While island is on, a tunnel stopped by anything but switching off is
-  started again within five seconds, and while that keeps failing after 5,
-  10, 20, 40 and then every 60 seconds, each attempt logged with the
-  system's reason; the screen says "starting" only while an attempt is under
-  way, and otherwise shows the error and when the next one comes. On Linux
+  started again the moment the app learns it stopped, and while that keeps
+  failing again on each network change, wake or change of the tunnel's
+  state, with one backstop attempt a minute after a failure that no such
+  event followed; a failed backstop attempt waits for the next event, each attempt
+  logged with the system's reason; an apply that failed is retried the same
+  way. The screen says "starting" only while an attempt is under way, and
+  otherwise shows the error and when the backstop comes. On Linux
   the helper keeps each user's choice in `/var/lib/island-tunnel`, refuses
   to start a tunnel while it is off, and brings back an interface that went
   away on the same schedule itself, so it does with the app closed too.
-- **The watchdog** restarts the tunnel when neither home nor the edge has
-  answered for five minutes, at most once every ten minutes, or when one of
-  them has been silent for fifteen while the other works, once for that
-  silence. One silent link is first left to pairing (home) and the key cycle
-  (the edge), which a restart would only set back.
+- **The watchdog** is the link chains' backstop: a silent link is left to
+  pairing (home) and rejoining (the edge), which run the moment it goes
+  silent, and only when home or the edge has stayed silent for ten minutes
+  after the tunnel came up does the app restart the tunnel, saying why in
+  the log. On macOS the extension keeps the same one backstop itself, so it
+  holds with the app quit: armed when home or the edge goes silent and
+  disarmed when both are alive, it sets the whole tunnel again only if one
+  of them is still silent ten minutes later, logged under `watchdog`, and
+  arms again only when one of them goes silent anew. A peer the tunnel has
+  just set again as a whole (by this backstop or any other whole update)
+  is pending until its first handshake and never arms it, so with the edge
+  down for an hour the tunnel is set again once, not every ten minutes.
+  On iOS the follower in the extension keeps its own watchdog instead: it
+  restarts the tunnel when neither home nor the edge has answered for five
+  minutes, at most once every ten minutes, or when one of them has been
+  silent for fifteen while the other works, once for that silence.
 - **Logs, never keys.** The iOS, macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
@@ -715,7 +1036,25 @@ Pure core first, tested on its own:
   extension each keep one in their app group container, and the app merges
   the extension's into its own when the log is read. On Linux the helper keeps that file for each
   user in `/var/lib/island-tunnel`, readable by root alone, and writes every
-  line to its journal too. **Copy log** puts it on the clipboard.
+  line to its journal too.
+- **Logs go home by themselves.** A line written to the log is an event:
+  while island is on, two seconds after the last line of a burst, on every
+  network event (the wake chain) and when it learns the drain, the app
+  sends the lines its log has gained to the hub's log drain; a failed send
+  goes again on the next of those, with one backstop try a minute later.
+  The drain is at the address home's own directory signs (`log_drain`), or
+  the edge's relayed directory when home cannot be reached, and the app
+  keeps it, so it reaches
+  the drain whether or not the tunnel is up. Each batch, at most 120 kB, is
+  sealed as `ShipRequest` describes: ML-KEM-768 to the drain's key together
+  with the X25519 agreement of the member's WireGuard key and the drain's, so
+  only the drain opens it and only a member could have made it. The request
+  does not name the member; the drain finds it by the key the batch opens
+  under, so whatever carries the request learns neither who sent it nor what
+  it says. The app keeps the time of the last line the drain took, and the
+  lines at that very moment, and sends only what is newer, so a line goes
+  once, after an outage too, as long as the log still holds it. Nothing on
+  the screen: no button, no prompt. The iOS app does not send its log yet.
 - Works with Android's always-on VPN. On iOS and macOS the tunnel is started
   from the app; there are no on-demand rules.
 - **Distribution:**
@@ -754,8 +1093,18 @@ so members on its network reach it without the hub:
 
 - It reads the network descriptor from a file on the machine; its key must
   be among the descriptor's machines. It verifies the roster from the
-  descriptor's pins, reading it from `Hub.History`, and calls
-  `Hub.Directory` every thirty seconds with its own candidates.
+  descriptor's pins, reading it from `Hub.History` whenever a directory
+  shows a newer roster. It holds `Hub.WatchDirectory` with its own
+  candidates, and opens it again with its new candidates on every netlink
+  link or address change; a stream silent for three liveness intervals
+  (60 s) is taken as ended, and one that ended is opened again at once when
+  it served and lasted 30 s, and otherwise when its link to the hub
+  handshakes or moves or the network changes, with a logged 30-second
+  backstop.
+- It re-routes when the directory stream brings a directory or its one
+  WireGuard sampler publishes a transition, never on a fixed interval: the
+  only waits are deadlines its own state holds (a candidate's trial running
+  out, and a new pair key that no handshake followed within 180 s).
 - Members learn that it takes part only from the hub's directory, which
   lists a declared machine while it reports. They then offer it a pair key
   directly, on `Machine.Pair` at its island address and the hub's port for
@@ -810,6 +1159,260 @@ accepts from that address. The coordinator only keeps it from links that no
 firewall in the operator's hands could see. The hub's agent, given the same
 names and addresses, signs into a limited member's directory only the
 services that name it, so its app lists none it cannot open.
+
+## SSH by identity
+
+A device or machine logs in over SSH by its island identity, never by a key
+someone copied into a file. Every machine's sshd trusts one certificate
+authority, the island's, and reads no `authorized_keys` at all
+(`AuthorizedKeysFile none`); a key without a certificate from it opens
+nothing.
+
+### The authority
+
+- **It lives on the hub.** The hub's agent makes an ed25519 key with
+  `ssh-keygen` on its first start, in `/var/lib/island-agent/ssh/ca`,
+  readable by root alone in a directory only root may enter. It never
+  leaves the hub except as the encrypted backup the deployment makes of
+  that directory, and nothing prints it. One key signs both kinds of
+  certificate; the certificate's own type keeps them apart, since sshd
+  takes only user certificates from `TrustedUserCAKeys` and ssh only host
+  certificates from `@cert-authority`.
+- **OpenSSH's own tool signs.** The agent runs `ssh-keygen -s` for every
+  certificate and `ssh-keygen -k` for the revocation list, so the
+  certificate and KRL formats are OpenSSH's and nothing of them is
+  reimplemented; no Haskell library for them is maintained and audited
+  as OpenSSH is. The core only reads a certificate's fields (its key,
+  serial, type, principals, validity and signer) to check what the hub
+  handed back and when to renew it.
+- **Who asks.** `Hub.Certify` takes an OpenSSH ed25519 public key the
+  caller made itself; the private key never leaves the caller. Like every
+  `Hub` call it is served on the hub's island address, so the caller is
+  known only by the island address its tunnel authenticated:
+  - a member by the roster, its principal the DNS label of its roster
+    name (`Alice Laptop` signs as `alice-laptop`);
+  - a machine by the hub's configuration: the hub itself by
+    `services.island.agent.name`, the edge and each declared machine by
+    the `name` its entry gives (`services.island.agent.machines`,
+    `services.island.agent.edge`). A machine without a name, or whose
+    name is not a DNS label, is not certified.
+
+  A member whose label is a machine's name is not certified at all, so no
+  roster name can take a machine's principal.
+- **Only root speaks for a machine.** A device is one person's, so any
+  process on it may ask for its member's certificate. A machine is shared
+  by its users and services, so the hub issues a machine's certificates,
+  host and user alike, only to a call from a privileged source port, below
+  1024, which only root (or a process holding `CAP_NET_BIND_SERVICE`) can
+  bind. `island ssh run` dials the hub with peculiar-rpc's
+  `PrivilegedPort` source, which binds a free port from 1023 down to 512
+  before it connects and never falls back to an ephemeral one. Any other
+  process on the machine reaches the hub from an ephemeral port and gets
+  nothing. This holds while the machine keeps Linux's default
+  `net.ipv4.ip_unprivileged_port_start` of 1024, as NixOS does.
+- **What it signs.** A user certificate names one principal, the holder's
+  name, with key id `<name>/<serial>`. A host certificate, for machines
+  alone, names the machine's name, `<name>.<domain>` and its island
+  address. Serials count up from one and are never reused. Certificates
+  carry OpenSSH's default extensions and no critical options; what a
+  login may do is the target machine's decision (below).
+- **Lifetimes.** Both kinds are valid for seven days, from five minutes
+  before issue to allow for clocks. Clients renew at half the lifetime, so
+  three and a half days of the hub being away cost nothing, and renew at
+  once when the key changed, the authority changed or the certificate is
+  on the revocation list. No one is asked anything.
+- **Revocation.** The hub keeps a ledger of every certificate it issued
+  (serial, holder's WireGuard key, type, principals, expiry), dropping
+  each once expired. `Hub.Revoked` answers with a KRL of every unexpired
+  certificate whose holder is no longer what it was certified as: a
+  member the roster removed or renamed, a machine taken out of the
+  configuration or renamed. It is answered only to members and named
+  machines, with the authority's public key and the hosts the island's
+  host certificates name, machine by machine: its name, `<name>.<domain>`,
+  then its island address. Removing a device from the roster therefore
+  cuts its SSH everywhere at once: the hub no longer identifies it, so it
+  gets no new certificate, and every machine's `island ssh` reads the new
+  KRL within ten seconds and sshd refuses its certificates from the next
+  login (`RevokedKeys`).
+
+### Machines (`services.island.ssh`, `island ssh run`)
+
+`island ssh run` runs as root on every machine that takes part, the hub
+included, dials the hub from a privileged source port, and every ten
+seconds:
+
+- reads `Hub.Revoked` and keeps, in `/var/lib/island-ssh`, the KRL
+  (`revoked.krl`), the authority (`authority.pub`), a known-hosts file
+  with the island's `@cert-authority` line (`known_hosts`) and an ssh
+  client configuration (`ssh_config`), each replaced only when it
+  changes;
+- when sshd runs here, has the host's ed25519 key certified
+  (`host-cert.pub`) and renews it as above; a path unit reloads sshd when
+  it changes;
+- for each chosen local user, makes an ed25519 key in
+  `/var/lib/island-ssh/users/<user>`, a root-owned directory the user
+  cannot write in, the private key owned by the user and readable by them
+  alone, and keeps a user certificate for it with the machine's name as
+  principal. The system's ssh configuration includes `ssh_config`, which
+  applies to the island's hosts alone (`Match host`): the user's key and
+  certificate, the island's known hosts beside the system's, and the KRL
+  as `RevokedHostKeys`. So `nix-daemon`'s remote builds and backup pullers
+  SSH by certificate with nothing configured per host.
+
+The module sets sshd's `TrustedUserCAKeys`, `HostCertificate`,
+`RevokedKeys`, `AuthorizedPrincipalsFile` and `AuthorizedKeysFile none`.
+
+**First boot.** sshd refuses every public key, certified or not, while the
+file `RevokedKeys` names is missing or unreadable, so before sshd first
+starts a oneshot (`island-ssh-revocations`) writes an empty KRL with
+`ssh-keygen -k` when none is there, and never replaces one that is. The
+other files are harmless when absent: without `host-cert.pub` sshd logs
+that it cannot load the certificate and serves the plain host key, and
+without `authority.pub` it trusts no certificate while every other method
+works as configured. A machine whose hub is unreachable at boot therefore
+runs sshd and takes whatever the host still configures, such as a
+transition key, until `island ssh run` reaches the hub.
+
+### Who may log in where
+
+Authorization stays in each machine's own NixOS configuration. For every
+local user, `services.island.ssh.access.<user>` lists the principals that
+may log in as it, each with an optional forced command and source
+patterns:
+
+```nix
+services.island.ssh.access.alice = [ { principal = "alice-laptop"; } ];
+services.island.ssh.access.builder = [
+  { principal = "gateway"; command = "nix-daemon --stdio"; }
+];
+```
+
+They become `/etc/ssh/island-principals/<user>`, one line per entry,
+`command="…",from="…" <principal>`, rendered at build time by the core
+(`island ssh principals`), which refuses a principal outside
+`[A-Za-z0-9._@-]`, a command with a control character or ending in a
+backslash, and a pattern with a quote or comma, so a line always reads
+back as written. A user with no entry accepts no certificate.
+
+All options:
+
+| Option | Default | |
+|---|---|---|
+| `services.island.ssh.enable` | `false` | run `island ssh` and, with sshd on, set its certificate options |
+| `services.island.ssh.hub` | — | the hub's island address |
+| `services.island.ssh.port` | `740` | the hub's port for `Hub` |
+| `services.island.ssh.hostKey` | `/etc/ssh/ssh_host_ed25519_key` | the host key certified, when sshd runs |
+| `services.island.ssh.users` | `[]` | local users given a certificate as this machine |
+| `services.island.ssh.access.<user>` | `{}` | list of `{ principal; command ? null; from ? []; }` |
+| `services.island.agent.name` | `null` | the hub's name, and so its principal |
+| `services.island.agent.machines.*.name`, `services.island.agent.edge.name` | `null` | each machine's name, and so its principal |
+
+### The Mac
+
+The app keeps a key and its certificate in `~/.ssh/island/`, made with the
+system's `ssh-keygen`, so the private key never passes through the app.
+While island is on and the device approved, it reads `Hub.Revoked` and
+renews the certificate as above whenever the roster changes (which is what
+revokes), on approval, when the tunnel starts, on a wake and on a network
+change, with one backstop six hours after the last time, and keeps
+`~/.ssh/island/config`: for the island's hosts (`Match host`), the key, the
+certificate, `~/.ssh/known_hosts` with the island's `@cert-authority`
+file beside it, and the KRL as `RevokedHostKeys`; then, for each machine
+`Hub.Revoked` lists, `Host <name> <name>.<domain>` with `HostName` its
+island address, every name before an address belonging to that address;
+and last `Match all`. So no resolver is asked for a machine's name. It
+puts one line, `Include ~/.ssh/island/config`, at the top of
+`~/.ssh/config`; a configuration that is a link, as home-manager makes, is
+left alone and the log says to add the line there. Then `ssh server` and
+`ssh server.<domain>` just work for every machine, hub and edge included,
+with nothing in the user's own configuration and no host key to confirm. The sandbox reaches `~/.ssh` through a home-relative
+read-write exception, which a Developer ID build may carry.
+
+### Android, through Termux
+
+On Android the SSH client is Termux (`com.termux`, from F-Droid), and the
+key lives there: the app never holds it. It drives Termux through
+Termux's own `RUN_COMMAND` intent (`com.termux.RUN_COMMAND`, under the
+permission `com.termux.permission.RUN_COMMAND`), running `bash` in Termux's
+home with a result `PendingIntent` that hands back stdout, stderr and the
+exit code, within thirty seconds or not at all:
+
+1. It runs a script that makes `~/.ssh/island/id_ed25519` with
+   `ssh-keygen` when it is missing and prints only the public key, then,
+   when a certificate is there, the time it falls due and whether the KRL
+   it holds lists it.
+2. When the certificate is missing, at half its life, or revoked, it asks
+   the hub for a user certificate for that public key, as the member,
+   on `Hub.Certify` exactly as the Mac does, and reads `Hub.Revoked`.
+3. It runs a second script with every file as a base64 argument, never
+   through shared storage: `id_ed25519-cert.pub`, `known_hosts` with the
+   island's `@cert-authority` line, `revoked.krl`, `renew-after` and
+   `config`, the same `Match host` configuration as the Mac's. It puts
+   `Include ~/.ssh/island/config` at the top of Termux's `~/.ssh/config`
+   once, and leaves a configuration that is a link alone.
+
+It does this when the app opens, on the same events as the Mac and with
+the same six-hour backstop while island is on,
+from the follow service that keeps the tunnel, with no prompt. The hub
+answers only through the tunnel, so a scheduler waking the app while
+island is off would have nothing to reach; the follow service runs exactly
+while the hub can be reached.
+
+What the owner does once on the phone:
+
+- install Termux from F-Droid and, in it, `pkg install openssh`;
+- set `allow-external-apps = true` in `~/.termux/termux.properties`;
+- in Android's settings for island, allow "Run commands in Termux
+  environment".
+
+Until all three hold, the home screen shows one plain line naming the
+first that is missing: Termux absent, the permission not granted, external
+apps not allowed, or OpenSSH not installed.
+
+### Against SSH
+
+Hostile here: the edge, the network, a device after its removal, and any
+member logging in where it was not meant to. Whatever they do:
+
+1. No key logs in without the island's certificate: sshd reads no
+   `authorized_keys` and trusts only the island's authority.
+2. Nobody but the hub signs: the authority's private key exists only on
+   the hub, and the edge never carries a `Hub` call.
+3. Nobody is certified as someone else: the hub names the principal from
+   the address the tunnel authenticated and from the roster or its own
+   configuration, never from the request; a member cannot take a
+   machine's name.
+4. A removed or renamed holder's certificates stop working everywhere
+   within one KRL round, about ten seconds, and it gets no new one.
+5. A principal reaches only the users, commands and sources the target
+   machine's own configuration grants it.
+6. A client cannot be pointed at an impostor host: host certificates
+   come only from the hub, for the names and address of a machine the
+   hub's configuration declares, and a revoked one is refused.
+7. Only root on a machine gets that machine's certificates: the hub
+   issues them only to a call from a source port below 1024, so an
+   unprivileged user or service on the machine cannot become the machine
+   anywhere it is trusted.
+
+What they can do: a machine that cannot reach the hub keeps its last KRL,
+so a removal reaches it only when it does, and certificates it holds lapse
+after seven days; the edge sees nothing of this. Settled, so reviews do not
+reopen them:
+
+- **Days, not hours.** Seven-day certificates renewed at half let a device
+  work through a long absence of the hub; revocation, not expiry, is what
+  cuts a removed device.
+- **No prompts, no recording, no extra limits.** Certificates are renewed
+  without asking anyone, sessions are not recorded, and nothing limits a
+  login beyond what the target's configuration grants.
+
+### Break-glass
+
+Island builds nothing for the case where the hub, the KRL or the
+certificates fail: the machines' own consoles are the way in, the
+provider's VNC console for a rented machine and the physical console for
+the owner's own. They do not go through sshd, so no island state can lock
+them.
 
 ## Against the edge
 
@@ -885,6 +1488,9 @@ Settled trade-offs, so reviews do not reopen them:
   QR payload and as text), the descriptor's encoding and digest against the
   vector the Haskell tests hold, and the stored descriptor: a pinned build
   seeds it and leaves the membership alone, a later public build finds it.
+  And idling: hearing the held roster again checks no signature, a waiting
+  proposal re-listed unchanged is not checked again, and a long log is cut
+  into the same batches off the UI isolate.
 - **Haskell, the descriptor:** hedgehog properties that it round-trips
   canonically, that any single change to a field moves its digest, that
   foreign bytes and other versions are refused, and that invitations
@@ -936,7 +1542,10 @@ Settled trade-offs, so reviews do not reopen them:
   directly again once it opens; a member that starts again without its
   peers sends its neighbour, a member and the machine, through the hub
   within seconds and links directly with them again; a machine that stops
-  leaves its neighbours and keeps its hub peer. The island starts without the machine in its
+  leaves its neighbours and keeps its hub peer. Home also holds an address
+  on the members' LAN; with a member's path to home's public endpoint
+  blocked, home dials it on its LAN candidate and the member reaches home
+  over the LAN. The island starts without the machine in its
   descriptor: the edge's configuration adds it, the coordinator offers it,
   one lock key's proposal changes nothing, the edge delivering that
   proposal to the hub, or with a forged second signature, is refused, and
@@ -949,12 +1558,42 @@ Settled trade-offs, so reviews do not reopen them:
 - **Dart, the chain:** a fresh device whose pins predate a change to the
   lock keys refuses the roster that admits it when heard alone, and is
   approved once it hears the chain from its pins.
+- **Haskell, SSH:** hedgehog properties that public keys and certificates
+  read back exactly and nothing but a whole ed25519 key is taken, that a
+  member never takes a machine's name and only machines get host
+  certificates, that removing or renaming a holder revokes exactly its
+  unexpired certificates, that renewal falls due at half the lifetime,
+  and that a principals line reads back as sshd reads it while unsafe ones
+  are refused. Dart: the Include goes first and once, and the Mac's
+  configuration applies to island hosts alone.
+- **The SSH VM test** (`island-ssh-vm`: edge, hub, a member and a machine
+  with sshd): the hub makes the authority, root's alone; the machine
+  takes its host certificate, with its name, `<name>.<domain>` and
+  address, and sshd reloads with it; a member logs in by its roster name
+  with strict host key checking and nothing to confirm, and only as the
+  user that grants its principal; the hub's own root logs in as a user
+  whose principal forces a command, and gets only that command; a key
+  without a certificate is refused even from `authorized_keys`; a caller
+  the hub does not know gets no certificate; a user on the machine who is
+  not root is refused the machine's certificates and cannot bind a
+  privileged port, while root through a privileged source port is
+  certified, and a member's own user still gets the member's; a machine
+  that cannot reach the hub at boot has an empty KRL before sshd starts,
+  runs sshd without a host certificate and takes its transition key, and
+  the empty KRL is never written over; and a
+  member the roster removes is refused within seconds through the KRL,
+  wherever its certificate is carried, while the machines' own logins
+  keep working.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the
   member reach only the edge's service port and lets the edge open nothing
   on the member; lock keys sign only when polkit says yes for that reason;
-  seeds sign without polkit; a silent app loses its neighbours.
+  seeds sign without polkit; a silent app loses its neighbours; a watching
+  connection gets the tunnel's state, the hub's link, a `wake` for a new
+  network interface and none for the tunnel's own, the helper's log lines,
+  and `connecting` then `connected` when the interface goes away and comes
+  back.
 
 ## Layout
 

@@ -7,7 +7,7 @@ import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 final class IslandTunnelLinux
-    implements TunnelPlatform, TunnelSystem, TunnelNetwork {
+    implements TunnelPlatform, TunnelSystem, TunnelNetwork, TunnelEvents {
   const IslandTunnelLinux({this.socket = defaultSocket});
 
   static const defaultSocket = "/run/island/tunnel.sock";
@@ -317,6 +317,83 @@ final class IslandTunnelLinux
       };
     } on PlatformException {
       return const {};
+    }
+  }
+
+  // The helper's `watch` call: true once it answers `watching`, false on an
+  // error reply (an older helper) or when the helper is missing.
+  @override
+  Future<bool> pushes() async {
+    try {
+      return (await _call("watch"))["reply"] == "watching";
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  // The frames after the `watching` reply, each one TunnelEvent; the helper
+  // replays the state and every link at once. The stream ends when the helper
+  // closes the connection, and cancelling it closes the connection.
+  @override
+  Stream<TunnelEvent> events() async* {
+    final Socket connection;
+    try {
+      connection = await Socket.connect(
+        InternetAddress(socket, type: InternetAddressType.unix),
+        0,
+      );
+    } on SocketException {
+      return;
+    }
+    try {
+      final body = utf8.encode(jsonEncode({"call": "watch"}));
+      connection
+        ..add((ByteData(4)..setUint32(0, body.length)).buffer.asUint8List())
+        ..add(body);
+      await connection.flush();
+      var replied = false;
+      await for (final frame in _frames(connection)) {
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(utf8.decode(frame));
+        } on FormatException {
+          continue;
+        }
+        if (!replied) {
+          replied = true;
+          if (decoded case {"reply": "watching"}) {
+            continue;
+          }
+          return;
+        }
+        switch (TunnelEvent.decoded(decoded)) {
+          // The helper sends a handshake in Unix seconds; the app's events
+          // carry milliseconds, as the helper's handshakes reply does.
+          case LinkChanged(:final publicKey, :final handshake):
+            yield LinkChanged(publicKey, handshake * 1000);
+          case final TunnelEvent event:
+            yield event;
+          case null:
+            break;
+        }
+      }
+    } finally {
+      connection.destroy();
+    }
+  }
+
+  static Stream<Uint8List> _frames(Socket connection) async* {
+    var buffered = Uint8List(0);
+    await for (final chunk in connection) {
+      buffered = Uint8List.fromList([...buffered, ...chunk]);
+      while (buffered.length >= 4) {
+        final size = ByteData.sublistView(buffered, 0, 4).getUint32(0);
+        if (buffered.length < 4 + size) {
+          break;
+        }
+        yield Uint8List.sublistView(buffered, 4, 4 + size);
+        buffered = Uint8List.sublistView(buffered, 4 + size);
+      }
     }
   }
 }

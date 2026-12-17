@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Rotation {
 
- String? get fallback; DateTime? get switched; IList<String> get cycle;
+ String? get fallback; DateTime? get switched;
 /// Create a copy of Rotation
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $RotationCopyWith<Rotation> get copyWith => _$RotationCopyWithImpl<Rotation>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as Rotation;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Rotation&&(identical(other.fallback, _this.fallback) || other.fallback == _this.fallback)&&(identical(other.switched, _this.switched) || other.switched == _this.switched)&&const DeepCollectionEquality().equals(other.cycle, _this.cycle));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Rotation&&(identical(other.fallback, _this.fallback) || other.fallback == _this.fallback)&&(identical(other.switched, _this.switched) || other.switched == _this.switched));
 }
 
 
 @override
 int get hashCode {
   final _this = this as Rotation;
-  return Object.hash(runtimeType,_this.fallback,_this.switched,const DeepCollectionEquality().hash(_this.cycle));
+  return Object.hash(runtimeType,_this.fallback,_this.switched);
 }
 
 @override
 String toString() {
   final _this = this as Rotation;
-  return 'Rotation(fallback: ${_this.fallback}, switched: ${_this.switched}, cycle: ${_this.cycle})';
+  return 'Rotation(fallback: ${_this.fallback}, switched: ${_this.switched})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $RotationCopyWith<$Res>  {
   factory $RotationCopyWith(Rotation value, $Res Function(Rotation) _then) = _$RotationCopyWithImpl;
 @useResult
 $Res call({
- String? fallback, DateTime? switched, IList<String> cycle
+ String? fallback, DateTime? switched
 });
 
 
@@ -68,12 +68,11 @@ class _$RotationCopyWithImpl<$Res>
 
 /// Create a copy of Rotation
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? fallback = freezed,Object? switched = freezed,Object? cycle = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? fallback = freezed,Object? switched = freezed,}) {
   return _then(Rotation(
 fallback: freezed == fallback ? _self.fallback : fallback // ignore: cast_nullable_to_non_nullable
 as String?,switched: freezed == switched ? _self.switched : switched // ignore: cast_nullable_to_non_nullable
-as DateTime?,cycle: null == cycle ? _self.cycle : cycle // ignore: cast_nullable_to_non_nullable
-as IList<String>,
+as DateTime?,
   ));
 }
 
@@ -158,10 +157,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String? fallback,  DateTime? switched,  IList<String> cycle)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String? fallback,  DateTime? switched)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Rotation() when $default != null:
-return $default(_that.fallback,_that.switched,_that.cycle);case _:
+return $default(_that.fallback,_that.switched);case _:
   return orElse();
 
 }
@@ -179,10 +178,10 @@ return $default(_that.fallback,_that.switched,_that.cycle);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String? fallback,  DateTime? switched,  IList<String> cycle)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String? fallback,  DateTime? switched)  $default,) {final _that = this;
 switch (_that) {
 case _Rotation():
-return $default(_that.fallback,_that.switched,_that.cycle);case _:
+return $default(_that.fallback,_that.switched);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -199,10 +198,10 @@ return $default(_that.fallback,_that.switched,_that.cycle);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String? fallback,  DateTime? switched,  IList<String> cycle)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String? fallback,  DateTime? switched)?  $default,) {final _that = this;
 switch (_that) {
 case _Rotation() when $default != null:
-return $default(_that.fallback,_that.switched,_that.cycle);case _:
+return $default(_that.fallback,_that.switched);case _:
   return null;
 
 }
@@ -214,12 +213,11 @@ return $default(_that.fallback,_that.switched,_that.cycle);case _:
 
 
 class _Rotation extends Rotation {
-  const _Rotation({this.fallback, this.switched, this.cycle = const IListConst<String>([])}): super._();
+  const _Rotation({this.fallback, this.switched}): super._();
   
 
 @override final  String? fallback;
 @override final  DateTime? switched;
-@override@JsonKey() final  IList<String> cycle;
 
 /// Create a copy of Rotation
 /// with the given fields replaced by the non-null parameter values.
@@ -231,18 +229,18 @@ _$RotationCopyWith<_Rotation> get copyWith => __$RotationCopyWithImpl<_Rotation>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Rotation&&(identical(other.fallback, fallback) || other.fallback == fallback)&&(identical(other.switched, switched) || other.switched == switched)&&const DeepCollectionEquality().equals(other.cycle, cycle));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Rotation&&(identical(other.fallback, fallback) || other.fallback == fallback)&&(identical(other.switched, switched) || other.switched == switched));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,fallback,switched,const DeepCollectionEquality().hash(cycle));
+    return Object.hash(runtimeType,fallback,switched);
 }
 
 @override
 String toString() {
-    return 'Rotation(fallback: $fallback, switched: $switched, cycle: $cycle)';
+    return 'Rotation(fallback: $fallback, switched: $switched)';
 }
 
 
@@ -253,7 +251,7 @@ abstract mixin class _$RotationCopyWith<$Res> implements $RotationCopyWith<$Res>
   factory _$RotationCopyWith(_Rotation value, $Res Function(_Rotation) _then) = __$RotationCopyWithImpl;
 @override @useResult
 $Res call({
- String? fallback, DateTime? switched, IList<String> cycle
+ String? fallback, DateTime? switched
 });
 
 
@@ -270,12 +268,11 @@ class __$RotationCopyWithImpl<$Res>
 
 /// Create a copy of Rotation
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? fallback = freezed,Object? switched = freezed,Object? cycle = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? fallback = freezed,Object? switched = freezed,}) {
   return _then(_Rotation(
 fallback: freezed == fallback ? _self.fallback : fallback // ignore: cast_nullable_to_non_nullable
 as String?,switched: freezed == switched ? _self.switched : switched // ignore: cast_nullable_to_non_nullable
-as DateTime?,cycle: null == cycle ? _self.cycle : cycle // ignore: cast_nullable_to_non_nullable
-as IList<String>,
+as DateTime?,
   ));
 }
 

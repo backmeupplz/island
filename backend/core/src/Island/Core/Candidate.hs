@@ -12,8 +12,10 @@ module Island.Core.Candidate
   , ladderOf
   , observed
   , shifted
+  , remembered
   , roamed
   , restarted
+  , introduced
   , retryAfter
   , step
   , chosen
@@ -155,7 +157,10 @@ observed candidates endpoint = case parseIp endpoint.host of
   same address candidate = parseIp candidate.host == Just address && candidate.port == endpoint.port
 
 shifted :: Map.Map T.Text [Endpoint] -> Map.Map T.Text [Endpoint] -> [T.Text]
-shifted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> Set.fromList old /= Set.fromList new) before after))
+shifted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> not (null old || null new) && Set.fromList old /= Set.fromList new) before after))
+
+remembered :: (a -> Bool) -> Map.Map T.Text a -> Map.Map T.Text a -> Map.Map T.Text a
+remembered reported before listed = Map.union (Map.filter reported listed) (Map.restrictKeys before (Map.keysSet listed))
 
 roamed :: Map.Map T.Text Endpoint -> Map.Map T.Text Endpoint -> [T.Text]
 roamed before after = Map.keys (Map.filter id (Map.intersectionWith away before after))
@@ -165,7 +170,10 @@ roamed before after = Map.keys (Map.filter id (Map.intersectionWith away before 
     _ -> False
 
 restarted :: Map.Map T.Text ByteString.ByteString -> Map.Map T.Text ByteString.ByteString -> [T.Text]
-restarted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> not (ByteString.null new) && old /= new) before after))
+restarted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> not (ByteString.null old || ByteString.null new) && old /= new) before after))
+
+introduced :: Map.Map T.Text ByteString.ByteString -> Map.Map T.Text ByteString.ByteString -> [T.Text]
+introduced before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> ByteString.null old && not (ByteString.null new)) before after))
 
 retryAfter :: Int -> Integer
 retryAfter failures = fromMaybe 60 (listToMaybe (drop (max 0 (failures - 1)) [5, 10, 20, 40, 60]))

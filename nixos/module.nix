@@ -24,8 +24,44 @@ let
         type = types.str;
         description = "The machine's WireGuard public key.";
       };
+      name = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "server";
+        description = "The machine's name, lower-case letters, digits and hyphens. The hub's agent certifies SSH keys only for named machines: user certificates name this principal, host certificates this name, `<name>.<domain>` and the address.";
+      };
     };
   };
+
+  access = types.submodule {
+    options = {
+      principal = mkOption {
+        type = types.str;
+        example = "alice-laptop";
+        description = "A principal a certificate must name: a member's roster name as a DNS label, or a machine's name.";
+      };
+      command = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "nix-daemon --stdio";
+        description = "Forces this command for logins by this principal (`command=` in the principals file).";
+      };
+      from = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "10.20.0.1" ];
+        description = "Source address patterns this principal may log in from (`from=` in the principals file); empty for any.";
+      };
+    };
+  };
+
+  sshState = "/var/lib/island-ssh";
+
+  principalsFor =
+    user: entries:
+    pkgs.runCommand "island-principals-${user}" { } ''
+      ${cfg.ssh.package}/bin/island ssh principals ${pkgs.writeText "island-access-${user}.json" (builtins.toJSON entries)} > $out
+    '';
 
   service = types.submodule {
     options = {
@@ -150,6 +186,24 @@ let
         name
         ;
       edgeKeyFile = cfg.agent.edgePresharedKeyFile;
+      drain =
+        if cfg.agent.drain.enable then
+          {
+            inherit (cfg.agent.drain) url;
+            keys = "/var/lib/island-drain";
+            members = "/var/lib/island-drain-members/members";
+          }
+        else
+          null;
+    }
+  );
+
+  drainConfig = pkgs.writeText "island-drain.json" (
+    builtins.toJSON {
+      host = "127.0.0.1";
+      inherit (cfg.agent.drain) port loki;
+      keys = "/var/lib/island-drain";
+      members = "/var/lib/island-drain-members/members";
     }
   );
 
@@ -269,7 +323,7 @@ in
         type = types.attrsOf types.str;
         default = { };
         example = {
-          guest-laptop = "10.66.0.40";
+          guest-laptop = "10.20.0.40";
         };
         description = "Limited members by name, each with its island address. The apps offer each name not yet enrolled when adding a device, and the coordinator gives its address out only to an invitation for that name (or to `island-coordinator invite --address` on the edge), relays its pair keys with the hub alone, never with another member, shows it no neighbours, shows it to no member as a neighbour and lets it invite nobody; the hub's directory shows it no other member or machine and shows it to none, and a machine told of it (`services.island.machine.limited`) never links with it. What they may reach through the hub and on each machine is the hosts' firewalls to decide.";
       };
@@ -341,8 +395,48 @@ in
       limited = mkOption {
         type = types.listOf types.str;
         default = [ ];
-        example = [ "10.66.0.18" ];
+        example = [ "10.20.0.18" ];
         description = "The island addresses of the limited members (`services.island.coordinator.limited`). A limited member pairs only with the hub: the machine never takes one as a neighbour, so never sends it anything straight, and refuses its pair offers; it reaches the machine through the hub alone.";
+      };
+    };
+
+    ssh = {
+      enable = mkEnableOption "SSH by island identity: this machine's sshd trusts only the island's certificate authority on the hub, and `island ssh` keeps its host certificate, the revocation list and the chosen users' certificates current";
+      inherit package;
+      hub = mkOption {
+        type = types.str;
+        example = "10.20.0.1";
+        description = "The hub's island address, where its agent certifies keys.";
+      };
+      port = mkOption {
+        type = types.port;
+        default = 740;
+        description = "The hub's port for `Hub`.";
+      };
+      hostKey = mkOption {
+        type = types.str;
+        default = "/etc/ssh/ssh_host_ed25519_key";
+        description = "The ed25519 host key whose public half the hub certifies, when sshd runs here.";
+      };
+      users = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "root" ];
+        description = "Local users given a key and a user certificate as this machine, whose principal is this machine's name, so services such as nix-daemon's remote builds or a backup puller SSH by certificate. Their ssh reads the key, the certificate, the island's `@cert-authority` line and the revocation list from ${sshState} for island hosts alone.";
+      };
+      access = mkOption {
+        type = types.attrsOf (types.listOf access);
+        default = { };
+        example = {
+          alice = [ { principal = "alice-laptop"; } ];
+          builder = [
+            {
+              principal = "gateway";
+              command = "nix-daemon --stdio";
+            }
+          ];
+        };
+        description = "For each local user, the principals that may log in as it, each with an optional forced command and source patterns. A user not listed accepts no certificate, and no user accepts a key without one: sshd reads no authorized_keys.";
       };
     };
 
@@ -395,7 +489,7 @@ in
       name = mkOption {
         type = types.nullOr types.str;
         default = null;
-        example = "home";
+        example = "gateway";
         description = "The hub's name, which the agent signs into the directory and the apps show on its row; without one they show Home.";
       };
       services = mkOption {
@@ -403,12 +497,12 @@ in
         default = [ ];
         example = [
           {
-            address = "10.66.0.2";
+            address = "10.20.0.2";
             name = "notes";
             url = "https://notes.island.example";
           }
           {
-            address = "10.66.0.2";
+            address = "10.20.0.2";
             name = "wiki";
             url = "https://wiki.island.example";
             limited = [ "guest-laptop" ];
@@ -420,7 +514,7 @@ in
         type = types.attrsOf types.str;
         default = { };
         example = {
-          guest-laptop = "10.66.0.40";
+          guest-laptop = "10.20.0.40";
         };
         description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services that name it, and the directory the agent serves shows it no other member or machine and shows it to no one, since it pairs only with the hub.";
       };
@@ -456,6 +550,24 @@ in
         type = types.nullOr types.str;
         default = null;
         description = "The pre-shared key the host's WireGuard configuration gives the edge's peer. Rotations of the link to the edge derive from it, and the agent falls back to it when the link goes silent; without it the link is not rotated.";
+      };
+      drain = {
+        enable = mkEnableOption "the log drain beside the agent, which takes members' sealed logs and hands them to Loki";
+        url = mkOption {
+          type = types.str;
+          example = "https://logs.island.example";
+          description = "Where members send their logs, as they reach the drain whether or not their tunnel is up; the agent signs it into the directory it serves them, with the drain's keys.";
+        };
+        port = mkOption {
+          type = types.port;
+          default = 7470;
+          description = "The drain's port on 127.0.0.1, which the host's proxy or tunnel serves at `url`.";
+        };
+        loki = mkOption {
+          type = types.str;
+          example = "http://127.0.0.1:3500/loki/api/v1/push";
+          description = "The Loki push endpoint the drain hands each opened batch to, its lines labelled with the member's name.";
+        };
       };
     };
   };
@@ -555,10 +667,107 @@ in
       networking.firewall.interfaces.${cfg.machine.interface}.allowedTCPPorts = [ cfg.machine.port ];
     })
 
+    (mkIf cfg.ssh.enable {
+      systemd.services.island-ssh = {
+        description = "SSH certificates for this machine from the island's authority";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        path = [ config.programs.ssh.package ];
+        serviceConfig = hardening // {
+          ExecStart = lib.concatStringsSep " " (
+            [
+              "${cfg.ssh.package}/bin/island ssh run"
+              "--hub ${cfg.ssh.hub}"
+              "--port ${toString cfg.ssh.port}"
+              "--state ${sshState}"
+            ]
+            ++ lib.optional config.services.openssh.enable "--host-key ${cfg.ssh.hostKey}"
+            ++ map (user: "--user ${user}") cfg.ssh.users
+          );
+          StateDirectory = "island-ssh";
+          StateDirectoryMode = "0755";
+          MemoryMax = "128M";
+          AmbientCapabilities = [
+            "CAP_CHOWN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          CapabilityBoundingSet = [
+            "CAP_CHOWN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+
+      programs.ssh.extraConfig = ''
+        Include ${sshState}/ssh_config
+      '';
+
+      environment.etc = lib.mapAttrs' (
+        user: entries:
+        lib.nameValuePair "ssh/island-principals/${user}" {
+          mode = "0444";
+          source = principalsFor user entries;
+        }
+      ) cfg.ssh.access;
+
+      services.openssh = mkIf config.services.openssh.enable {
+        authorizedKeysFiles = lib.mkForce [ "none" ];
+        settings = {
+          TrustedUserCAKeys = "${sshState}/authority.pub";
+          HostCertificate = "${sshState}/host-cert.pub";
+          AuthorizedPrincipalsFile = "/etc/ssh/island-principals/%u";
+          RevokedKeys = "${sshState}/revoked.krl";
+        };
+      };
+
+      systemd.services.island-ssh-revocations = mkIf config.services.openssh.enable {
+        description = "An empty SSH revocation list until the hub's arrives";
+        wantedBy = [
+          "multi-user.target"
+          "sshd.service"
+          "sshd.socket"
+        ];
+        before = [
+          "sshd.service"
+          "sshd.socket"
+          "island-ssh.service"
+        ];
+        unitConfig.ConditionPathExists = "!${sshState}/revoked.krl";
+        path = [
+          config.programs.ssh.package
+          pkgs.coreutils
+        ];
+        serviceConfig.Type = "oneshot";
+        script = ''
+          install -d -m 0755 ${sshState}
+          ssh-keygen -q -k -f ${sshState}/revoked.krl.empty /dev/null
+          mv -n ${sshState}/revoked.krl.empty ${sshState}/revoked.krl
+          rm -f ${sshState}/revoked.krl.empty
+        '';
+      };
+
+      systemd.paths.island-ssh-host-certificate = mkIf config.services.openssh.enable {
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathChanged = "${sshState}/host-cert.pub";
+      };
+
+      systemd.services.island-ssh-host-certificate = mkIf config.services.openssh.enable {
+        description = "Reload sshd with its renewed host certificate";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${config.systemd.package}/bin/systemctl try-reload-or-restart sshd.service";
+        };
+      };
+    })
+
     (mkIf cfg.agent.enable {
       systemd.services.island-agent = {
         description = "Keep the hub's island peers equal to the members";
         wantedBy = [ "multi-user.target" ];
+        path = [ config.programs.ssh.package ];
         after = [ "wireguard-${cfg.agent.interface}.service" ];
         wants = [ "wireguard-${cfg.agent.interface}.service" ];
         serviceConfig = hardening // {
@@ -567,9 +776,9 @@ in
           RuntimeDirectoryMode = "0700";
           RuntimeDirectoryPreserve = "yes";
           MemoryMax = "512M";
-          StateDirectory = "island-agent island-names";
+          StateDirectory = "island-agent island-names island-drain-members";
           StateDirectoryMode = "0700";
-          ExecStartPost = "${pkgs.coreutils}/bin/chmod 0755 /var/lib/island-names";
+          ExecStartPost = "${pkgs.coreutils}/bin/chmod 0755 /var/lib/island-names /var/lib/island-drain-members";
           AmbientCapabilities = [
             "CAP_NET_ADMIN"
             "CAP_NET_BIND_SERVICE"
@@ -577,6 +786,26 @@ in
           CapabilityBoundingSet = [
             "CAP_NET_ADMIN"
             "CAP_NET_BIND_SERVICE"
+          ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+    })
+
+    (mkIf (cfg.agent.enable && cfg.agent.drain.enable) {
+      systemd.services.island-drain = {
+        description = "Take the island members' sealed logs and hand them to Loki";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network.target" ];
+        serviceConfig = hardening // {
+          ExecStart = "${cfg.agent.package}/bin/island-agent drain ${drainConfig}";
+          DynamicUser = true;
+          StateDirectory = "island-drain";
+          StateDirectoryMode = "0711";
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
           ];
           Restart = "always";
           RestartSec = 5;

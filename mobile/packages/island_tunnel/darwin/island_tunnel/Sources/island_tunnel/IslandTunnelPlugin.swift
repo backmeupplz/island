@@ -34,6 +34,10 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: messenger)
         registrar.addMethodCallDelegate(IslandTunnelPlugin(), channel: channel)
         FlutterEventChannel(name: "island/network", binaryMessenger: messenger).setStreamHandler(Sites())
+        // iOS: the extension follows home itself; the app reads its status.
+        #if os(macOS)
+        FlutterEventChannel(name: "island/events", binaryMessenger: messenger).setStreamHandler(Pushes())
+        #endif
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -87,13 +91,21 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                 result(false)
                 return
             }
-            result(Lock.verify(
-                ed25519Public: bytes("ed25519Public"),
-                mlDsaPublic: bytes("mlDsaPublic"),
-                message: bytes("message"),
-                ed25519Signature: bytes("ed25519Signature"),
-                mlDsaSignature: bytes("mlDsaSignature")
-            ))
+            let ed25519Public = bytes("ed25519Public")
+            let mlDsaPublic = bytes("mlDsaPublic")
+            let message = bytes("message")
+            let ed25519Signature = bytes("ed25519Signature")
+            let mlDsaSignature = bytes("mlDsaSignature")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let answer = Lock.verify(
+                    ed25519Public: ed25519Public,
+                    mlDsaPublic: mlDsaPublic,
+                    message: message,
+                    ed25519Signature: ed25519Signature,
+                    mlDsaSignature: mlDsaSignature
+                )
+                DispatchQueue.main.async { result(answer) }
+            }
         case "lockPublicFromSeeds":
             let seeds = (call.arguments as? FlutterStandardTypedData)?.data
             guard #available(macOS 26.0, iOS 26.0, *) else {
@@ -133,6 +145,8 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             Task { result(await self.running()) }
         case "handshakes":
             Task { result(await self.handshakes()) }
+        case "listenPort":
+            Task { result(await self.listenPort()) }
         case "wanted":
             result(Self.wanted)
         case "setWanted":
@@ -144,6 +158,12 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             result(nil)
         case "state":
             Task { result(Self.named(await self.existing()?.connection.status)) }
+        case "pushes":
+            #if os(macOS)
+            result(true)
+            #else
+            result(false)
+            #endif
         case "log":
             let arguments = call.arguments as? [String: Any]
             let category = (arguments?["category"] as? String).flatMap(IslandLog.Category.init(rawValue:)) ?? .follow
@@ -350,6 +370,8 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
         let written = pasteboard.changeCount
+        // Clock 6 of docs/reactive.md: a deadline the owner set, not a way to
+        // notice anything.
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) {
             if pasteboard.changeCount == written {
                 pasteboard.clearContents()
@@ -371,7 +393,45 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func existing() async -> NETunnelProviderManager? {
-        (try? await NETunnelProviderManager.loadAllFromPreferences())?.first { Self.provider(of: $0) == Self.extensionIdentifier }
+        await Self.existing()
+    }
+
+    static func existing() async -> NETunnelProviderManager? {
+        (try? await NETunnelProviderManager.loadAllFromPreferences())?.first { provider(of: $0) == extensionIdentifier }
+    }
+
+    // Waits for the system to push a state outside `states`. Clock 5 of
+    // docs/reactive.md: one backstop, far longer than a start or a stop
+    // takes, says so in the log and goes on if that push never comes.
+    private static func leaving(_ states: Set<NEVPNStatus>, of session: NEVPNConnection, within seconds: Int) async {
+        guard states.contains(session.status) else {
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let wait = Waiting()
+            let finish = { (late: Bool) in
+                guard !wait.done else {
+                    return
+                }
+                wait.done = true
+                wait.observer.map(NotificationCenter.default.removeObserver)
+                if late {
+                    IslandLog.record(.tunnel, "the system still shows \(named(session.status)) after \(seconds) s: going on")
+                }
+                continuation.resume()
+            }
+            wait.observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: session, queue: .main) { _ in
+                if !states.contains(session.status) {
+                    finish(false)
+                }
+            }
+            DispatchQueue.main.async {
+                if !states.contains(session.status) {
+                    finish(false)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { finish(true) }
+        }
     }
 
     private static func provider(of manager: NETunnelProviderManager) -> String? {
@@ -439,9 +499,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             IslandLog.record(.tunnel, "the tunnel keys could not be kept in the shared keychain: \(stored)", error: true)
         }
         if let found = await existing(), let session = found.connection as? NETunnelProviderSession {
-            for _ in 0..<100 where [.connecting, .reasserting].contains(session.status) {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
+            await Self.leaving([.connecting, .reasserting], of: session, within: 10)
             if session.status == .connected {
                 let config = Data(text.utf8)
                 do {
@@ -468,9 +526,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             #endif
             return FlutterError(code: "tunnel", message: "the VPN configuration could not be saved", details: nil)
         }
-        for _ in 0..<50 where session.status == .disconnecting {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
+        await Self.leaving([.disconnecting], of: session, within: 5)
         let failure: String? = await MainActor.run {
             guard Self.wanted else {
                 return "off"
@@ -536,6 +592,24 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
+    private func listenPort() async -> Int? {
+        guard let manager = try? await NETunnelProviderManager.loadAllFromPreferences().first,
+              let session = manager.connection as? NETunnelProviderSession,
+              [.connected, .reasserting].contains(session.status)
+        else {
+            return nil
+        }
+        return await withCheckedContinuation { continuation in
+            do {
+                try session.sendProviderMessage(Data("port".utf8)) { data in
+                    continuation.resume(returning: data.flatMap { Int(String(decoding: $0, as: UTF8.self)) })
+                }
+            } catch {
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
     private func handshakes() async -> [String: Int]? {
         guard let manager = try? await NETunnelProviderManager.loadAllFromPreferences().first,
               let session = manager.connection as? NETunnelProviderSession,
@@ -555,6 +629,203 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 }
+
+final class Waiting {
+    var observer: NSObjectProtocol?
+    var done = false
+}
+
+#if os(macOS)
+// The tunnel's pushes on island/events: its state from NEVPNStatusDidChange,
+// the Mac's wake from NSWorkspace, and what the extension sees (a link's
+// handshake, a line it logged) through one request the app keeps open at
+// the extension, which answers it the moment it has something to say.
+final class Pushes: NSObject, FlutterStreamHandler {
+    private var sink: FlutterEventSink?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var manager: NETunnelProviderManager?
+    private var session: NETunnelProviderSession?
+    private var listening = false
+    private var asks = 0
+    private var lastState: String?
+    private var generation = 0
+    private var reading: DispatchSourceTimer?
+    private var heard: [String: Int] = [:]
+    private var alive: [String: Bool] = [:]
+
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+        stop()
+        sink = events
+        let wake = NSWorkspace.shared.notificationCenter
+        observers = [
+            (NotificationCenter.default, NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] note in
+                if let pushed = note.object as? NETunnelProviderSession {
+                    self?.changed(pushed)
+                }
+            }),
+            (wake, wake.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.sink?(["event": "wake"])
+                self?.refresh()
+            }),
+        ]
+        refresh()
+        return nil
+    }
+
+    private func refresh() {
+        let started = generation
+        Task { @MainActor in
+            let manager = await IslandTunnelPlugin.existing()
+            guard self.generation == started, self.sink != nil else {
+                return
+            }
+            self.manager = manager
+            self.changed(manager?.connection as? NETunnelProviderSession)
+        }
+    }
+
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        stop()
+        return nil
+    }
+
+    private func stop() {
+        generation += 1
+        for (center, observer) in observers {
+            center.removeObserver(observer)
+        }
+        observers = []
+        sink = nil
+        manager = nil
+        session = nil
+        listening = false
+        lastState = nil
+        unread()
+    }
+
+    private func changed(_ pushed: NETunnelProviderSession?) {
+        guard sink != nil else {
+            return
+        }
+        guard let pushed else {
+            said(IslandTunnelPlugin.named(nil))
+            return
+        }
+        if let provider = (pushed.manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier,
+           provider != IslandTunnelPlugin.extensionIdentifier {
+            return
+        }
+        // Every loaded copy of the configuration posts its own change, so
+        // any of them stands for the session and a state is said once.
+        session = pushed
+        said(IslandTunnelPlugin.named(pushed.status))
+        if [.connected, .reasserting].contains(pushed.status) {
+            listen()
+        } else {
+            // A request held by an extension that went away may never be
+            // answered: forget it, so the next connect asks again.
+            listening = false
+            asks += 1
+            unread()
+        }
+    }
+
+    private func said(_ state: String) {
+        guard state != lastState else {
+            return
+        }
+        lastState = state
+        sink?(["event": "state", "state": state])
+    }
+
+    private func listen() {
+        guard !listening, let session else {
+            return
+        }
+        listening = true
+        asks += 1
+        let asked = (generation, asks)
+        let done = { [weak self] (data: Data?) in
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                let events = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }
+                for event in events ?? [] {
+                    self.sink?(event)
+                }
+                guard self.generation == asked.0, self.asks == asked.1 else {
+                    return
+                }
+                self.listening = false
+                guard [.connected, .reasserting].contains(session.status) else {
+                    return
+                }
+                if events == nil {
+                    self.read()
+                } else {
+                    self.unread()
+                    self.listen()
+                }
+            }
+        }
+        do {
+            try session.sendProviderMessage(Data("events".utf8), responseHandler: done)
+        } catch {
+            listening = false
+            read()
+        }
+    }
+
+    // Clock 1 of docs/reactive.md, reading WireGuard, kept only while the
+    // running extension does not push (one started before an update): the
+    // app reads its handshakes every five seconds, passes on only what
+    // changed, and asks for the extension's pushes again with each read.
+    private func read() {
+        guard reading == nil else {
+            return
+        }
+        IslandLog.record(.follow, "the tunnel does not push its links: reading them every 5 s until it does")
+        heard = [:]
+        alive = [:]
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: 5)
+        timer.setEventHandler { [weak self] in
+            guard let self, let session = self.session, !self.listening else {
+                return
+            }
+            try? session.sendProviderMessage(Data("handshakes".utf8)) { data in
+                let read = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Int] } ?? [:]
+                DispatchQueue.main.async { self.readHandshakes(read) }
+            }
+            self.listen()
+        }
+        timer.resume()
+        reading = timer
+    }
+
+    private func readHandshakes(_ read: [String: Int]) {
+        guard reading != nil else {
+            return
+        }
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        for (key, at) in read {
+            let fresh = at > 0 && now - at < 180_000
+            if heard[key] != at || alive[key] != fresh {
+                heard[key] = at
+                alive[key] = fresh
+                sink?(["event": "link", "key": key, "handshake": at])
+            }
+        }
+    }
+
+    private func unread() {
+        reading?.cancel()
+        reading = nil
+    }
+}
+
+#endif
 
 enum Entitled {
     static func group(_ suffix: String) -> String? {

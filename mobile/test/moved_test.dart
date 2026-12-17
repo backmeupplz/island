@@ -2,7 +2,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
-import "package:island/follow/model/rotation.dart";
+import "package:island/island/model/kept_hub.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 
@@ -17,7 +17,7 @@ void main() {
   Fellow fellow(String name, String key, String endpoint, String local) =>
       Fellow(
         name: name,
-        address: name == "server" ? "10.66.0.2" : "10.66.0.23",
+        address: name == "server" ? "10.20.0.2" : "10.20.0.23",
         publicKey: key,
         presharedKey: psk,
         endpoint: endpoint,
@@ -26,18 +26,18 @@ void main() {
 
   Plan planned(IList<String> own, Iterable<Fellow> fellows) => Plan(
     privateKey: "private=",
-    address: "10.66.0.22",
+    address: "10.20.0.22",
     prefix: 24,
-    dns: "10.66.0.1",
+    dns: "10.20.0.1",
     hub: const Side(
       publicKey: "hub=",
       presharedKey: psk,
-      allowedIps: IListConst(["10.66.0.0/24"]),
+      allowedIps: IListConst(["10.20.0.0/24"]),
     ),
     edge: const Side(
       publicKey: "edge=",
       presharedKey: psk,
-      allowedIps: IListConst(["10.66.0.3/32"]),
+      allowedIps: IListConst(["10.20.0.3/32"]),
     ),
     neighbours: fellows.toIList(),
     listed: fellows.map((each) => each.publicKey).toISet(),
@@ -74,7 +74,7 @@ void main() {
     final now = start.add(const Duration(seconds: 30));
     final moved = before.moved(home, away, now);
     expect(moved.plan.direct, isEmpty);
-    expect(moved.plan.config, isNot(contains("AllowedIPs = 10.66.0.2/32")));
+    expect(moved.plan.config, isNot(contains("AllowedIPs = 10.20.0.2/32")));
     expect(named(moved.plan, serverKey).reach, "203.0.113.7:51842");
     expect(moved.home, const IListConst(["server"]));
     expect(moved.said, "network changed: server goes through home");
@@ -187,6 +187,7 @@ void main() {
     candidates: candidates,
     starts: starts,
     hubCandidates: null,
+    hubListedAt: null,
     homeHeard: null,
     services: null,
     hubName: null,
@@ -211,7 +212,7 @@ void main() {
       }),
     );
     expect(shifted.direct, isEmpty);
-    expect(shifted.config, isNot(contains("AllowedIPs = 10.66.0.23/32")));
+    expect(shifted.config, isNot(contains("AllowedIPs = 10.20.0.23/32")));
     expect(named(shifted, laptopKey).trial?.index, 0);
     expect(named(shifted, laptopKey).reach, "198.51.100.9:51843");
     expect(
@@ -233,6 +234,7 @@ void main() {
       candidates: null,
       starts: null,
       hubCandidates: null,
+      hubListedAt: null,
       homeHeard: null,
       services: null,
       hubName: null,
@@ -270,7 +272,7 @@ void main() {
       listed(now, local, {laptopKey: "dGhyZWU=", serverKey: "dHdv"}),
     );
     expect(again.direct.unlock, {serverKey});
-    expect(again.config, isNot(contains("AllowedIPs = 10.66.0.23/32")));
+    expect(again.config, isNot(contains("AllowedIPs = 10.20.0.23/32")));
     expect(named(again, laptopKey).trial?.index, 0);
     expect(
       again
@@ -293,16 +295,6 @@ void main() {
     expect(
       before.located(listed(now, local, {laptopKey: "dGhyZWU="})).direct,
       hasLength(2),
-    );
-  });
-
-  test("a failed pairing is tried again soon, waiting longer each time", () {
-    expect(
-      [for (var failed = 1; failed <= 7; failed++) Rotation.retryAfter(failed)],
-      [
-        for (final seconds in [5, 10, 20, 40, 60, 60, 60])
-          Duration(seconds: seconds),
-      ],
     );
   });
 
@@ -340,6 +332,7 @@ void main() {
       candidates: const {},
       starts: null,
       hubCandidates: const ["172.17.0.1:51820", "192.168.1.2:51820"],
+      hubListedAt: null,
       homeHeard: null,
       services: null,
       hubName: null,
@@ -379,7 +372,8 @@ void main() {
       start.add(const Duration(seconds: 11)),
     );
     expect(silent.hubReach, "203.0.113.1:51820");
-    expect(silent.hubGaveUp, isTrue);
+    expect(silent.hubSilent.keys, const ["192.168.1.2:51820"]);
+    expect(silent.config, contains("Endpoint = 203.0.113.1:51820"));
     expect(
       silent.located(fromHome(start.add(const Duration(seconds: 30)))).hubReach,
       "203.0.113.1:51820",
@@ -400,6 +394,200 @@ void main() {
     expect(elsewhere.plan.hubReach, "203.0.113.1:51820");
   });
 
+  group("home's local address that does not answer", () {
+    const wifi = IListConst(["192.168.1.40 wlan0#1"]);
+    const homeKey = "hub=";
+    const lan = "192.168.1.2:51820";
+    const public = "203.0.113.1:51820";
+    Located fromHome(DateTime at) => (
+      endpoints: const {},
+      hub: null,
+      candidates: const {},
+      starts: null,
+      hubCandidates: const [lan],
+      hubListedAt: null,
+      homeHeard: null,
+      services: null,
+      hubName: null,
+      rosterVersion: Int64(1),
+      rosterDigest: const <int>[],
+      at: at,
+    );
+    final local = planned(
+      wifi,
+      const [],
+    ).movedHub(public).sited(wifi, start).located(fromHome(start));
+    DateTime after(int seconds) => start.add(Duration(seconds: seconds));
+    final silent = local.routed(const {}, after(11));
+
+    test("is a rung of ten seconds", () {
+      expect(local.hubReach, lan);
+      expect(local.routed(const {}, after(9)).hubReach, lan);
+      expect(silent.hubReach, public);
+      expect(silent.config, contains("Endpoint = $public"));
+      expect(silent.config, isNot(contains(lan)));
+    });
+
+    test("stays left while the network under it stays", () {
+      for (final own in const [
+        IListConst(["192.168.1.40 wlan0#1", "10.20.0.22 utun4#1"]),
+        IListConst(["192.168.1.40 wlan0#1", "fd00::41 wlan0#1"]),
+        IListConst(["192.168.1.40 wlan0#1", "172.17.0.1 docker0#3"]),
+      ]) {
+        final churned = silent.moved(wifi, own, after(20)).plan;
+        expect(churned.hubReach, public);
+        expect(
+          churned
+              .moved(own, wifi, after(25))
+              .plan
+              .sited(wifi, after(30))
+              .located(fromHome(after(35)))
+              .routed(const {}, after(40))
+              .hubReach,
+          public,
+        );
+      }
+    });
+
+    test("is tried again once the network under it changes", () {
+      const rejoined = IListConst(["192.168.1.40 wlan0#2"]);
+      final again = silent.moved(wifi, rejoined, after(60)).plan;
+      expect(again.hubReach, lan);
+      expect(again.hubSince, after(60));
+      expect(again.routed(const {}, after(71)).hubReach, public);
+      const away = IListConst(["10.120.7.3 wlan0#2"]);
+      final left = silent.moved(wifi, away, after(60)).plan;
+      expect(left.hubReach, public);
+      expect(left.moved(away, wifi, after(90)).plan.hubReach, lan);
+    });
+
+    test("is left when the tunnel gives no reading", () {
+      expect(local.unheard(after(9)).hubReach, lan);
+      final unread = local.unheard(after(11));
+      expect(unread.hubReach, public);
+      expect(unread.hubSilent.keys, const [lan]);
+      expect(unread.config, contains("Endpoint = $public"));
+      final answered = local.routed({
+        homeKey: after(1).millisecondsSinceEpoch,
+      }, after(30));
+      expect(answered.unheard(after(60)).hubReach, lan);
+      expect(answered.unheard(after(152)).hubReach, public);
+    });
+
+    test("is tried again when the public endpoint is silent too", () {
+      final quiet = silent.routed(const {}, after(11 + 179));
+      expect(quiet.hubReach, public);
+      final retried = silent.routed(const {}, after(11 + 180));
+      expect(retried.hubReach, lan);
+      expect(retried.hubSince, after(11 + 180));
+      expect(retried.routed(const {}, after(11 + 191)).hubReach, public);
+      final working = silent.routed({
+        homeKey: after(20).millisecondsSinceEpoch,
+      }, after(11 + 180));
+      expect(working.hubReach, public);
+    });
+
+    test("a restart that reads nothing applies the public endpoint", () {
+      final restarted = silent
+          .moved(
+            wifi,
+            const IListConst(["192.168.1.40 wlan0#1", "10.20.0.22 utun5#1"]),
+            after(900),
+          )
+          .plan
+          .unheard(after(905))
+          .unheard(after(920));
+      expect(restarted.hubReach, public);
+      expect(restarted.config, contains("Endpoint = $public"));
+    });
+  });
+
+  group("home's last known local address", () {
+    const wifi = IListConst(["192.168.1.40 wlan0#1"]);
+    const homeKey = "hub=";
+    const lan = "192.168.1.2:51820";
+    const public = "203.0.113.1:51820";
+    DateTime after(int seconds) => start.add(Duration(seconds: seconds));
+    KeptHub listed(Duration ago) => KeptHub(
+      listedAt: start.subtract(ago),
+      candidates: const IListConst([lan]),
+    );
+    Plan kept(IList<String> own, Duration ago) => planned(
+      own,
+      const [],
+    ).movedHub(public).cameUp(start).remembered(listed(ago)).sited(own, start);
+    final base = kept(wifi, const Duration(days: 3));
+    final answered = {homeKey: after(5).millisecondsSinceEpoch};
+
+    test("is tried only after 180 s of silence", () {
+      expect(base.hubReach, public);
+      final working = base.routed(answered, after(6));
+      expect(working.hubReach, public);
+      expect(working.ladderDue(after(6)), after(185));
+      expect(working.routed(answered, after(184)).hubReach, public);
+      final tried = working.routed(answered, after(185));
+      expect(tried.hubReach, lan);
+      expect(tried.config, contains("Endpoint = $lan"));
+      expect(
+        tried.changesFrom(working),
+        contains(
+          "home silent for 180 s: trying home's last known address $lan "
+          "(listed 3 days ago)",
+        ),
+      );
+    });
+
+    test("waits 180 s from the tunnel coming up when home never answered", () {
+      expect(base.routed(const {}, after(179)).hubReach, public);
+      expect(base.routed(const {}, after(180)).hubReach, lan);
+      final again = base.routed(const {}, after(100)).cameUp(after(100));
+      expect(again.routed(const {}, after(279)).hubReach, public);
+      expect(again.routed(const {}, after(280)).hubReach, lan);
+    });
+
+    test("a fresh one is still tried first", () {
+      expect(kept(wifi, const Duration(minutes: 1)).hubReach, lan);
+    });
+
+    test("is a rung of ten seconds and stays silent on its network", () {
+      final tried = base.routed(const {}, after(180));
+      expect(tried.routed(const {}, after(189)).hubReach, lan);
+      final silent = tried.routed(const {}, after(191));
+      expect(silent.hubReach, public);
+      expect(silent.hubSilent.keys, const [lan]);
+      expect(silent.routed(const {}, after(300)).hubReach, public);
+      expect(silent.ladderDue(after(300)), isNull);
+      expect(
+        silent
+            .moved(
+              wifi,
+              const IListConst(["192.168.1.40 wlan0#1", "10.20.0.22 utun4#1"]),
+              after(320),
+            )
+            .plan
+            .hubReach,
+        public,
+      );
+    });
+
+    test("is no rung off its network", () {
+      final elsewhere = kept(
+        const IListConst(["10.120.7.3 wlan0#1"]),
+        const Duration(days: 3),
+      );
+      expect(elsewhere.routed(const {}, after(600)).hubReach, public);
+      expect(elsewhere.ladderDue(after(600)), isNull);
+    });
+
+    test("is never tried after 30 days", () {
+      final stale = kept(wifi, const Duration(days: 30, seconds: 1));
+      expect(stale.routed(const {}, after(600)).hubReach, public);
+      expect(stale.ladderDue(after(600)), isNull);
+      final month = kept(wifi, const Duration(days: 29));
+      expect(month.routed(const {}, after(600)).hubReach, lan);
+    });
+  });
+
   test("a neighbour home sees at a new address goes through home at once", () {
     final before = settled(planned(home, [laptop]), {laptopKey: heard});
     expect(before.direct, contains(laptopKey));
@@ -410,6 +598,7 @@ void main() {
       candidates: null,
       starts: null,
       hubCandidates: null,
+      hubListedAt: null,
       homeHeard: null,
       services: null,
       hubName: null,
@@ -445,6 +634,7 @@ void main() {
         },
         starts: null,
         hubCandidates: null,
+        hubListedAt: null,
         homeHeard: null,
         services: null,
         hubName: null,
@@ -484,6 +674,7 @@ void main() {
       },
       starts: null,
       hubCandidates: null,
+      hubListedAt: null,
       homeHeard: null,
       services: null,
       hubName: null,
@@ -511,7 +702,7 @@ void main() {
     final now = start.add(const Duration(seconds: 30));
     final after = before.unconfirmed(serverKey, now);
     expect(after.direct, isEmpty);
-    expect(after.config, isNot(contains("AllowedIPs = 10.66.0.2/32")));
+    expect(after.config, isNot(contains("AllowedIPs = 10.20.0.2/32")));
     expect(
       after.routed({
         serverKey: heard,

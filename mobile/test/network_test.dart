@@ -13,10 +13,13 @@ import "package:island/island/edge.dart";
 import "package:island/island/keeper.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/held.dart";
+import "package:island/island/model/kept_hub.dart";
 import "package:island/island/model/network.dart";
+import "package:island/island/model/plan.dart";
 import "package:island/join/model/invitation.dart";
 import "package:island/join/model/joining.dart";
 import "package:island/lock/model/roster_check.dart";
+import "package:island/members/store/calls.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 final class _Signatures implements TunnelPlatform {
@@ -73,9 +76,9 @@ Map<String, Object?> _vector() {
         "-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n"
         "-----END CERTIFICATE-----\n",
     "hubKey": "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=",
-    "hubAddress": "10.66.0.1",
+    "hubAddress": "10.20.0.1",
     "edgeKey": "mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8=",
-    "edgeAddress": "10.66.0.3",
+    "edgeAddress": "10.20.0.3",
     "edgeName": "edge",
     "edgePort": 51820,
     "prefix": 24,
@@ -85,12 +88,12 @@ Map<String, Object?> _vector() {
       "ed25519": _base64(32, (at) => at + 1),
       "mlDsa": _base64(1952, (at) => at * 3),
     },
-    "poolFirst": "10.66.0.10",
-    "poolLast": "10.66.0.200",
+    "poolFirst": "10.20.0.10",
+    "poolLast": "10.20.0.200",
     "machines": [
       {
         "name": "server",
-        "address": "10.66.0.2",
+        "address": "10.20.0.2",
         "publicKey": "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=",
       },
     ],
@@ -115,7 +118,7 @@ Map<String, Object?> _vector() {
   };
 }
 
-const _digest = "hxutZjEsgUsnQwTZjcWltcruE3zIaDQDqFg6wBzw1qU";
+const _digest = "zltGngqLv2bPswvatkQA1-CG0VDTcz7yzrNKIAv2Mqs";
 const _code = "00112233445566778899aabbccddeeff0011223344556677";
 const _invite =
     "island:enrol?code=$_code&edge=203.0.113.10%3A7443&network=$_digest";
@@ -157,9 +160,9 @@ void main() {
       at.copyWith(port: 7444),
       at.copyWith(certificate: ""),
       at.copyWith(hubKey: "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao="),
-      at.copyWith(hubAddress: "10.66.0.4"),
+      at.copyWith(hubAddress: "10.20.0.4"),
       at.copyWith(edgeKey: "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao="),
-      at.copyWith(edgeAddress: "10.66.0.5"),
+      at.copyWith(edgeAddress: "10.20.0.5"),
       at.copyWith(edgeName: "rented"),
       at.copyWith(edgePort: 51821),
       at.copyWith(prefix: 16),
@@ -171,8 +174,8 @@ void main() {
       at.copyWith(
         hubSigning: at.hubSigning.copyWith(mlDsa: _base64(1952, (at) => at)),
       ),
-      at.copyWith(poolFirst: "10.66.0.11"),
-      at.copyWith(poolLast: "10.66.0.201"),
+      at.copyWith(poolFirst: "10.20.0.11"),
+      at.copyWith(poolLast: "10.20.0.201"),
       at.copyWith(machines: const IListConst([])),
       at.copyWith(lockKeys: at.lockKeys.removeAt(1)),
       at.copyWith(minRosterVersion: 4),
@@ -237,7 +240,7 @@ void main() {
       "a build with a deployment seeds it and leaves membership alone",
       () async {
         final membership = base64Encode(
-          Membership(address: "10.66.0.20").writeToBuffer(),
+          Membership(address: "10.20.0.20").writeToBuffer(),
         );
         FlutterSecureStorage.setMockInitialValues({
           "island.private-key": "private",
@@ -249,7 +252,7 @@ void main() {
         final kept = await const Keeper().read();
         expect(kept, isA<HeldMember>());
         expect((kept as HeldMember).privateKey, "private");
-        expect(kept.membership.address, "10.66.0.20");
+        expect(kept.membership.address, "10.20.0.20");
       },
     );
 
@@ -366,7 +369,7 @@ void main() {
     final laptop = start.genesis.last;
     const nas = MachinePin(
       name: "nas",
-      address: "10.66.0.5",
+      address: "10.20.0.5",
       publicKey: "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k=",
     );
     final next = start
@@ -384,7 +387,7 @@ void main() {
     setUp(() => IslandTunnel.platform = _Signatures());
 
     test("reads in plain words and names the one it replaces", () {
-      expect(start.changesTo(next), ["Adds machine nas · 10.66.0.5"]);
+      expect(start.changesTo(next), ["Adds machine nas · 10.20.0.5"]);
       expect(DeploymentNetwork.decoded(next.encoded), next);
       expect(next.sameContent(next.content), isTrue);
       expect(next.content.encoded, isNot(next.encoded));
@@ -504,7 +507,7 @@ void main() {
     final owner = Admitted(
       name: "phone",
       publicKey: "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k=",
-      address: "10.66.0.11",
+      address: "10.20.0.11",
     );
     final own = _base64(32, (at) => at * 31 + 1);
     final first = _signed(
@@ -530,7 +533,7 @@ void main() {
         lockKeys: [...bare.genesis, recovery],
         members: [
           owner,
-          Admitted(name: "guest", publicKey: own, address: "10.66.0.30"),
+          Admitted(name: "guest", publicKey: own, address: "10.20.0.30"),
         ],
         previous: SignedRosterCheck.digest(recovering.roster),
       ),
@@ -558,7 +561,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({
         "island.private-key": own,
         "island.membership": base64Encode(
-          Membership(address: "10.66.0.30").writeToBuffer(),
+          Membership(address: "10.20.0.30").writeToBuffer(),
         ),
         "island.edge-base": "base",
       });
@@ -580,6 +583,125 @@ void main() {
       await settled.timeout(const Duration(seconds: 10));
       expect(scope.read(trusted)?.roster.version, Int64(4));
       expect((await const Keeper().roster())?.roster, admitting.roster);
+    });
+
+    Future<SignedRoster> walked(
+      List<SignedRoster> history, {
+      SignedRoster? from,
+      SignedRoster? to,
+    }) => IslandCalls.walked(
+      from: from,
+      to: to ?? history.last,
+      history: (after) async => [
+        for (final signed in history)
+          if (Roster.fromBuffer(signed.roster).version > after) signed,
+      ],
+      verifies: (signed, current) async =>
+          await signed.verified(
+            current: current,
+            deployment: start,
+            tunnel: tunnel,
+          ) !=
+          null,
+    );
+
+    test("a member call walks home's history from what it trusts", () async {
+      expect(
+        (await walked([first, recovering, admitting])).roster,
+        admitting.roster,
+      );
+      expect(
+        (await walked([first, recovering, admitting], from: recovering)).roster,
+        admitting.roster,
+      );
+      expect(await walked([first], from: first), first);
+    });
+
+    test("a member call refuses a link it cannot verify", () async {
+      final forged = _signed(
+        Roster.fromBuffer(recovering.roster)..lockKeys.removeLast(),
+        [phone],
+      );
+      final skipped = _signed(
+        Roster.fromBuffer(admitting.roster)..version = Int64(5),
+        [phone],
+      );
+      await expectLater(
+        walked([first, forged, admitting]),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        walked([first, recovering, skipped]),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test("a member call never goes back to an older roster", () async {
+      await expectLater(
+        walked([first, recovering], from: admitting, to: recovering),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
+  group("home's kept candidates", () {
+    setUp(() {
+      Keeper.store = const DeviceStore();
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+    final listedAt = DateTime.utc(2026, 12, 6, 9, 30);
+    final kept = KeptHub(
+      listedAt: listedAt,
+      candidates: const IListConst(["192.168.1.2:51820", "[fd00::2]:51820"]),
+    );
+
+    test("are read back after a restart", () async {
+      await const Keeper().keepHubCandidates(kept);
+      final read = await const Keeper().hubCandidates();
+      expect(read, kept);
+      final local = DateTime(2026, 12, 6, 10, 30);
+      await const Keeper().keepHubCandidates(kept.copyWith(listedAt: local));
+      final zoned = (await const Keeper().hubCandidates())!.listedAt;
+      expect(zoned.isUtc, isTrue);
+      expect(zoned.isAtSameMomentAs(local), isTrue);
+      const wifi = IListConst(["192.168.1.40 wlan0#1"]);
+      final up = listedAt.add(const Duration(days: 2));
+      final afresh = const Plan(
+        privateKey: "private=",
+        address: "10.20.0.22",
+        prefix: 24,
+        dns: "10.20.0.1",
+        hub: Side(
+          publicKey: "hub=",
+          presharedKey: "",
+          allowedIps: IListConst(["10.20.0.0/24"]),
+          endpoint: "203.0.113.1:51820",
+        ),
+        edge: Side(
+          publicKey: "edge=",
+          presharedKey: "",
+          allowedIps: IListConst(["10.20.0.3/32"]),
+        ),
+      ).cameUp(up).remembered(read).sited(wifi, up);
+      expect(afresh.hubReach, "203.0.113.1:51820");
+      expect(
+        afresh.routed(const {}, up.add(const Duration(seconds: 180))).hubReach,
+        "192.168.1.2:51820",
+      );
+    });
+
+    test("a directory listing none clears them", () async {
+      await const Keeper().keepHubCandidates(kept);
+      await const Keeper().keepHubCandidates(
+        KeptHub(listedAt: listedAt.add(const Duration(minutes: 1))),
+      );
+      expect(await const Keeper().hubCandidates(), isNull);
+    });
+
+    test("leaving the island deletes them", () async {
+      await const Keeper().keepHubCandidates(kept);
+      await const Keeper().forget();
+      expect(await const Keeper().hubCandidates(), isNull);
     });
   });
 }

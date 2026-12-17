@@ -137,6 +137,17 @@ extension CallTag on String {
   }
 }
 
+extension RejoinProof on String {
+  List<int> rejoinProof(String publicKey, int issued) =>
+      Hmac(sha256, base64Decode(this)).convert([
+        ...utf8.encode("island/v1 rejoin"),
+        0,
+        ...utf8.encode(publicKey),
+        0,
+        ...utf8.encode("$issued"),
+      ]).bytes;
+}
+
 extension ThrowawayKey on Random {
   String get throwawayKey =>
       base64Encode(List.generate(32, (_) => nextInt(256)));

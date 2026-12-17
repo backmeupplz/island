@@ -142,13 +142,13 @@ vectorJson =
     T.concat
       [ "{\"host\":\"203.0.113.10\",\"port\":7443,"
       , "\"certificate\":\"-----BEGIN CERTIFICATE-----\\n" <> T.intercalate "\\n" (T.chunksOf 64 (base64 (sequenceOf 100 (* 7)))) <> "\\n-----END CERTIFICATE-----\\n\","
-      , "\"hubKey\":\"wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=\",\"hubAddress\":\"10.66.0.1\","
-      , "\"edgeKey\":\"mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8=\",\"edgeAddress\":\"10.66.0.3\",\"edgeName\":\"edge\","
+      , "\"hubKey\":\"wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=\",\"hubAddress\":\"10.20.0.1\","
+      , "\"edgeKey\":\"mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8=\",\"edgeAddress\":\"10.20.0.3\",\"edgeName\":\"edge\","
       , "\"edgePort\":51820,\"prefix\":24,\"coordinatorPort\":7400,"
       , "\"edgeKem\":\"" <> base64 (sequenceOf 1184 id) <> "\","
       , "\"hubSigning\":{\"ed25519\":\"" <> base64 (sequenceOf 32 (+ 1)) <> "\",\"mlDsa\":\"" <> base64 (sequenceOf 1952 (* 3)) <> "\"},"
-      , "\"poolFirst\":\"10.66.0.10\",\"poolLast\":\"10.66.0.200\","
-      , "\"machines\":[{\"name\":\"server\",\"address\":\"10.66.0.2\",\"publicKey\":\"bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=\"}],"
+      , "\"poolFirst\":\"10.20.0.10\",\"poolLast\":\"10.20.0.200\","
+      , "\"machines\":[{\"name\":\"server\",\"address\":\"10.20.0.2\",\"publicKey\":\"bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=\"}],"
       , "\"lockKeys\":[{\"name\":\"phone\",\"ed25519\":\"" <> base64 (sequenceOf 32 (* 5)) <> "\",\"mlDsa\":\"" <> base64 (sequenceOf 1952 (* 11)) <> "\"},"
       , "{\"name\":\"recovery\",\"ed25519\":\"" <> base64 (sequenceOf 32 (* 13)) <> "\",\"mlDsa\":\"" <> base64 (sequenceOf 1952 (* 17)) <> "\",\"recovery\":true}],"
       , "\"minRosterVersion\":3,"
@@ -162,10 +162,10 @@ prop_the_shared_vector_has_its_digest = withTests 1 $ property do
   network <- evalEither (fromDeployment vectorJson)
   let bytes = encodeNetwork network
   ByteString.length bytes === 7568
-  Base16.encode (networkDigest bytes) === "871bad66312c814b274304d98dc5a5b5caee137cc8683403a8583ac01cf0d6a5"
+  Base16.encode (networkDigest bytes) === "ce5b469e0a8bbf66cfb30bdab64400d7e086d150d3733ef2ceb34a200bf632ab"
   Base16.encode (requestToken "00112233445566778899aabbccddeeff0011223344556677") === "41cce86e7ddfda8770fcdc7553927b3172036b7b8a85fba9142873a8ae98e1b4"
   renderInvite Invite{code = "00112233445566778899aabbccddeeff0011223344556677", host = network.host, port = network.port, digest = networkDigest bytes}
-    === "island:enrol?code=00112233445566778899aabbccddeeff0011223344556677&edge=203.0.113.10%3A7443&network=hxutZjEsgUsnQwTZjcWltcruE3zIaDQDqFg6wBzw1qU"
+    === "island:enrol?code=00112233445566778899aabbccddeeff0011223344556677&edge=203.0.113.10%3A7443&network=zltGngqLv2bPswvatkQA1-CG0VDTcz7yzrNKIAv2Mqs"
   fmap (.deliverPort) (decodeNetwork bytes) === Right 740
 
 prop_a_later_version_names_the_one_it_replaces :: Property
@@ -180,8 +180,8 @@ prop_a_later_version_names_the_one_it_replaces = withTests 50 $ property do
 prop_changes_read_in_plain_words :: Property
 prop_changes_read_in_plain_words = withTests 1 $ property do
   network <- evalEither (fromDeployment vectorJson)
-  let nas = NetworkMachine{name = "nas", address = "10.66.0.5", publicKey = "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k="}
+  let nas = NetworkMachine{name = "nas", address = "10.20.0.5", publicKey = "CwiFBZYYBrpEkbg+y57uF2+NAnEz9j2qPQRpnNs4+7k="}
   changesBetween network network === []
-  changesBetween network network{machines = network.machines <> [nas]} === ["Adds machine nas · 10.66.0.5"]
+  changesBetween network network{machines = network.machines <> [nas]} === ["Adds machine nas · 10.20.0.5"]
   changesBetween network network{certificate = "other"} === ["Replaces the edge's certificate"]
   changesBetween network network{hubSigning = LockPublic{ed25519 = flipped network.hubSigning.ed25519, mlDsa = network.hubSigning.mlDsa}} === ["Replaces home's directory key"]

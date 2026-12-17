@@ -12,7 +12,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     peculiar-rpc = {
-      url = "github:peculiar-systems/peculiar-rpc";
+      url = "github:peculiar-systems/peculiar-rpc/privileged-source-port";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.core-flake.follows = "core-flake";
       inputs.ai-haskell-linter.follows = "ai-haskell-linter";
@@ -50,10 +50,10 @@
         ./nix/vm-test.nix
         ./nix/lan-vm-test.nix
         ./nix/tunneld-vm-test.nix
+        ./nix/ssh-vm-test.nix
         ./nix/android.nix
         ./nix/macos.nix
         ./nix/release.nix
-        ./nix/seed-cache.nix
         ./nix/linux-app.nix
       ];
 

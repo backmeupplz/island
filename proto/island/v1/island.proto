@@ -121,6 +121,62 @@ service Hub {
   // declares, never the edge, and never relayed by it, so the edge does not
   // learn anyone's local network.
   rpc Directory(HubDirectoryRequest) returns (HubDirectoryResponse);
+
+  // The same directory as a stream, for the same callers: signed and sent at
+  // once, again the moment anything in it changes for the caller (a
+  // partner's endpoint or candidates, a link alive or silent, the roster's
+  // version, home's public address, services, the log drain), and every 20 s
+  // whether or not anything changed, so a quiet stream means home is gone and
+  // no directory ages out. The caller opens it again on every network event,
+  // with its new candidates.
+  rpc WatchDirectory(WatchDirectoryRequest) returns (stream WatchDirectoryResponse);
+
+  // Signs an SSH certificate for the public key the caller generated itself.
+  // The caller is known only by the island address its tunnel authenticated:
+  // a member by its roster name, a machine by the name the hub's
+  // configuration gives it. A user certificate names that one principal; a
+  // host certificate, for machines alone, names the machine's name, its name
+  // under the island's domain and its island address.
+  rpc Certify(CertifyRequest) returns (CertifyResponse);
+
+  // The key revocation list of every unexpired certificate the hub issued to
+  // a holder that has since left the island or changed its name, for sshd's
+  // RevokedKeys and ssh's RevokedHostKeys.
+  rpc Revoked(RevokedRequest) returns (RevokedResponse);
+}
+
+enum CertificateKind {
+  CERTIFICATE_KIND_UNSPECIFIED = 0;
+  CERTIFICATE_KIND_USER = 1;
+  CERTIFICATE_KIND_HOST = 2;
+}
+
+message CertifyRequest {
+  // An OpenSSH ed25519 public key, `ssh-ed25519 <base64>`.
+  string public_key = 1;
+  CertificateKind kind = 2;
+}
+
+message CertifyResponse {
+  // The OpenSSH certificate, `ssh-ed25519-cert-v01@openssh.com <base64>`.
+  string certificate = 1;
+  // The island's certificate authority, `ssh-ed25519 <base64>`.
+  string authority = 2;
+  // Every name and address a host certificate names, for the client's
+  // `@cert-authority` line and the hosts its configuration applies to.
+  repeated string hosts = 3;
+  // Unix seconds.
+  uint64 valid_after = 4;
+  uint64 valid_before = 5;
+}
+
+message RevokedRequest {}
+
+message RevokedResponse {
+  // A KRL in OpenSSH's own format, made by ssh-keygen.
+  bytes krl = 1;
+  string authority = 2;
+  repeated string hosts = 3;
 }
 
 // Served by a machine that takes part in direct links, on its island address
@@ -151,6 +207,16 @@ message HubDirectoryRequest {
 }
 
 message HubDirectoryResponse {
+  SignedDirectory directory = 1;
+}
+
+// The fields of HubDirectoryRequest, under the stream's own name.
+message WatchDirectoryRequest {
+  repeated Candidate candidates = 1;
+  bytes start = 2;
+}
+
+message WatchDirectoryResponse {
   SignedDirectory directory = 1;
 }
 
@@ -197,7 +263,23 @@ service Enrolment {
   // the request carries is open; the device takes it only when its digest is
   // the one the invitation names.
   rpc Network(NetworkRequest) returns (NetworkResponse);
+
+  // An enrolled member that woke, changed network or started its tunnel puts
+  // its edge link back on its base key: the edge does the same at once.
+  // Refused unless the proof checks, issued_unix is within 60 s of the edge's
+  // clock and later than the last rejoin the edge took from that member.
+  rpc Rejoin(RejoinRequest) returns (RejoinResponse);
 }
+
+message RejoinRequest {
+  string public_key = 1;
+  int64 issued_unix = 2;
+  // HMAC-SHA256 under the member's edge base key over "island/v1 rejoin",
+  // a zero byte, the public key, a zero byte and issued_unix in decimal.
+  bytes proof = 3;
+}
+
+message RejoinResponse {}
 
 message NetworkRequest {
   // SHA-256 over "island/v1 network request", a zero byte and the
@@ -344,6 +426,17 @@ message Directory {
   repeated Candidate hub_candidates = 8;
   repeated Service services = 9;
   string hub_name = 10;
+  // Where members send their logs; only in the directory the hub serves
+  // itself.
+  LogDrain log_drain = 11;
+}
+
+message LogDrain {
+  string url = 1;
+  // The drain's X25519 key, 32 bytes, and its ML-KEM-768 encapsulation key,
+  // 1184 bytes.
+  bytes x25519_public_key = 2;
+  bytes kem_public_key = 3;
 }
 
 message Service {
@@ -416,6 +509,9 @@ message WatchPeersResponse {
   // The lowest roster version the edge holds, zero when it holds none, so the
   // hub's agent hands it the older ones it lacks.
   uint64 earliest = 4;
+  // Where the edge sees home's packets come from, so home's agent asks for
+  // its public address the moment that changes.
+  WatchHubResponse hub = 5;
 }
 
 message InviteRequest {
@@ -639,4 +735,28 @@ message Endpoint {
   // What this peer carries: the island's subnet for the hub, the edge's island
   // address alone for the edge.
   repeated string allowed_ips = 5;
+}
+
+// Served by the hub's log drain behind its public name, to anyone: a batch
+// counts only when it opens under the WireGuard key of a member.
+service Logs {
+  rpc Ship(ShipRequest) returns (ShipResponse);
+}
+
+// A LogBatch sealed with ChaCha20-Poly1305, a random nonce first, under the
+// key HKDF-SHA256 derives from the ML-KEM secret of `kem_ciphertext` followed
+// by the X25519 agreement of the member's WireGuard key and the drain's, with
+// "island/v1 log ", then the member's public key, as its info. The request
+// does not name the member: the drain finds it by the key the batch opens
+// under.
+message ShipRequest {
+  bytes kem_ciphertext = 1;
+  bytes sealed = 2;
+}
+
+message ShipResponse {}
+
+// Lines as the member's log keeps them, each starting with its time.
+message LogBatch {
+  repeated string lines = 1;
 }

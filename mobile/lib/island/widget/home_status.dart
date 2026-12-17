@@ -112,6 +112,10 @@ extension on StatusRunning {
       retryAt,
     ).difference(DateTime.now()).inSeconds;
     if (attempt > 0 && failure != null) {
+      if (retryAt == 0) {
+        return "island could not start it. It tries again when the network "
+            "changes or the device wakes.";
+      }
       return wait > 0
           ? "island could not start it. It tries again in $wait s."
           : "island could not start it and tries again in a moment.";

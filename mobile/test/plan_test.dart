@@ -2,7 +2,6 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:island/follow/directory.dart";
-import "package:island/follow/model/rotation.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/plan.dart";
@@ -18,21 +17,21 @@ void main() {
     port: 7443,
     certificate: "",
     hubKey: hubKey,
-    hubAddress: "10.66.0.1",
+    hubAddress: "10.20.0.1",
     edgeKey: edgeKey,
-    edgeAddress: "10.66.0.3",
+    edgeAddress: "10.20.0.3",
     edgePort: 51820,
     prefix: 24,
     coordinatorPort: 7400,
     edgeKem: "",
     hubSigning: HubSigning(ed25519: "", mlDsa: ""),
-    poolFirst: "10.66.0.20",
-    poolLast: "10.66.0.99",
+    poolFirst: "10.20.0.20",
+    poolLast: "10.20.0.99",
   );
   final membership = Membership(
-    address: "10.66.0.20",
+    address: "10.20.0.20",
     prefix: 24,
-    dns: "10.66.0.1",
+    dns: "10.20.0.1",
     hub: Endpoint(
       publicKey: "edge-says-this-is-the-hub=",
       presharedKey: psk,
@@ -47,27 +46,27 @@ void main() {
       port: 51820,
       allowedIps: ["0.0.0.0/0"],
     ),
-    coordinator: "10.66.0.3:7400",
+    coordinator: "10.20.0.3:7400",
   );
   final plan = membership.plan("private=", at)!;
   final laptop = Neighbour(
     name: "laptop",
-    address: "10.66.0.21",
+    address: "10.20.0.21",
     publicKey: laptopKey,
     host: "198.51.100.7",
     port: 40000,
   );
   final roster = Roster(
     members: [
-      Admitted(name: "laptop", publicKey: laptopKey, address: "10.66.0.21"),
+      Admitted(name: "laptop", publicKey: laptopKey, address: "10.20.0.21"),
     ],
   );
 
   test("keys, routes and the edge's endpoint come from the build", () {
     expect(plan.config, contains("PublicKey = $hubKey"));
     expect(plan.config, isNot(contains("edge-says-this-is-the-hub=")));
-    expect(plan.config, contains("AllowedIPs = 10.66.0.0/24"));
-    expect(plan.config, contains("AllowedIPs = 10.66.0.3/32"));
+    expect(plan.config, contains("AllowedIPs = 10.20.0.0/24"));
+    expect(plan.config, contains("AllowedIPs = 10.20.0.3/32"));
     expect(plan.config, isNot(contains("0.0.0.0/0")));
     expect(plan.config, contains("Endpoint = 203.0.113.3:51820"));
     expect(plan.config, isNot(contains("198.51.100.1")));
@@ -92,6 +91,7 @@ void main() {
     candidates: null,
     starts: null,
     hubCandidates: null,
+    hubListedAt: null,
     homeHeard: null,
     services: null,
     hubName: null,
@@ -110,8 +110,8 @@ void main() {
 
   test("DNS comes from the build, not the edge", () {
     expect(
-      (membership.deepCopy()..dns = "10.66.0.3").plan("p=", at)!.config,
-      contains("DNS = 10.66.0.1"),
+      (membership.deepCopy()..dns = "10.20.0.3").plan("p=", at)!.config,
+      contains("DNS = 10.20.0.1"),
     );
   });
 
@@ -121,22 +121,22 @@ void main() {
       port: 7443,
       certificate: "",
       hubKey: hubKey,
-      hubAddress: "10.66.0.1",
+      hubAddress: "10.20.0.1",
       edgeKey: edgeKey,
-      edgeAddress: "10.66.0.3",
+      edgeAddress: "10.20.0.3",
       edgePort: 51820,
       prefix: 24,
       coordinatorPort: 7400,
       edgeKem: "",
       hubSigning: HubSigning(ed25519: "", mlDsa: ""),
-      poolFirst: "10.66.0.20",
-      poolLast: "10.66.0.99",
+      poolFirst: "10.20.0.20",
+      poolLast: "10.20.0.99",
       lockKeys: IListConst([LockPin(name: "laptop", ed25519: "", mlDsa: "")]),
     );
     expect(laptop.fellow(roster, locked), isNotNull);
     expect(laptop.fellow(null, locked), isNull);
     expect(
-      (laptop.deepCopy()..address = "10.66.0.22").fellow(roster, locked),
+      (laptop.deepCopy()..address = "10.20.0.22").fellow(roster, locked),
       isNull,
     );
     expect(
@@ -183,13 +183,13 @@ void main() {
         .rekeyedFellow(laptopKey, psk)
         .located(seen({laptopKey: "198.51.100.8:40000"}));
     final now = DateTime(2026, 11, 26, 12);
-    expect(met.config, isNot(contains("10.66.0.21/32")));
+    expect(met.config, isNot(contains("10.20.0.21/32")));
     final fresh = met.routed({
       laptopKey: now
           .subtract(const Duration(seconds: 30))
           .millisecondsSinceEpoch,
     }, now);
-    expect(fresh.config, contains("AllowedIPs = 10.66.0.21/32"));
+    expect(fresh.config, contains("AllowedIPs = 10.20.0.21/32"));
     final stale = met.routed({
       laptopKey: now
           .subtract(const Duration(minutes: 5))
@@ -223,15 +223,6 @@ void main() {
         .request(name: "Phone", publicKey: "key=");
     expect(request.pin, "0427");
     expect(request.hasCode(), isFalse);
-  });
-
-  test("a silent link to the edge cycles through every key it might hold", () {
-    final now = DateTime(2026, 11, 27);
-    final first = const Rotation(fallback: "old").cycled("new", "base", now);
-    expect(first.key, "old");
-    final second = first.next.cycled("old", "base", now);
-    expect(second.key, "base");
-    expect(second.next.cycled("base", "base", now).key, "new");
   });
 
   test("an apply says what changed, never a key", () {

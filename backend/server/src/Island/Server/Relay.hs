@@ -4,16 +4,20 @@ module Island.Server.Relay
   , offersFor
   ) where
 
-import Control.Concurrent.STM (STM, atomically, check, modifyTVar', newEmptyTMVarIO, orElse, readTVar, readTVarIO, registerDelay, takeTMVar, tryPutTMVar)
-import Control.Monad (unless, void)
+import Control.Concurrent.STM (STM, TMVar, atomically, check, modifyTVar', newEmptyTMVarIO, orElse, readTVar, readTVarIO, registerDelay, takeTMVar, tryPutTMVar, writeTVar)
+import Control.Exception (bracket)
+import Control.Monad (unless, void, when)
 import Data.ByteString qualified as ByteString
+import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Authority (Caller (..))
 import Island.Core.Mesh (pairAllowed)
+import Island.Core.Offers (place)
 import Island.Server.Caller (limitedKeys)
 import Island.Server.Config (Coordinator (..), Machine (..))
 import Island.Server.Edge (Edge (..), Offer (..))
@@ -43,11 +47,20 @@ pairWith edge context request = do
   unless (ByteString.length (request ^. #kemPublicKey) == publicKeyLength) (Rpc.throwRpc Rpc.InvalidArgument "the key is not an ML-KEM-768 encapsulation key")
   offer <- edge.random.rotation
   answer <- newEmptyTMVarIO
-  atomically (modifyTVar' edge.offers (Map.insert offer Offer{offer, from = me, to = peer, kemPublic = request ^. #kemPublicKey, proof = ByteString.take 32 (request ^. #proof), issued = request ^. #issuedUnix, answer}))
-  timer <- registerDelay answerWithin
-  answered <- atomically ((Just <$> takeTMVar answer) `orElse` (Nothing <$ (readTVar timer >>= check)))
-  atomically (modifyTVar' edge.offers (Map.delete offer))
+  let held = Offer{offer, from = me, to = peer, kemPublic = request ^. #kemPublicKey, proof = ByteString.take 32 (request ^. #proof), issued = request ^. #issuedUnix, answer}
+      placing = atomically do
+        placed <- place offer held <$> readTVar edge.offers
+        traverse_ (writeTVar edge.offers) placed
+        pure (isJust placed)
+      withdrawing placed = when placed (atomically (modifyTVar' edge.offers (Map.delete offer)))
+      waiting placed = if placed then awaitAnswer answer else Rpc.throwRpc Rpc.Unavailable "the offer's number is taken; offer again"
+  answered <- bracket placing withdrawing waiting
   maybe (Rpc.throwRpc Rpc.Unavailable "the other side did not answer") (\reply -> pure (defMessage & #kemCiphertext .~ reply ^. #kemCiphertext & #proof .~ reply ^. #proof & #ed25519Signature .~ reply ^. #ed25519Signature & #mlDsaSignature .~ reply ^. #mlDsaSignature)) answered
+
+awaitAnswer :: TMVar Wire.AnswerRequest -> IO (Maybe Wire.AnswerRequest)
+awaitAnswer answer = do
+  timer <- registerDelay answerWithin
+  atomically ((Just <$> takeTMVar answer) `orElse` (Nothing <$ (readTVar timer >>= check)))
 
 answerWith :: Edge -> Rpc.Context -> Wire.AnswerRequest -> IO Wire.AnswerResponse
 answerWith edge context request = do

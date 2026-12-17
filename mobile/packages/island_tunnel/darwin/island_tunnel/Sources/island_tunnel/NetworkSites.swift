@@ -41,6 +41,7 @@ final class NetworkSites {
             publish(sites)
         }
         pending = work
+        // Clock 6 of docs/reactive.md: a burst of path changes settles once.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle, execute: work)
     }
 

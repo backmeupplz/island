@@ -93,7 +93,7 @@ pairs re-key, though never the keys.
 ## Quick start
 
 You need two Linux machines: a **hub** at home (with UDP port 51820 forwarded
-to it) and an **edge** with a public address. The examples use `10.66.0.0/24`
+to it) and an **edge** with a public address. The examples use `10.20.0.0/24`
 for the island and `203.0.113.10` for the edge; pick your own.
 
 ### NixOS
@@ -117,11 +117,11 @@ On the edge:
 ```nix
 services.island.coordinator = {
   enable = true;
-  hub = { address = "10.66.0.1"; publicKey = "<hub public key>"; };
-  edge = { address = "10.66.0.3"; publicKey = "<edge public key>"; };
+  hub = { address = "10.20.0.1"; publicKey = "<hub public key>"; };
+  edge = { address = "10.20.0.3"; publicKey = "<edge public key>"; };
   edgeHost = "203.0.113.10";
-  pool = { first = "10.66.0.10"; last = "10.66.0.200"; };
-  dns = "10.66.0.1";
+  pool = { first = "10.20.0.10"; last = "10.20.0.200"; };
+  dns = "10.20.0.1";
   hubPresharedKeyFile = "/etc/island/link.psk";
 };
 ```
@@ -131,10 +131,10 @@ On the hub:
 ```nix
 services.island.agent = {
   enable = true;
-  coordinator = "10.66.0.3";
-  hubAddress = "10.66.0.1";
-  edge = { address = "10.66.0.3"; publicKey = "<edge public key>"; };
-  pool = { first = "10.66.0.10"; last = "10.66.0.200"; };
+  coordinator = "10.20.0.3";
+  hubAddress = "10.20.0.1";
+  edge = { address = "10.20.0.3"; publicKey = "<edge public key>"; };
+  pool = { first = "10.20.0.10"; last = "10.20.0.200"; };
   edgePresharedKeyFile = "/etc/island/link.psk";
 };
 ```
@@ -159,24 +159,24 @@ On the edge:
 
 ```sh
 sudo ./island-coordinator install \
-  --hub-address 10.66.0.1 --hub-key <hub public key> \
-  --edge-address 10.66.0.3 --edge-key <edge public key> --edge-host 203.0.113.10 \
-  --pool-first 10.66.0.10 --pool-last 10.66.0.200 --dns 10.66.0.1 \
+  --hub-address 10.20.0.1 --hub-key <hub public key> \
+  --edge-address 10.20.0.3 --edge-key <edge public key> --edge-host 203.0.113.10 \
+  --pool-first 10.20.0.10 --pool-last 10.20.0.200 --dns 10.20.0.1 \
   --hub-psk-file /etc/island/link.psk \
-  --tunnel-address 10.66.0.3/24 \
-  --peer key=<hub public key>,allowed=10.66.0.1/32,psk=/etc/island/link.psk
+  --tunnel-address 10.20.0.3/24 \
+  --peer key=<hub public key>,allowed=10.20.0.1/32,psk=/etc/island/link.psk
 ```
 
 On the hub:
 
 ```sh
 sudo ./island-agent install \
-  --coordinator 10.66.0.3 --hub-address 10.66.0.1 \
-  --edge-address 10.66.0.3 --edge-key <edge public key> \
-  --pool-first 10.66.0.10 --pool-last 10.66.0.200 \
-  --edge-psk-file /etc/island/link.psk --machine 10.66.0.3=<edge public key> \
-  --tunnel-address 10.66.0.1/24 \
-  --peer key=<edge public key>,allowed=10.66.0.3/32,endpoint=203.0.113.10:51820,psk=/etc/island/link.psk
+  --coordinator 10.20.0.3 --hub-address 10.20.0.1 \
+  --edge-address 10.20.0.3 --edge-key <edge public key> \
+  --pool-first 10.20.0.10 --pool-last 10.20.0.200 \
+  --edge-psk-file /etc/island/link.psk --machine 10.20.0.3=<edge public key> \
+  --tunnel-address 10.20.0.1/24 \
+  --peer key=<edge public key>,allowed=10.20.0.3/32,endpoint=203.0.113.10:51820,psk=/etc/island/link.psk
 ```
 
 The private keys live in `/etc/island/coordinator.key` and
@@ -206,6 +206,20 @@ edit the edge's `network` file and restart the coordinator: it offers the new
 version, and it takes effect on every device once two devices that can
 approve (or the recovery phrase) approve it on Your devices, or with
 `island network propose` and `approve`.
+
+### SSH from an Android phone
+
+The app keeps an island SSH certificate in Termux, so `ssh server` works
+there with nothing to confirm. Once, on the phone:
+
+1. Install Termux from F-Droid and run `pkg install openssh` in it.
+2. Add `allow-external-apps = true` to `~/.termux/termux.properties`.
+3. In Android's settings for island, allow "Run commands in Termux
+   environment".
+
+The key is made in Termux and never leaves it; the app renews the
+certificate by itself. Until the three steps are done, its home screen
+says which one is missing.
 
 ## Building the apps
 
@@ -320,7 +334,7 @@ does, besides allowing the network extension once. An earlier development
 build is replaced in place: the app removes its old VPN configuration and
 makes the new one, and keeps its keys, membership and lock key.
 
-CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-store --export` of the new `libwg-go` closure to a draft release and run the Seed cache workflow to push it to the island-vpn cache.
+CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, where it is pinned; after a Go bump the first run on `main` builds it on the GitHub runner, pushes it and pins it.
 
 | Path | What it is |
 | --- | --- |

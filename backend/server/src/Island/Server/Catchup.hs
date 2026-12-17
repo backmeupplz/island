@@ -5,8 +5,7 @@ module Island.Server.Catchup
   , movedFrom
   ) where
 
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (TVar, atomically, readTVarIO, writeTVar)
+import Control.Concurrent.STM (TVar, atomically, readTVar, readTVarIO, retry, writeTVar)
 import Control.Exception (throwIO)
 import Control.Monad (when)
 import Data.ByteString qualified as ByteString
@@ -49,12 +48,11 @@ catchUp trust journal (host, port) edge held =
     when (not (null batch) && and taken) (walk fetch)
 
 movedFrom :: TVar (Maybe Verified) -> ByteString.ByteString -> IO ByteString.ByteString
-movedFrom held current = do
-  threadDelay 5_000_000
-  next <- (>>= (.descriptor)) <$> readTVarIO held
+movedFrom held current = atomically do
+  next <- (>>= (.descriptor)) <$> readTVar held
   case next of
     Just bytes | fmap content (decodeNetwork bytes) /= fmap content (decodeNetwork current) -> pure bytes
-    _ -> movedFrom held current
+    _ -> retry
 
 pairDirectly :: (T.Text, Int) -> Wire.PairRequest -> IO Wire.PairResponse
 pairDirectly (host, port) offer = withHub host port \remote -> (^. #answer) <$> remote.pair (defMessage & #offer .~ offer)

@@ -92,8 +92,8 @@ prop_removing_a_peer_encodes_as_the_kernel_expects = withTests 1 $ property do
 
 prop_route_encodes_as_the_kernel_expects :: Property
 prop_route_encodes_as_the_kernel_expects = withTests 1 $ property do
-  replaceRoute 5 Allowed{address = V4 (ByteString.pack [10, 66, 0, 1]), prefix = 24}
-    === ByteString.pack [2, 24, 0, 0, 254, 3, 253, 1, 0, 0, 0, 0, 8, 0, 1, 0, 10, 66, 0, 0, 8, 0, 4, 0, 5, 0, 0, 0]
+  replaceRoute 5 Allowed{address = V4 (ByteString.pack [10, 20, 0, 1]), prefix = 24}
+    === ByteString.pack [2, 24, 0, 0, 254, 3, 253, 1, 0, 0, 0, 0, 8, 0, 1, 0, 10, 20, 0, 0, 8, 0, 4, 0, 5, 0, 0, 0]
 
 prop_kernel_replies_decode :: Property
 prop_kernel_replies_decode = withTests 1 $ property do
@@ -115,6 +115,6 @@ prop_addresses_render = withTests 1 $ property do
 prop_subnets_mask :: Property
 prop_subnets_mask = withTests 1 $ property do
   let v4 = V4 . ByteString.pack
-  (subnetOf Allowed{address = v4 [10, 66, 0, 3], prefix = 24}).address === v4 [10, 66, 0, 0]
-  (subnetOf Allowed{address = v4 [10, 66, 31, 3], prefix = 20}).address === v4 [10, 66, 16, 0]
-  (subnetOf Allowed{address = v4 [10, 66, 31, 3], prefix = 32}).address === v4 [10, 66, 31, 3]
+  (subnetOf Allowed{address = v4 [10, 20, 0, 3], prefix = 24}).address === v4 [10, 20, 0, 0]
+  (subnetOf Allowed{address = v4 [10, 20, 31, 3], prefix = 20}).address === v4 [10, 20, 16, 0]
+  (subnetOf Allowed{address = v4 [10, 20, 31, 3], prefix = 32}).address === v4 [10, 20, 31, 3]

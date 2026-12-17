@@ -5,6 +5,7 @@ import "package:crypto/crypto.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flutter/services.dart";
 import "package:grpc/grpc.dart";
+import "package:grpc/grpc_connection_interface.dart" show ClientChannelBase;
 import "package:island/gen/island/v1/island.pbgrpc.dart";
 import "package:island/island/keeper.dart";
 import "package:island/island/model/deployment.dart";
@@ -228,6 +229,89 @@ class Edge {
     }
   }
 
+  static Stream<SignedDirectory> watchDirectory(
+    Deployment at,
+    Iterable<String> candidates,
+    String start,
+  ) async* {
+    final channel = _hub(at);
+    try {
+      await for (final response in HubClient(channel).watchDirectory(
+        WatchDirectoryRequest(
+          start: base64Decode(start),
+          candidates: [
+            for (final candidate in candidates)
+              Candidate(
+                host: candidate.endpointHost?.address ?? "",
+                port: int.tryParse(candidate.split(":").last) ?? 0,
+              ),
+          ],
+        ),
+      )) {
+        if (response.hasDirectory()) {
+          yield response.directory;
+        }
+      }
+    } on GrpcError catch (error) {
+      throw error.code == StatusCode.unimplemented
+          ? const HubStreamless()
+          : error;
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  static Future<void> rejoin(
+    Deployment at,
+    String publicKey,
+    String base,
+  ) async {
+    final issued = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final channel = pinned(at, at.host, at.port);
+    try {
+      await EnrolmentClient(channel).rejoin(
+        RejoinRequest(
+          publicKey: publicKey,
+          issuedUnix: Int64(issued),
+          proof: base.rejoinProof(publicKey, issued),
+        ),
+        options: CallOptions(timeout: const Duration(seconds: 10)),
+      );
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  static Future<CertifyResponse> certify(
+    Deployment at,
+    String publicKey,
+  ) async {
+    final channel = _hub(at);
+    try {
+      return await HubClient(channel).certify(
+        CertifyRequest(
+          publicKey: publicKey,
+          kind: CertificateKind.CERTIFICATE_KIND_USER,
+        ),
+        options: CallOptions(timeout: const Duration(seconds: 15)),
+      );
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
+  static Future<RevokedResponse> revoked(Deployment at) async {
+    final channel = _hub(at);
+    try {
+      return await HubClient(channel).revoked(
+        RevokedRequest(),
+        options: CallOptions(timeout: const Duration(seconds: 15)),
+      );
+    } finally {
+      await channel.shutdown();
+    }
+  }
+
   static Future<PairResponse> machinePair(
     Deployment at,
     String address,
@@ -280,7 +364,7 @@ class Edge {
   }
 
   static IslandClient client(
-    ClientChannel channel,
+    ClientChannelBase channel,
     String base, [
     CallOptions? options,
   ]) => IslandClient(
@@ -317,6 +401,13 @@ class Edge {
       ),
     );
   }
+}
+
+final class HubStreamless implements Exception {
+  const HubStreamless();
+
+  @override
+  String toString() => "home does not offer the directory stream";
 }
 
 final class CallTagging extends ClientInterceptor {

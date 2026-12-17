@@ -52,18 +52,18 @@ rec {
         recoveryKey = null;
         minRosterVersion = 0;
         pool = {
-          first = "10.66.0.10";
-          last = "10.66.0.20";
+          first = "10.20.0.10";
+          last = "10.20.0.20";
         };
         reservedKeys = [
           hubKey
           edgeKey
         ];
         reservedAddresses = [
-          "10.66.0.1"
-          "10.66.0.3"
+          "10.20.0.1"
+          "10.20.0.3"
         ];
-        hubAddress = "10.66.0.1";
+        hubAddress = "10.20.0.1";
         deliverPort = 740;
         rosterDigest = null;
       }

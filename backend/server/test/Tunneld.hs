@@ -12,7 +12,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
 import Island.Core.EdgeFilter (EdgeRule (..), filterBatch, parseEdge)
-import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage)
+import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage, touched)
 import Island.Core.Links (age, alive, changes, homeOf, named, started)
 import Island.Core.Quick (Quick (..), QuickPeer (..), keepPeers, parseQuick, renderQuick)
 import Island.Server.Tunneld.Install (renderTunnelUnit, signPolicy, tunnelUnit)
@@ -20,6 +20,7 @@ import Island.Server.Env (Journal (..))
 import Island.Server.Tunneld.Logbook (Entry (..), logLimit, newLogbook, readLog, record, setWantedBy, wantedBy)
 import Island.Server.Tunneld.Message
 import Island.Server.Tunneld.Secrets (secretDelete, secretFile, secretRead, secretWrite)
+import Island.Server.Tunneld.Wake (resumed)
 import System.IO.Temp (withSystemTempDirectory)
 
 main :: IO ()
@@ -62,6 +63,7 @@ request =
     , Log <$> word <*> Gen.text (Range.linear 0 200) Gen.unicode <*> Gen.bool
     , pure ReadLog
     , pure LastError
+    , pure Watch
     ]
 
 reply :: Gen Reply
@@ -85,6 +87,7 @@ reply =
     , Shown <$> word
     , Logged <$> Gen.text (Range.linear 0 400) Gen.unicode
     , Missed <$> Gen.maybe word
+    , pure Watching
     , Failed <$> Gen.enumBounded <*> Gen.text (Range.linear 0 60) Gen.unicode
     ]
 
@@ -112,12 +115,51 @@ prop_frames_are_bounded = withTests 1 $ property do
 
 prop_requests_match_the_app :: Property
 prop_requests_match_the_app = withTests 1 $ property do
-  decodeRequest "{\"call\":\"apply\",\"config\":\"[Interface]\",\"edge\":\"10.66.0.3\"}" === Right (Apply "[Interface]" (Just "10.66.0.3"))
+  decodeRequest "{\"call\":\"apply\",\"config\":\"[Interface]\",\"edge\":\"10.20.0.3\"}" === Right (Apply "[Interface]" (Just "10.20.0.3"))
   decodeRequest "{\"call\":\"kemDecapsulate\",\"handle\":7,\"ciphertext\":\"AAE=\"}" === Right (KemDecapsulate 7 (Bytes (ByteString.pack [0, 1])))
   decodeRequest "{\"call\":\"lockSign\",\"message\":\"\",\"reason\":\"Admit laptop\"}" === Right (LockSign (Bytes "") "Admit laptop")
   assert (isLeft (decodeRequest "{\"call\":\"format\"}"))
   assert (isLeft (decodeRequest "{\"call\":\"x25519\",\"private\":\"k\"}"))
   assert (isLeft (decodeRequest "[]"))
+
+pushed :: Gen Pushed
+pushed =
+  Gen.choice
+    [ StateChanged <$> word
+    , LinkChanged <$> word <*> Gen.integral (Range.linear 0 4_000_000_000_000)
+    , pure Woke
+    , LogWritten <$> Gen.text (Range.linear 0 400) Gen.unicode
+    ]
+
+prop_the_state_and_log_events_roundtrip :: Property
+prop_the_state_and_log_events_roundtrip = withTests 300 $ property do
+  sent <- forAll pushed
+  decodePushed (encodePushed sent) === Right sent
+
+prop_events_match_the_app :: Property
+prop_events_match_the_app = withTests 1 $ property do
+  decodeRequest "{\"call\":\"watch\"}" === Right Watch
+  decodeReply "{\"reply\":\"watching\"}" === Right Watching
+  decodePushed "{\"event\":\"state\",\"state\":\"connected\"}" === Right (StateChanged "connected")
+  encodePushed (LinkChanged "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=" 1_796_733_575) === "{\"event\":\"link\",\"handshake\":1796733575,\"key\":\"wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=\"}"
+  decodePushed "{\"event\":\"wake\"}" === Right Woke
+  decodePushed "{\"event\":\"log\",\"line\":\"2026-12-08T10:00:00.000+01:00 tunnel tunnel: started\"}" === Right (LogWritten "2026-12-08T10:00:00.000+01:00 tunnel tunnel: started")
+  assert (isLeft (decodePushed "{\"event\":\"sleep\"}"))
+
+prop_logind_waking_is_a_resume :: Property
+prop_logind_waking_is_a_resume = withTests 1 $ property do
+  let signal asleep = "{\"type\":\"signal\",\"sender\":\":1.4\",\"path\":\"/org/freedesktop/login1\",\"interface\":\"org.freedesktop.login1.Manager\",\"member\":\"PrepareForSleep\",\"payload\":{\"type\":\"b\",\"data\":[" <> asleep <> "]}}"
+  assert (resumed (signal "false"))
+  assert (not (resumed (signal "true")))
+  assert (not (resumed "{\"member\":\"PrepareForShutdown\",\"payload\":{\"type\":\"b\",\"data\":[false]}}"))
+  assert (not (resumed "not json"))
+
+prop_link_and_address_changes_name_their_interface :: Property
+prop_link_and_address_changes_name_their_interface = withTests 1 $ property do
+  let announced kind = Message{kind, flags = 0, sequence = 0, port = 0, payload = ByteString.pack [2, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0]}
+  fmap (touched . announced) [16, 17, 20, 21] === replicate 4 (Just 7)
+  touched (announced 24) === Nothing
+  touched Message{kind = 16, flags = 0, sequence = 0, port = 0, payload = ByteString.pack [2, 0, 0]} === Nothing
 
 quickPeer :: Gen QuickPeer
 quickPeer =
@@ -148,41 +190,41 @@ prop_quick_reads_the_apps_config = withTests 1 $ property do
         T.unlines
           [ "[Interface]"
           , "PrivateKey = yHGQiWzp1oiF2HFnsxsREDfb3dqHOaRiNW1PlH/j82M="
-          , "Address = 10.66.0.10/24"
-          , "DNS = 10.66.0.1"
+          , "Address = 10.20.0.10/24"
+          , "DNS = 10.20.0.1"
           , ""
           , "[Peer]"
           , "PublicKey = wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g="
           , "PresharedKey = bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao="
-          , "AllowedIPs = 10.66.0.0/24"
+          , "AllowedIPs = 10.20.0.0/24"
           , "Endpoint = 192.0.2.1:51820"
           , "PersistentKeepalive = 25"
           , "[Peer]"
           , "PublicKey = mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8="
-          , "AllowedIPs = 10.66.0.3/32"
+          , "AllowedIPs = 10.20.0.3/32"
           ]
   config <- evalEither (parseQuick text)
-  config.addresses === ["10.66.0.10/24"]
-  config.dns === ["10.66.0.1"]
+  config.addresses === ["10.20.0.10/24"]
+  config.dns === ["10.20.0.1"]
   fmap (.publicKey) config.peers === ["wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=", "mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8="]
   fmap (.presharedKey) config.peers === [Just "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=", Nothing]
   fmap (.keepalive) config.peers === [Just 25, Nothing]
   length (keepPeers 1 config).peers === 1
   assert (isLeft (parseQuick "[Peer]\nPublicKey = k"))
-  assert (isLeft (parseQuick "[Interface]\nAddress = 10.66.0.10/24"))
+  assert (isLeft (parseQuick "[Interface]\nAddress = 10.20.0.10/24"))
   assert (isLeft (parseQuick "[Interface]\nPrivateKey = k\nListenPort = soon"))
 
 prop_edges_parse_as_the_other_platforms_do :: Property
 prop_edges_parse_as_the_other_platforms_do = withTests 1 $ property do
   parseEdge "" === Right Nothing
-  parseEdge "10.66.0.3" === Right (Just EdgeRule{address = 0x0a420003, port = 7400})
-  parseEdge "10.66.0.3:7443" === Right (Just EdgeRule{address = 0x0a420003, port = 7443})
-  for_ ["0.0.0.0", "10.66.0.3:0", "10.66.0.3:65536", "10.66.0.3:", "fd00::1", "[fd00::1]:7400", "edge"] \text ->
+  parseEdge "10.20.0.3" === Right (Just EdgeRule{address = 0x0a140003, port = 7400})
+  parseEdge "10.20.0.3:7443" === Right (Just EdgeRule{address = 0x0a140003, port = 7443})
+  for_ ["0.0.0.0", "10.20.0.3:0", "10.20.0.3:65536", "10.20.0.3:", "fd00::1", "[fd00::1]:7400", "edge"] \text ->
     annotate (T.unpack text) >> assert (isLeft (parseEdge text))
 
 prop_the_filter_is_one_transaction :: Property
 prop_the_filter_is_one_transaction = withTests 1 $ property do
-  let rule = Just EdgeRule{address = 0x0a420003, port = 7400}
+  let rule = Just EdgeRule{address = 0x0a140003, port = 7400}
       installed = filterBatch 1 "island" rule
       removed = filterBatch 1 "island" Nothing
   fmap (.kind) installed === [0x10, 0xa00, 0xa02, 0xa00, 0xa03, 0xa03] <> replicate 7 0xa06 <> [0x11]
@@ -236,11 +278,11 @@ prop_secrets_stay_with_their_user = withTests 20 $ property do
 prop_links_have_roles_and_ages :: Property
 prop_links_have_roles_and_ages = withTests 1 $ property do
   let peer key allowed = QuickPeer{publicKey = key, presharedKey = Nothing, allowedIps = allowed, endpoint = Nothing, keepalive = Nothing}
-      home = peer "homekey1234" ["10.66.0.0/24"]
-      edge = peer "edgekey5678" ["10.66.0.3/32"]
-      fellow = peer "fellowkey90" ["10.66.0.11/32"]
-      island = Quick{privateKey = "own", addresses = ["10.66.0.10/24"], dns = ["10.66.0.1"], listenPort = Nothing, peers = [home, edge, fellow]}
-      edgeAddress = Just 0x0a420003
+      home = peer "homekey1234" ["10.20.0.0/24"]
+      edge = peer "edgekey5678" ["10.20.0.3/32"]
+      fellow = peer "fellowkey90" ["10.20.0.11/32"]
+      island = Quick{privateKey = "own", addresses = ["10.20.0.10/24"], dns = ["10.20.0.1"], listenPort = Nothing, peers = [home, edge, fellow]}
+      edgeAddress = Just 0x0a140003
   fmap (.publicKey) (homeOf island) === Just "homekey1234"
   homeOf island{dns = []} === Nothing
   fmap (named island edgeAddress) island.peers === ["home homekey1", "edge edgekey5", "neighbour fellowke"]

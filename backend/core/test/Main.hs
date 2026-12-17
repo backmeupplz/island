@@ -41,18 +41,18 @@ prop_address_roundtrip = property do
 
 prop_address_rejects :: Property
 prop_address_rejects = withTests 1 $ property do
-  parseAddress "10.66.0.256" === Nothing
-  parseAddress "10.66.0" === Nothing
-  parseAddress "10.66.0.4294967296" === Nothing
-  parseAddress "10.66..1" === Nothing
+  parseAddress "10.20.0.256" === Nothing
+  parseAddress "10.20.0" === Nothing
+  parseAddress "10.20.0.4294967296" === Nothing
+  parseAddress "10.20..1" === Nothing
 
 prop_allocate_skips_taken :: Property
 prop_allocate_skips_taken = withTests 1 $ property do
   let address = fromMaybe (Address 0) . parseAddress
-      pool = Pool{first = address "10.66.0.10", last = address "10.66.0.12"}
-      taken = Set.fromList [address "10.66.0.10", address "10.66.0.11"]
-  allocate pool taken === Right (address "10.66.0.12")
-  allocate pool (Set.insert (address "10.66.0.12") taken) === Left PoolExhausted
+      pool = Pool{first = address "10.20.0.10", last = address "10.20.0.12"}
+      taken = Set.fromList [address "10.20.0.10", address "10.20.0.11"]
+  allocate pool taken === Right (address "10.20.0.12")
+  allocate pool (Set.insert (address "10.20.0.12") taken) === Left PoolExhausted
 
 prop_ordinary_allocation_skips_limited :: Property
 prop_ordinary_allocation_skips_limited = property do
@@ -72,14 +72,14 @@ prop_ordinary_allocation_skips_limited = property do
 prop_fixed_address_rules :: Property
 prop_fixed_address_rules = withTests 1 $ property do
   let address = fromMaybe (Address 0) . parseAddress
-      pool = Pool{first = address "10.66.0.20", last = address "10.66.0.30"}
-      taken = Set.fromList [address "10.66.0.21"]
-  fixedAt pool taken (address "10.66.0.25") === Right (address "10.66.0.25")
-  fixedAt pool taken (address "10.66.0.21") === Left AddressTaken
-  fixedAt pool taken (address "10.66.0.19") === Left OutsidePool
-  fixedAt pool taken (address "10.66.0.31") === Left OutsidePool
-  fixedAt pool taken (address "10.66.0.20") === Right (address "10.66.0.20")
-  fixedAt pool taken (address "10.66.0.30") === Right (address "10.66.0.30")
+      pool = Pool{first = address "10.20.0.20", last = address "10.20.0.30"}
+      taken = Set.fromList [address "10.20.0.21"]
+  fixedAt pool taken (address "10.20.0.25") === Right (address "10.20.0.25")
+  fixedAt pool taken (address "10.20.0.21") === Left AddressTaken
+  fixedAt pool taken (address "10.20.0.19") === Left OutsidePool
+  fixedAt pool taken (address "10.20.0.31") === Left OutsidePool
+  fixedAt pool taken (address "10.20.0.20") === Right (address "10.20.0.20")
+  fixedAt pool taken (address "10.20.0.30") === Right (address "10.20.0.30")
 
 prop_limited_pairs_only_with_the_hub :: Property
 prop_limited_pairs_only_with_the_hub = property do
@@ -112,17 +112,17 @@ prop_a_limited_member_is_told_of_no_partner_but_the_hub = property do
 
 prop_invitation_keeps_its_address :: Property
 prop_invitation_keeps_its_address = withTests 1 $ property do
-  let fixed = snd (open 0 "fixed" Nothing (Just "10.66.0.40") Map.empty)
-  fmap (.address) (fst (redeem 1 (ByCode "fixed") fixed)) === Right (Just "10.66.0.40")
+  let fixed = snd (open 0 "fixed" Nothing (Just "10.20.0.40") Map.empty)
+  fmap (.address) (fst (redeem 1 (ByCode "fixed") fixed)) === Right (Just "10.20.0.40")
   fmap (.address) (fst (redeem 1 (ByCode "code") opened)) === Right Nothing
 
 dump :: T.Text
 dump =
   T.unlines
     [ "private\tpublic\t51820\toff"
-    , "hubkey=\tpsk\t203.0.113.2:51820\t10.66.0.0/24\t1795663537\t1\t2\toff"
-    , "laptopkey=\tpsk\t[2a0d::1]:40000\t10.66.0.10/32\t1795663000\t1\t2\toff"
-    , "idlekey=\t(none)\t(none)\t10.66.0.11/32\t0\t0\t0\toff"
+    , "hubkey=\tpsk\t203.0.113.2:51820\t10.20.0.0/24\t1795663537\t1\t2\toff"
+    , "laptopkey=\tpsk\t[2a0d::1]:40000\t10.20.0.10/32\t1795663000\t1\t2\toff"
+    , "idlekey=\t(none)\t(none)\t10.20.0.11/32\t0\t0\t0\toff"
     ]
 
 prop_dump :: Property
@@ -184,7 +184,7 @@ prop_pin_must_be_free = withTests 1 $ property do
 prop_plan_keeps_fixed :: Property
 prop_plan_keeps_fixed = withTests 1 $ property do
   peers <- evalEither (parseDump dump)
-  let wanted = [Wanted{publicKey = "laptopkey=", address = "10.66.0.10", presharedKey = "p"}]
+  let wanted = [Wanted{publicKey = "laptopkey=", address = "10.20.0.10", presharedKey = "p"}]
       result = plan (Set.fromList ["hubkey="]) wanted peers
   result.remove === ["idlekey="]
   result.set === wanted
@@ -276,9 +276,9 @@ prop_rotated_keys_are_keys = property do
 rosterPolicy :: Policy
 rosterPolicy =
   Policy
-    { pool = Pool{first = Address 0x0A420014, last = Address 0x0A4200FA}
+    { pool = Pool{first = Address 0x0A140014, last = Address 0x0A1400FA}
     , reservedKeys = Set.fromList [hubKey]
-    , reservedAddresses = Set.fromList ["10.66.0.1"]
+    , reservedAddresses = Set.fromList ["10.20.0.1"]
     , minVersion = 0
     , pinnedDigest = Nothing
     }
@@ -297,17 +297,17 @@ keyB = "zqxvFa0Jy4DpAT9e2EM/dziPB6i/4XoMWB3x+6r3Rqc="
 
 prop_roster_rules :: Property
 prop_roster_rules = withTests 1 $ property do
-  let good = Roster{version = 2, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock], previous = mempty, network = mempty}
+  let good = Roster{version = 2, members = [admitted "laptop" keyA "10.20.0.20", admitted "phone" keyB "10.20.0.21"], lockKeys = [aLock], previous = mempty, network = mempty}
   accept rosterPolicy 1 good === Right good
   accept rosterPolicy 2 good === Left NotNewer
   accept rosterPolicy 1 good{lockKeys = []} === Left NoLockKeys
   accept rosterPolicy 1 good{lockKeys = [aLock{mlDsa = "short"}]} === Left MalformedLockKey
-  accept rosterPolicy 1 good{members = [admitted "hub" "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=" "10.66.0.22"]} === Left (ReservedMember "hub")
-  accept rosterPolicy 1 good{members = [admitted "edge" keyA "10.66.0.3"]} === Left (MalformedMember "edge")
-  accept rosterPolicy 1 good{members = [admitted "x" (keyA <> "\nAllowedIPs = 0.0.0.0/0") "10.66.0.20"]} === Left (MalformedMember "x")
-  accept rosterPolicy 1 good{members = [admitted "x" keyA "0.0.0.0/0,10.66.0.20"]} === Left (MalformedMember "x")
-  accept rosterPolicy 1 good{members = [admitted "a" keyA "10.66.0.20", admitted "b" keyA "10.66.0.21"]} === Left (DuplicateMember keyA)
-  accept rosterPolicy 1 good{members = [admitted "a" keyA "10.66.0.20", admitted "A" keyB "10.66.0.21"]} === Left (DuplicateMember "a")
+  accept rosterPolicy 1 good{members = [admitted "hub" "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=" "10.20.0.22"]} === Left (ReservedMember "hub")
+  accept rosterPolicy 1 good{members = [admitted "edge" keyA "10.20.0.3"]} === Left (MalformedMember "edge")
+  accept rosterPolicy 1 good{members = [admitted "x" (keyA <> "\nAllowedIPs = 0.0.0.0/0") "10.20.0.20"]} === Left (MalformedMember "x")
+  accept rosterPolicy 1 good{members = [admitted "x" keyA "0.0.0.0/0,10.20.0.20"]} === Left (MalformedMember "x")
+  accept rosterPolicy 1 good{members = [admitted "a" keyA "10.20.0.20", admitted "b" keyA "10.20.0.21"]} === Left (DuplicateMember keyA)
+  accept rosterPolicy 1 good{members = [admitted "a" keyA "10.20.0.20", admitted "A" keyB "10.20.0.21"]} === Left (DuplicateMember "a")
   signerOf [aLock] (fingerprint aLock) === Just aLock
   signerOf [aLock] (ByteString.replicate 32 0) === Nothing
 
@@ -331,7 +331,7 @@ prop_lock_key_changes_need_two = withTests 1 $ property do
 prop_renaming_changes_one_name :: Property
 prop_renaming_changes_one_name = property do
   wanted <- forAll (Gen.filter (\name -> label name `notElem` [Just "phone", Nothing]) (Gen.text (Range.linear 1 64) Gen.alphaNum))
-  let held = Roster{version = 4, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock, otherLock, recoveryLock{recovery = True, name = "laptop"}], previous = rosterDigest "the previous roster", network = mempty}
+  let held = Roster{version = 4, members = [admitted "laptop" keyA "10.20.0.20", admitted "phone" keyB "10.20.0.21"], lockKeys = [aLock, otherLock, recoveryLock{recovery = True, name = "laptop"}], previous = rosterDigest "the previous roster", network = mempty}
   next <- evalEither (renamed keyA (" " <> wanted <> " ") held)
   fmap (.name) next.members === [wanted, "phone"]
   fmap (.publicKey) next.members === fmap (.publicKey) held.members
@@ -346,7 +346,7 @@ prop_renaming_changes_one_name = property do
 
 prop_renaming_keeps_names_valid_and_unique :: Property
 prop_renaming_keeps_names_valid_and_unique = withTests 1 $ property do
-  let held = Roster{version = 4, members = [admitted "laptop" keyA "10.66.0.20", admitted "phone" keyB "10.66.0.21"], lockKeys = [aLock], previous = mempty, network = mempty}
+  let held = Roster{version = 4, members = [admitted "laptop" keyA "10.20.0.20", admitted "phone" keyB "10.20.0.21"], lockKeys = [aLock], previous = mempty, network = mempty}
   renamed keyA "Phone" held === Left (DuplicateMember "phone")
   renamed keyA "\x1f3dd" held === Left (MalformedMember "\x1f3dd")
   renamed keyA "   " held === Left (MalformedMember "")
@@ -459,8 +459,8 @@ prop_members_are_canonical :: Property
 prop_members_are_canonical = withTests 1 $ property do
   let member address publicKey = Admitted{name = "laptop", publicKey, address, approvedBy = mempty}
       key = "NLEJ+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw="
-  assert (isRight (admissible rosterPolicy (member "10.66.0.21" key)))
-  admissible rosterPolicy (member "10.66.0.021" key) === Left (MalformedMember "laptop")
+  assert (isRight (admissible rosterPolicy (member "10.20.0.21" key)))
+  admissible rosterPolicy (member "10.20.0.021" key) === Left (MalformedMember "laptop")
   assert (not (wireGuardKey "NLEJ+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlx="))
 
 prop_offer_proof_matches_the_reference :: Property
@@ -480,7 +480,7 @@ prop_rosters_step_by_one = withTests 1 $ property do
 
 prop_names_are_short_printable_ascii :: Property
 prop_names_are_short_printable_ascii = withTests 1 $ property do
-  let named name = Admitted{name, publicKey = "NLEJ+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw=", address = "10.66.0.21", approvedBy = mempty}
+  let named name = Admitted{name, publicKey = "NLEJ+0xTotzw2wlKEh1zJis856G4Vi4toOXgwiCkGlw=", address = "10.20.0.21", approvedBy = mempty}
   assert (isRight (admissible rosterPolicy (named "Phone 9a")))
   admissible rosterPolicy (named "\x1f3dd") === Left (MalformedMember "\x1f3dd")
   admissible rosterPolicy (named (T.replicate 65 "a")) === Left (MalformedMember (T.replicate 65 "a"))
