@@ -32,9 +32,11 @@ concurrency:
 jobs:
   linux:
     name: scanner, pubspec lock
-    # hetzner-main: no GHC compiles there, so this job only substitutes from
-    # cache.nixos.org and island-vpn and builds the check derivations themselves.
-    runs-on: ubuntu-24.04
+    # Our own PRs and pushes run on linux-fast (borodutch-pc first, see
+    # backmeupplz/ci-fleet); outsiders' and renovate's PRs stay on Hetzner.
+    # Either way no GHC compiles here: the job only substitutes from
+    # cache.nixos.org and island-vpn and builds the check derivations.
+    runs-on: ${{ (github.event_name != 'pull_request' || contains(fromJSON('["backmeupplz","radiant"]'), github.event.pull_request.user.login)) && 'linux-fast' || 'ubuntu-24.04' }}
     container: nixos/nix:2.24.10
     env:
       NIX_CONFIG: |
@@ -43,8 +45,11 @@ jobs:
         extra-trusted-public-keys = island-vpn.cachix.org-1:95AtTS0sfmAGoQaQLqrbPvq4NuV6roCu0z1d8jbZ24Q=
         max-jobs = auto
         allow-import-from-derivation = false
+        # linux-fast's Mac VM runs x86_64 containers through Rosetta, where
+        # Nix cannot load its seccomp filter and every build fails.
+        filter-syscalls = false
       CHECKS: scanner-check pubspec-lock-check
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out
         run: |
