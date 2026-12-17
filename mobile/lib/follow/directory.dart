@@ -1,3 +1,4 @@
+import "dart:collection";
 import "dart:convert";
 import "dart:typed_data";
 
@@ -7,10 +8,20 @@ import "package:island/island/model/deployment.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/served.dart";
+import "package:island/lock/model/roster_check.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 extension SignedDirectoryCheck on SignedDirectory {
   static const freshFor = Duration(minutes: 5);
+
+  /// Directories each tunnel already found genuine, by everything the check
+  /// reads: the edge sends the same one with every members message, and
+  /// checking the same bytes again only spends a core on ML-DSA.
+  static final _genuine = Expando<LinkedHashSet<String>>();
+  static const _remembered = 8;
+
+  static bool newerRoster(Int64 seen, Int64? held) =>
+      seen.unsigned > (held ?? Int64.ZERO).unsigned;
 
   static Uint8List signedBytes(List<int> directory) => Uint8List.fromList([
     ...utf8.encode("island/v1 directory"),
@@ -36,15 +47,29 @@ extension SignedDirectoryCheck on SignedDirectory {
     if (now.difference(issued).abs() > freshFor) {
       return null;
     }
-    final genuine = await tunnel.lockVerify(
-      ed25519Public: base64Decode(at.hubSigning.ed25519),
-      mlDsaPublic: base64Decode(at.hubSigning.mlDsa),
-      message: signedBytes(directory),
-      ed25519Signature: Uint8List.fromList(ed25519Signature),
-      mlDsaSignature: Uint8List.fromList(mlDsaSignature),
-    );
-    if (!genuine) {
-      return null;
+    final checked = [
+      at.hubSigning.ed25519,
+      at.hubSigning.mlDsa,
+      base64Encode(directory),
+      base64Encode(ed25519Signature),
+      base64Encode(mlDsaSignature),
+    ].join(" ");
+    final held = _genuine[tunnel] ??= LinkedHashSet<String>();
+    if (!held.contains(checked)) {
+      final genuine = await tunnel.lockVerify(
+        ed25519Public: base64Decode(at.hubSigning.ed25519),
+        mlDsaPublic: base64Decode(at.hubSigning.mlDsa),
+        message: signedBytes(directory),
+        ed25519Signature: Uint8List.fromList(ed25519Signature),
+        mlDsaSignature: Uint8List.fromList(mlDsaSignature),
+      );
+      if (!genuine) {
+        return null;
+      }
+      held.add(checked);
+      if (held.length > _remembered) {
+        held.remove(held.first);
+      }
     }
     return (
       endpoints: {
@@ -76,6 +101,7 @@ extension SignedDirectoryCheck on SignedDirectory {
                 ?Plan.endpointFrom(candidate.host, candidate.port),
             ]).unlock
           : null,
+      hubListedAt: fromHome ? issued : null,
       homeHeard: fromHome
           ? {
               for (final heard in listed.heard)
@@ -106,6 +132,7 @@ typedef Located = ({
   Map<String, List<String>>? candidates,
   Map<String, String>? starts,
   List<String>? hubCandidates,
+  DateTime? hubListedAt,
   Map<String, int>? homeHeard,
   List<Served>? services,
   Int64 rosterVersion,

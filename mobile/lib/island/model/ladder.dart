@@ -110,15 +110,29 @@ abstract class Trial with _$Trial {
     required Ladder ladder,
     required int index,
     required DateTime since,
+    @Default(false) bool backstopped,
   }) = _Trial;
 
   const Trial._();
 
+  // One rung's bounded handshake attempt: WireGuard initiates at once and
+  // again every 5 s, so a rung silent for 10 s has failed and the next rung
+  // is tried. It ends the attempt; it never schedules one.
   static const tryFor = Duration(seconds: 10);
 
+  // The ladder's one backstop: an exhausted ladder rests on its last rung
+  // until an event starts it again (a network change, new candidates, the
+  // neighbour starting again), and only if none comes is it walked once more
+  // after two minutes; after that it waits for an event.
   static const restFor = Duration(minutes: 2);
 
   static const freshFor = Duration(seconds: 180);
+
+  DateTime? get due => index < ladder.tries.length
+      ? since.add(tryFor)
+      : backstopped
+      ? null
+      : since.add(restFor);
 
   String get chosen =>
       index < ladder.tries.length ? ladder.tries[index] : ladder.rest;
@@ -145,7 +159,9 @@ abstract class Trial with _$Trial {
   Trial _onward(DateTime now) {
     final waited = now.difference(since);
     if (index >= ladder.tries.length) {
-      return waited >= restFor ? copyWith(index: 0, since: now) : this;
+      return waited >= restFor && !backstopped
+          ? copyWith(index: 0, since: now, backstopped: true)
+          : this;
     }
     return waited >= tryFor ? copyWith(index: index + 1, since: now) : this;
   }

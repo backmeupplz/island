@@ -5,6 +5,7 @@ import "package:freezed_annotation/freezed_annotation.dart";
 import "package:island/follow/directory.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/kept_hub.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/served.dart";
 import "package:island/lock/model/roster_check.dart";
@@ -87,9 +88,12 @@ abstract class Plan with _$Plan {
     DateTime? locatedAt,
     @Default(IListConst<String>([])) IList<String> locals,
     @Default(IListConst<String>([])) IList<String> hubLocals,
+    DateTime? hubListedAt,
+    DateTime? upAt,
     String? hubLocal,
     DateTime? hubSince,
-    @Default(false) bool hubGaveUp,
+    @Default(IMapConst<String, String>({})) IMap<String, String> hubSilent,
+    DateTime? hubBack,
     IList<String>? ownListed,
     String? ownSeen,
     @Default("") String start,
@@ -113,26 +117,133 @@ abstract class Plan with _$Plan {
 
   String? get hubReach => hubLocal ?? hub.endpoint;
 
+  String under(String candidate) =>
+      (Ladder.networks(locals, candidate).toList()..sort()).join(",");
+
   Plan hubChosen(DateTime now) {
     final mine = Ladder.addresses(locals);
+    final silent = hubSilent.removeWhere(
+      (candidate, was) =>
+          !hubLocals.contains(candidate) || was != under(candidate),
+    );
     final kept = switch (hubLocal) {
       final String local
           when !hubLocals.contains(local) || !Ladder.reaches(mine, local) =>
-        copyWith(hubLocal: null, hubSince: null),
-      _ => this,
+        copyWith(hubLocal: null, hubSince: null, hubSilent: silent),
+      _ => copyWith(hubSilent: silent),
     };
-    if (kept.hubLocal != null || kept.hubGaveUp) {
+    if (kept.hubLocal != null) {
       return kept;
     }
-    final near = hubLocals.where(
-      (candidate) =>
-          Ladder.reaches(mine, candidate) &&
-          !mine.any((own) => own == candidate.endpointHost),
-    );
+    final near = kept._hubNear(now);
     return near.isEmpty
         ? kept
         : kept.copyWith(hubLocal: near.first, hubSince: now);
   }
+
+  static const keptFor = Duration(days: 30);
+
+  bool hubListedFresh(DateTime now) => switch (hubListedAt) {
+    final DateTime at => now.difference(at) < listedFor,
+    null => true,
+  };
+
+  bool _hubKeptUsable(DateTime now) => switch (hubListedAt) {
+    final DateTime at => now.difference(at) <= keptFor,
+    null => false,
+  };
+
+  DateTime? get _hubQuietFrom => switch (heard[hub.publicKey] ?? 0) {
+    final int last when last > 0 => DateTime.fromMillisecondsSinceEpoch(last),
+    _ => upAt,
+  };
+
+  bool _hubQuiet(DateTime now) => switch (_hubQuietFrom) {
+    final DateTime from => now.difference(from) >= freshFor,
+    null => false,
+  };
+
+  Iterable<String> _hubReachable() {
+    final mine = Ladder.addresses(locals);
+    return hubLocals.where(
+      (candidate) =>
+          Ladder.reaches(mine, candidate) &&
+          !mine.any((own) => own == candidate.endpointHost) &&
+          !hubSilent.containsKey(candidate),
+    );
+  }
+
+  Iterable<String> _hubNear(DateTime now) =>
+      hubListedFresh(now) || (_hubKeptUsable(now) && _hubQuiet(now))
+      ? _hubReachable()
+      : const [];
+
+  DateTime? get _hubKeptDue => switch (_hubQuietFrom) {
+    final DateTime from => from.add(freshFor),
+    null => null,
+  };
+
+  DateTime? hubDue(DateTime now) =>
+      hubLocal == null &&
+          !hubListedFresh(now) &&
+          _hubKeptUsable(now) &&
+          _hubReachable().isNotEmpty
+      ? _hubKeptDue
+      : null;
+
+  Plan cameUp(DateTime now) => copyWith(upAt: now);
+
+  Plan remembered(KeptHub? kept) => switch ((kept, hubListedAt)) {
+    (null, _) => this,
+    (final KeptHub kept, final DateTime at) when !kept.listedAt.isAfter(at) =>
+      this,
+    (final KeptHub kept, _) => copyWith(
+      hubLocals: kept.candidates,
+      hubListedAt: kept.listedAt,
+    ),
+  };
+
+  KeptHub? get hubKept => switch (hubListedAt) {
+    final DateTime at => KeptHub(listedAt: at, candidates: hubLocals),
+    null => null,
+  };
+
+  String? get hubLastKnown => switch ((hubLocal, hubSince, hubListedAt)) {
+    (final String local, final DateTime since, final DateTime at)
+        when !since.isBefore(at.add(listedFor)) =>
+      "home silent for ${freshFor.inSeconds} s: trying home's last known "
+          "address $local (listed ${PlanChanges.ago(since.difference(at))})",
+    _ => null,
+  };
+
+  Plan _hubLeft(String local, DateTime now) => copyWith(
+    hubLocal: null,
+    hubSince: null,
+    hubSilent: hubSilent.add(local, under(local)),
+    hubBack: now,
+  );
+
+  Plan hubHeard(int millis, DateTime now) {
+    if (hubLocal case final String local when !_hubAnswered(millis, now)) {
+      return _hubLeft(local, now);
+    }
+    final last = DateTime.fromMillisecondsSinceEpoch(millis);
+    return switch (hubBack) {
+      final DateTime back
+          when hubLocal == null &&
+              hubSilent.isNotEmpty &&
+              now.difference(last.isAfter(back) ? last : back) >= freshFor =>
+        copyWith(hubSilent: const IMapConst({}), hubBack: null).hubChosen(now),
+      _ when hubLocal == null && !hubListedFresh(now) => hubChosen(now),
+      _ => this,
+    };
+  }
+
+  Plan unheard(DateTime now) => switch (hubLocal) {
+    final String local when !_hubAnswered(heard[hub.publicKey] ?? 0, now) =>
+      _hubLeft(local, now),
+    _ => this,
+  };
 
   int get listenPort => 51820 + (int.tryParse(address.split(".").last) ?? 0);
 
@@ -252,10 +363,9 @@ abstract class Plan with _$Plan {
           services: seen.services?.lock ?? services,
           hubName: seen.hubName ?? hubName,
           hubLocals: seen.hubCandidates?.toIList() ?? hubLocals,
-          hubGaveUp:
-              hubGaveUp &&
-              (seen.hubCandidates == null ||
-                  seen.hubCandidates!.toISet() == hubLocals.toISet()),
+          hubListedAt: seen.hubCandidates == null
+              ? hubListedAt
+              : seen.hubListedAt ?? seen.at,
         )
         .hubChosen(seen.at);
   }
@@ -308,7 +418,6 @@ abstract class Plan with _$Plan {
         locals: own,
         hubLocal: left(hubLocal) ? null : hubLocal,
         hubSince: left(hubLocal) ? null : hubSince,
-        hubGaveUp: false,
         neighbours: neighbours
             .map(
               (fellow) => gone.contains(fellow.publicKey)
@@ -412,17 +521,10 @@ abstract class Plan with _$Plan {
         .map((neighbour) => neighbour.publicKey)
         .toISet(),
     hubFresh: _fresh(handshakes[hub.publicKey] ?? 0, now),
-    hubLocal: _hubAnswered(handshakes[hub.publicKey] ?? 0, now)
-        ? hubLocal
-        : null,
-    hubSince: _hubAnswered(handshakes[hub.publicKey] ?? 0, now)
-        ? hubSince
-        : null,
-    hubGaveUp: hubGaveUp || !_hubAnswered(handshakes[hub.publicKey] ?? 0, now),
     hubSeen: (handshakes[hub.publicKey] ?? 0) > 0,
     heard: handshakes.lock,
     listedFresh: locatedAt != null && now.difference(locatedAt!) < listedFor,
-  );
+  ).hubHeard(handshakes[hub.publicKey] ?? 0, now);
 
   static const listedFor = Duration(minutes: 5);
 
@@ -441,8 +543,34 @@ abstract class Plan with _$Plan {
           ? now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) <
                 hubLocalFor
           : now.difference(since) < Trial.tryFor,
-    _ => true,
+    _ => hubLocal == null,
   };
+
+  DateTime? ladderDue(DateTime now) =>
+      [
+        hubDue(now),
+        ...neighbours
+            .where((fellow) => fellow.presharedKey.wireGuardKey)
+            .map(
+              (fellow) => switch ((
+                fellow.trial,
+                heard[fellow.publicKey] ?? 0,
+              )) {
+                (null, _) => null,
+                (_, final int handshake) when _fresh(handshake, now) => null,
+                (final Trial trial, _) => trial.due,
+              },
+            ),
+      ].nonNulls.fold<DateTime?>(
+        null,
+        (soonest, due) =>
+            soonest == null || due.isBefore(soonest) ? due : soonest,
+      );
+
+  static ISet<String> alive(Map<String, int> handshakes, DateTime now) => {
+    for (final MapEntry(:key, :value) in handshakes.entries)
+      if (_fresh(value, now)) key,
+  }.toISet();
 
   static bool _fresh(int millis, DateTime now) =>
       millis > 0 &&
@@ -524,6 +652,15 @@ abstract class Moved with _$Moved {
 extension PlanChanges on Plan {
   static String short(String key) => key.length > 8 ? key.substring(0, 8) : key;
 
+  static String ago(Duration age) => switch (age) {
+    Duration(inDays: final int days) when days > 0 =>
+      "$days ${days == 1 ? "day" : "days"} ago",
+    Duration(inHours: final int hours) when hours > 0 =>
+      "$hours ${hours == 1 ? "hour" : "hours"} ago",
+    Duration(:final int inMinutes) =>
+      "$inMinutes ${inMinutes == 1 ? "minute" : "minutes"} ago",
+  };
+
   String changesFrom(Plan? before) {
     if (before == null) {
       return "home ${short(hub.publicKey)}, the edge ${short(edge.publicKey)} "
@@ -555,7 +692,7 @@ extension PlanChanges on Plan {
       if (before.edge.presharedKey != edge.presharedKey)
         "the edge's key rotated",
       if (before.hubReach != hubReach)
-        "home's endpoint now ${hubReach ?? "unknown"}",
+        hubLastKnown ?? "home's endpoint now ${hubReach ?? "unknown"}",
       if (before.edge.endpoint != edge.endpoint)
         "the edge's endpoint now ${edge.endpoint ?? "unknown"}",
       if (added.isNotEmpty)

@@ -5,11 +5,10 @@ module Island.Server.Serve
   , running
   ) where
 
-import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (mapConcurrently_, race_)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, readMVar, tryPutMVar)
 import Control.Exception (IOException, try)
-import Control.Monad (forever, void, (<=<), (>=>))
+import Control.Monad (void, (<=<), (>=>))
 import Data.ByteString qualified as ByteString
 import Data.Either.Extra (eitherToMaybe)
 import Data.Foldable (for_)
@@ -20,12 +19,13 @@ import Island.Server.Admin (makeKem)
 import Island.Server.Certificate (ensureCertificate)
 import Island.Server.Config (Coordinator (..), Enrolment (..), Machine (..))
 import Island.Server.Coordinator (enrolment, island)
-import Island.Server.Edge (Capabilities (..), healMembers, newEdge, reconcileEdge, watchSightings)
+import Island.Server.Edge (Capabilities (..), Edge (..), keepReconciled, newEdge, reconcileEdge, watchSightings)
 import Island.Server.Env (Journal (..), stderrJournal, systemClock)
 import Island.Server.Kem (decapsulationFrom)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.Random (systemRandom)
 import Island.Server.Roster (checkTrust, decodeSigned)
+import Island.Server.Sampler (keepSampling, listen)
 import Island.Server.Served (announceOffer, checkServed)
 import Island.Server.Store (Store (..), openStore)
 import Island.Server.Tunnel (bringUp, describeTunnelError, routeSubnet)
@@ -80,6 +80,7 @@ runCoordinator config = do
       adminSocket = Rpc.serveEndpoints (limited stop Rpc.defaultSettings{Rpc.unixSocket = Just config.adminSocket})
   reconcileEdge edge
   announceOffer edge
+  sightings <- listen edge.sampler
   running
     stop
     [ serving config.edge.address config.listen tls [Rpc.endpoint (island edge)]
@@ -87,6 +88,7 @@ runCoordinator config = do
     , adminSocket [Rpc.endpoint (island edge)]
     , serving config.enrolment.host config.enrolment.port tls [Rpc.endpoint (enrolment edge)]
     ]
-    [ watchSightings edge
-    , forever (threadDelay 30_000_000 >> reconcileEdge edge >> healMembers edge)
+    [ keepSampling systemClock stderrJournal netlinkWg config.interface edge.sampler
+    , watchSightings edge sightings
+    , keepReconciled edge
     ]

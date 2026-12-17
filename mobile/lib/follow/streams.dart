@@ -3,20 +3,35 @@ import "dart:async";
 import "package:caffeine/caffeine.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:grpc/grpc.dart";
+import "package:grpc/grpc_connection_interface.dart" show ClientChannelBase;
 import "package:island/follow/follower.dart";
 import "package:island/follow/keys.dart";
+import "package:island/follow/local.dart";
+import "package:island/follow/model/rotation.dart";
+import "package:island/follow/wake.dart";
 import "package:island/gen/island/v1/island.pbgrpc.dart";
 import "package:island/island/edge.dart";
 import "package:island/island/model/deployment.dart";
 import "package:island/island/model/held.dart";
 
+/// The channel the members stream opens to the edge; a test gives its own.
+final edgeChannel = Store<ClientChannelBase Function(Deployment)>.accum(
+  (_) => Edge.island,
+  debugLabel: "edgeChannel",
+);
+
 final streams = Store<void>.accum((ctx) {
   final subscriptions = <StreamSubscription<Object>>[];
-  ClientChannel? channel;
+  ClientChannelBase? channel;
   ResponseStream<WatchMembersResponse>? call;
-  Timer? retry;
+  Timer? backstop;
+  var broken = false;
+  // The backstop has fired and its reopen has heard nothing yet: the next
+  // break waits for an event, never for another backstop.
+  var spent = false;
   void close() {
-    retry?.cancel();
+    backstop?.cancel();
+    backstop = null;
     unawaited(call?.cancel());
     call = null;
     for (final subscription in subscriptions) {
@@ -29,16 +44,29 @@ final streams = Store<void>.accum((ctx) {
 
   void open(Deployment at) {
     close();
+    broken = false;
     final kept = ctx.read(held);
     if (!ctx.read(active) || kept is! HeldMember) {
       return;
     }
-    final opened = Edge.island(at);
+    final opened = ctx.read(edgeChannel)(at);
     channel = opened;
     final client = Edge.client(opened, kept.edgeBase);
     void again(Object _) {
-      retry?.cancel();
-      retry = Timer(const Duration(seconds: 3), () => open(at));
+      if (broken) {
+        return;
+      }
+      broken = true;
+      if (spent) {
+        return;
+      }
+      // The edge stream's one backstop: a broken stream is opened again on
+      // the next network event, rejoin or edge link coming alive, and only
+      // if none comes, once after a minute.
+      backstop = Timer(Rotation.backstop, () {
+        spent = true;
+        open(at);
+      });
     }
 
     final watching = client.watchMembers(WatchMembersRequest());
@@ -55,6 +83,7 @@ final streams = Store<void>.accum((ctx) {
       ..add(
         watching.listen(
           (response) {
+            spent = false;
             if (response.hasDirectory()) {
               directoryHeard(ctx, response.directory);
             }
@@ -73,8 +102,15 @@ final streams = Store<void>.accum((ctx) {
   }
 
   void reopen() {
+    spent = false;
     if (ctx.read(deployment) case final Deployment at) {
       open(at);
+    }
+  }
+
+  void reopenBroken() {
+    if (broken || channel == null) {
+      reopen();
     }
   }
 
@@ -87,6 +123,18 @@ final streams = Store<void>.accum((ctx) {
     })
     ..on(active, (on) async* {
       on ? reopen() : close();
+    })
+    ..on(networkChanged, (_) async* {
+      reopen();
+    })
+    ..on(edgeRejoined, (_) async* {
+      reopenBroken();
+    })
+    ..on(links, (alive) async* {
+      if (ctx.read(plan) case final current?
+          when alive.contains(current.edge.publicKey)) {
+        reopenBroken();
+      }
     })
     ..on(ctx.dispose, (_) async* {
       close();

@@ -357,9 +357,11 @@ let
 
   machineStartedAgain = ''
     with subtest("a member that starts again without its pairs makes a machine drop the direct link at once"):
+        alpha.succeed("ip route add blackhole 192.168.7.20/32")
         since = start_again(alpha, server, "${machineKey}")
         server.wait_until_succeeds(f"journalctl -u island-machine --since @{since} | grep -qF 'the hub lists {alpha_key} as started again'", timeout=40)
         server.succeed(f"! wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'")
+        alpha.succeed("ip route del blackhole 192.168.7.20/32")
         alpha.wait_until_succeeds("ping -c1 -W1 10.20.0.2", timeout=20)
         direct(alpha, "${machineKey}", "10.20.0.2", "192.168.7.20", within=120)
         server.wait_until_succeeds(f"wg show island allowed-ips | grep -F '{alpha_key}' | grep -q '{alpha_address}/32'", timeout=60)

@@ -54,7 +54,6 @@
         ./nix/android.nix
         ./nix/macos.nix
         ./nix/release.nix
-        ./nix/seed-cache.nix
         ./nix/linux-app.nix
       ];
 

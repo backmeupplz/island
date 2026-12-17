@@ -254,6 +254,15 @@ in
           hub.fail(f"wg show island peers | grep -qF '{laptop_key}'")
           hub.succeed("journalctl -u island-agent | grep -q 'roster version 1 accepted'")
 
+      with subtest("a member started from its network file rejoins the edge on start and again on a link change"):
+          laptop_address = laptop.succeed("jq -r .address /root/membership.json").strip()
+          rejoined = f"journalctl -u island-coordinator | grep -c 'the link to {laptop_address} rejoined on its base key'"
+          edge.wait_until_succeeds(f"test $({rejoined}) -ge 1", timeout=30)
+          laptop.succeed("sleep 2 && ip link add rejoin0 type dummy && ip link set rejoin0 up")
+          edge.wait_until_succeeds(f"test $({rejoined}) -ge 2", timeout=30)
+          laptop.succeed("ip link del rejoin0")
+          laptop.wait_until_succeeds("ping -c1 -W1 10.20.0.3", timeout=30)
+
       with subtest("an island machine's key cannot be enrolled"):
           code = edge.succeed("island-coordinator invite | awk '/^code/ {print $2}'").strip()
           laptop.fail(f"island join --host edge --port 7443 --edge-kem {kem} --name sneaky --public-key ${hubKey} --code {code}")
@@ -261,10 +270,13 @@ in
 
       with subtest("when the hub's address changes, the member follows it within seconds"):
           old = hub.succeed("ip -4 -o addr show eth1 | awk '{print $4}'").strip()
+          network_asks = "journalctl -u island-agent | grep -c 'asking for the hub.s public address after a network change'"
+          asks_before = int(hub.succeed(f"{network_asks} || true").strip())
           hub.succeed(f"ip addr del {old} dev eth1 && ip addr add 192.168.1.50/24 dev eth1 && echo 192.168.1.50 > /run/island-test/address")
           member.succeed("wg set island peer ${hubKey} endpoint 192.168.1.250:51820")
           member.wait_until_succeeds("wg show island endpoints | grep -q '${hubKey}.*192.168.1.50:51820'", timeout=90)
           member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
+          hub.wait_until_succeeds(f"test $({network_asks}) -gt {asks_before}", timeout=30)
 
       with subtest("approved members are named on the hub and reach each other directly"):
           hub.succeed(approve(laptop, laptop_key, "laptop"))
@@ -435,6 +447,17 @@ in
           hub.succeed(roster("/root/lock", f"remove --public-key '{guest_key}'"))
           hub.wait_until_succeeds(f"! wg show island peers | grep -qF '{guest_key}'", timeout=30)
           guest.succeed("systemctl stop island-follow")
+
+      def watched(machine, seconds):
+          _, out = machine.execute(
+              f"${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time {seconds} -import-path ${../proto} -proto island/v1/island.proto -d '{{}}' 10.20.0.1:740 island.v1.Hub/WatchDirectory"
+          )
+          return [json.loads(message) for message in re.findall(r'^\{.*?^\}', out, re.M | re.S)]
+
+      with subtest("Hub.WatchDirectory sends the signed directory at once and speaks again within 20 s"):
+          first = watched(member, 3)
+          assert len(first) == 1 and first[0]["directory"]["directory"], first
+          assert len(watched(member, 24)) >= 2
 
       with subtest("only callers holding their link's key are served, whatever their island address"):
           hub.fail("runuser -u nobody -- ${pkgs.grpcurl}/bin/grpcurl -plaintext -max-time 5 -import-path ${../proto} -proto island/v1/island.proto -d '{}' 10.20.0.3:7401 island.v1.Island/Members")

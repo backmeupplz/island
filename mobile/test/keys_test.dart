@@ -97,4 +97,17 @@ void main() {
       "ff2549aae834b1959966cb3c6ac513bd9f1fc0eb563c4c549d24e6c733280805",
     );
   });
+
+  test("a rejoin proof matches the edge's", () {
+    expect(
+      "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+          .rejoinProof(
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            1795700000,
+          )
+          .map((byte) => byte.toRadixString(16).padLeft(2, "0"))
+          .join(),
+      "0699851c646fac375e62108e4818ca09c5cb653c122e47174a9ae446816fe165",
+    );
+  });
 }

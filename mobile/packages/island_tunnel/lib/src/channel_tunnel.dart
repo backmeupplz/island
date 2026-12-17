@@ -10,6 +10,8 @@ final class ChannelTunnel
         TunnelSystem,
         TunnelExtension,
         TunnelNetwork,
+        TunnelEvents,
+        TunnelPort,
         TunnelTermux {
   const ChannelTunnel();
 
@@ -19,6 +21,23 @@ final class ChannelTunnel
 
   static const _channel = MethodChannel("island/tunnel");
   static const _network = EventChannel("island/network");
+  static const _events = EventChannel("island/events");
+
+  @override
+  Future<bool> pushes() async {
+    try {
+      return await _channel.invokeMethod<bool>("pushes") ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Stream<TunnelEvent> events() => _events.receiveBroadcastStream().expand(
+    (pushed) => [?TunnelEvent.decoded(pushed)],
+  );
 
   @override
   Stream<List<String>> networkChanges() =>
@@ -171,6 +190,17 @@ final class ChannelTunnel
 
   @override
   Future<String?> running() => _channel.invokeMethod<String>("running");
+
+  @override
+  Future<int?> listenPort() async {
+    try {
+      return await _channel.invokeMethod<int>("listenPort");
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   @override
   Future<Map<String, int>> handshakes() async =>

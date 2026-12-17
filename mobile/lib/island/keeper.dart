@@ -5,6 +5,8 @@ import "package:flutter/services.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/held.dart";
+import "package:island/island/model/kept_hub.dart";
+import "package:island/logs/model/shipped.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
 abstract interface class SecretStore {
@@ -94,8 +96,11 @@ class Keeper {
   static const _pairs = "island.pairs";
   static const _history = "island.history";
   static const _hubEndpoint = "island.hub-endpoint";
+  static const _hubCandidates = "island.hub-candidates";
   static const _confirmed = "island.confirmed";
   static const _network = "island.network";
+  static const _logDrain = "island.log-drain";
+  static const _shipped = "island.log-shipped";
 
   Future<Uint8List?> network() async {
     final stored = await store.read(key: _network);
@@ -209,6 +214,42 @@ class Keeper {
   Future<void> keepHubEndpoint(String endpoint) =>
       store.write(key: _hubEndpoint, value: endpoint);
 
+  Future<KeptHub?> hubCandidates() async =>
+      switch (await store.read(key: _hubCandidates)) {
+        final String kept => KeptHub.fromJson(
+          jsonDecode(kept) as Map<String, Object?>,
+        ),
+        null => null,
+      };
+
+  Future<void> keepHubCandidates(KeptHub kept) => kept.candidates.isEmpty
+      ? store.delete(key: _hubCandidates)
+      : store.write(
+          key: _hubCandidates,
+          value: jsonEncode(
+            kept.copyWith(listedAt: kept.listedAt.toUtc()).toJson(),
+          ),
+        );
+
+  Future<LogDrain?> logDrain() async =>
+      switch (await store.read(key: _logDrain)) {
+        final String kept => LogDrain.fromBuffer(base64Decode(kept)),
+        null => null,
+      };
+
+  Future<void> keepLogDrain(LogDrain drain) =>
+      store.write(key: _logDrain, value: base64Encode(drain.writeToBuffer()));
+
+  Future<Shipped?> shipped() async => switch (await store.read(key: _shipped)) {
+    final String kept => Shipped.fromJson(
+      jsonDecode(kept) as Map<String, Object?>,
+    ),
+    null => null,
+  };
+
+  Future<void> keepShipped(Shipped shipped) =>
+      store.write(key: _shipped, value: jsonEncode(shipped.toJson()));
+
   Future<String?> pendingEdge() => store.read(key: _pendingEdge);
 
   Future<void> keepPendingEdge(String? key) => key == null
@@ -224,7 +265,10 @@ class Keeper {
     await store.delete(key: _pairs);
     await store.delete(key: _history);
     await store.delete(key: _hubEndpoint);
+    await store.delete(key: _hubCandidates);
     await store.delete(key: _confirmed);
+    await store.delete(key: _logDrain);
+    await store.delete(key: _shipped);
   }
 
   Future<Membership?> _membership_() async {

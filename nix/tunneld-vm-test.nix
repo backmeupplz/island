@@ -126,6 +126,32 @@ in
               assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
               member.succeed("ping -c1 -W2 10.20.0.1")
 
+          with subtest("the helper pushes the tunnel's state, its links, a network change and its log lines"):
+              member.succeed("systemd-run --uid alice --unit watcher --property StandardOutput=truncate:/tmp/events $(command -v island) tunneld watch")
+              def pushed():
+                  return [json.loads(line) for line in member.succeed("cat /tmp/events").splitlines() if line.strip()]
+              member.wait_until_succeeds("grep -qF '\"event\":\"state\"' /tmp/events", timeout=10)
+              assert pushed()[0] == {"event": "state", "state": "connected"}, pushed()
+              member.wait_until_succeeds("grep -qF '${hubKey}' /tmp/events", timeout=10)
+              assert any(event["event"] == "link" and event["key"] == "${hubKey}" and 1_000_000_000 < event["handshake"] < 1_000_000_000_000 for event in pushed()), pushed()
+              assert not any(event["event"] == "wake" for event in pushed()), pushed()
+              member.succeed("ip link add probe type dummy && ip link set probe up")
+              member.wait_until_succeeds("grep -qF '\"event\":\"wake\"' /tmp/events", timeout=5)
+              member.succeed("ip link del probe")
+              member.wait_until_succeeds("[ \"$(grep -cF '\"event\":\"wake\"' /tmp/events)\" -ge 2 ]", timeout=5)
+              assert call("alice", {"call": "setWanted", "on": False})["reply"] == "done"
+              assert call("alice", {"call": "setWanted", "on": True})["reply"] == "done"
+              member.wait_until_succeeds("grep -qF 'tunnel follow: turned off by the owner' /tmp/events", timeout=5)
+              assert "turned on by the owner" in "".join(event.get("line", "") for event in pushed())
+              woken = sum(1 for event in pushed() if event["event"] == "wake")
+              member.succeed("ip link del island")
+              member.wait_until_succeeds("grep -qF '\"state\":\"connecting\"' /tmp/events", timeout=5)
+              member.wait_until_succeeds("[ \"$(grep -cF '\"state\":\"connected\"' /tmp/events)\" -ge 2 ]", timeout=10)
+              member.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=30)
+              assert sum(1 for event in pushed() if event["event"] == "wake") == woken, pushed()
+              member.succeed("systemctl stop watcher")
+              member.fail("journalctl -u island-tunnel | grep -qF 'sleep signals are not watched'")
+
           with subtest("the edge filter lets out only the coordinator's port and lets in only its replies"):
               member.succeed("nft list table ip island | grep -q 'iifname \"island\"'")
               member.wait_until_succeeds("nc -z -w3 10.20.0.3 7400", timeout=30)
