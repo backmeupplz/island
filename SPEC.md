@@ -837,10 +837,13 @@ Pure core first, tested on its own:
     the tunnel keeps its last keys and endpoints.
   - iOS suspends apps in the background, so there the packet tunnel
     extension follows home itself: `mobile/ios/WireGuardGo/follow` is the
-    follower of island 0.2.1 (streams, rotation, pairing, roster and
-    directory following, the ladder and the watchdog) ported to Go and built
-    into the extension's WireGuard library, without the event-driven changes
-    since: it still reads the roster every two minutes. Go's own ML-KEM-768
+    app's follower from before island 0.2.0 (streams, rotation, pairing,
+    roster and directory following, the ladder and the watchdog) ported to
+    Go and built into the extension's WireGuard library, without the
+    changes since: it still reads the roster every two minutes, never calls
+    `Rejoin` (it cycles the edge's keys instead), and lacks 0.2.0's rules
+    for a neighbour's first start token and candidates.
+    Go's own ML-KEM-768
     and ML-DSA-65 do the post-quantum work. The extension's own sockets
     bypass its tunnel, so every call it makes is bound to the interface
     carrying the device's island address. It reads the app's kept entries
@@ -910,6 +913,12 @@ Pure core first, tested on its own:
     and asks `pushes` again with each read until it answers true, then
     watches again; the helper sends the state and every link at once on a
     new watch, so nothing is missed.
+    On iOS the tunnel answers `pushes` with false and the app reads only the
+    system's state every five seconds, since the extension follows home
+    itself; while the app is open it also asks the extension for its status
+    every five seconds, and starts a stopped tunnel again after 5, 10, 20, 40
+    and then every 60 seconds. None of this, nor the rejoin in the wake
+    chain, applies to the extension's follower, which keeps its own timers.
     On macOS the plugin pushes: the tunnel's state from
     `NEVPNStatusDidChange`, the Mac's wake from
     `NSWorkspace.didWakeNotification`, and what the extension sees through

@@ -143,24 +143,28 @@ final following = Store<Status>.accum((ctx) {
     }
   }
 
+  // iOS: the extension's follower owns these; the app never builds them.
+  if (!inExtension) {
+    ctx
+      ..on(plan, (_) async* {
+        shown();
+      })
+      ..on(applied, (_) async* {
+        shown();
+      })
+      ..on(pairing, (_) async* {
+        shown();
+      })
+      ..on(restart, (_) async* {
+        shown();
+      });
+  }
   ctx
     ..on(ctx.dispose, (_) async* {
       ticking?.cancel();
       if (Platform.isAndroid) {
         FlutterForegroundTask.removeTaskDataCallback(received);
       }
-    })
-    ..on(plan, (_) async* {
-      shown();
-    })
-    ..on(applied, (_) async* {
-      shown();
-    })
-    ..on(pairing, (_) async* {
-      shown();
-    })
-    ..on(restart, (_) async* {
-      shown();
     })
     ..on(held, (kept) async* {
       if (kept is! HeldMember) {
