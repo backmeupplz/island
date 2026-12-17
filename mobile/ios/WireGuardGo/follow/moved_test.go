@@ -194,6 +194,51 @@ func TestMovedNeighbourStartedAgain(t *testing.T) {
 	wantEqual(t, len(at(before, map[string]string{movedLaptopKey: "dGhyZWU="}).Direct), 2)
 }
 
+// 0.2.1 (upstream db125d3): only a token that replaces one already listed
+// means started again, a first token only asks for a fresh pair, and the last
+// token stays while none is listed.
+func TestMovedFirstStartTokenIsNoRestart(t *testing.T) {
+	both := map[string]int64{movedLaptopKey: movedHeard, testServerKey: movedHeard}
+	before := movedSettled(movedPlanned(movedHome, movedLaptop, movedServer), both)
+	now := movedStart.Add(30 * time.Second)
+	local := map[string][]string{movedLaptopKey: {"192.168.1.23:51843"}, testServerKey: {"192.168.1.20:51842"}}
+	seen := func(starts map[string]string) *Located { return movedListed(now, local, starts) }
+	unreported := before.Located(seen(map[string]string{movedLaptopKey: ""}), nil, nil, "")
+	wantEqual(t, len(unreported.Direct), 2)
+	late := seen(map[string]string{movedLaptopKey: "b25l"})
+	wantEqual(t, len(unreported.StartedAgain(late)), 0)
+	wantEqual(t, unreported.FirstStarted(late), keySet(movedLaptopKey))
+	reported := unreported.Located(late, nil, nil, "")
+	wantEqual(t, len(reported.Direct), 2)
+	wantEqual(t, len(reported.FirstStarted(late)), 0)
+	lapsed := reported.Located(seen(map[string]string{movedLaptopKey: ""}), nil, nil, "")
+	wantEqual(t, lapsed.Starts[movedLaptopKey], "b25l")
+	back := seen(map[string]string{movedLaptopKey: "b25l"})
+	wantEqual(t, len(lapsed.StartedAgain(back)), 0)
+	wantEqual(t, len(lapsed.FirstStarted(back)), 0)
+	wantEqual(t, len(lapsed.Located(back, nil, nil, "").Direct), 2)
+	again := seen(map[string]string{movedLaptopKey: "dGhyZWU="})
+	wantEqual(t, lapsed.StartedAgain(again), keySet(movedLaptopKey))
+	wantEqual(t, lapsed.Located(again, nil, nil, "").Direct, keySet(testServerKey))
+}
+
+// 0.2.1 (upstream b80f96c): a first report of candidates, or one that lapsed,
+// is no move, and the last candidates stay while none are listed.
+func TestMovedFirstCandidatesAreNoMove(t *testing.T) {
+	quiet := movedLaptop
+	quiet.Candidates = nil
+	before := movedSettled(movedPlanned(movedHome, quiet), map[string]int64{movedLaptopKey: movedHeard})
+	wantEqual(t, before.Direct[movedLaptopKey], true)
+	now := movedStart.Add(30 * time.Second)
+	first := before.Located(movedListed(now, map[string][]string{movedLaptopKey: {"192.168.1.23:51843"}}, nil), nil, nil, "")
+	wantEqual(t, first.Direct[movedLaptopKey], true)
+	lapsed := first.Located(movedListed(now, map[string][]string{}, nil), nil, nil, "")
+	wantEqual(t, lapsed.Direct[movedLaptopKey], true)
+	wantEqual(t, movedNamed(lapsed, movedLaptopKey).Candidates, []string{"192.168.1.23:51843"})
+	moved := lapsed.Located(movedListed(now, map[string][]string{movedLaptopKey: {"10.120.7.9:51843"}}, nil), nil, nil, "")
+	wantEqual(t, len(moved.Direct), 0)
+}
+
 func TestMovedSameSubnetOnAnotherNetwork(t *testing.T) {
 	wifi := []string{"192.168.1.40 wlan0#1"}
 	elsewhere := []string{"192.168.1.40 wlan0#2"}

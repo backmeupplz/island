@@ -831,11 +831,14 @@ var Island_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Hub_Deliver_FullMethodName   = "/island.v1.Hub/Deliver"
-	Hub_Current_FullMethodName   = "/island.v1.Hub/Current"
-	Hub_History_FullMethodName   = "/island.v1.Hub/History"
-	Hub_Pair_FullMethodName      = "/island.v1.Hub/Pair"
-	Hub_Directory_FullMethodName = "/island.v1.Hub/Directory"
+	Hub_Deliver_FullMethodName        = "/island.v1.Hub/Deliver"
+	Hub_Current_FullMethodName        = "/island.v1.Hub/Current"
+	Hub_History_FullMethodName        = "/island.v1.Hub/History"
+	Hub_Pair_FullMethodName           = "/island.v1.Hub/Pair"
+	Hub_Directory_FullMethodName      = "/island.v1.Hub/Directory"
+	Hub_WatchDirectory_FullMethodName = "/island.v1.Hub/WatchDirectory"
+	Hub_Certify_FullMethodName        = "/island.v1.Hub/Certify"
+	Hub_Revoked_FullMethodName        = "/island.v1.Hub/Revoked"
 )
 
 // HubClient is the client API for Hub service.
@@ -862,6 +865,25 @@ type HubClient interface {
 	// declares, never the edge, and never relayed by it, so the edge does not
 	// learn anyone's local network.
 	Directory(ctx context.Context, in *HubDirectoryRequest, opts ...grpc.CallOption) (*HubDirectoryResponse, error)
+	// The same directory as a stream, for the same callers: signed and sent at
+	// once, again the moment anything in it changes for the caller (a
+	// partner's endpoint or candidates, a link alive or silent, the roster's
+	// version, home's public address, services, the log drain), and every 20 s
+	// whether or not anything changed, so a quiet stream means home is gone and
+	// no directory ages out. The caller opens it again on every network event,
+	// with its new candidates.
+	WatchDirectory(ctx context.Context, in *WatchDirectoryRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDirectoryResponse], error)
+	// Signs an SSH certificate for the public key the caller generated itself.
+	// The caller is known only by the island address its tunnel authenticated:
+	// a member by its roster name, a machine by the name the hub's
+	// configuration gives it. A user certificate names that one principal; a
+	// host certificate, for machines alone, names the machine's name, its name
+	// under the island's domain and its island address.
+	Certify(ctx context.Context, in *CertifyRequest, opts ...grpc.CallOption) (*CertifyResponse, error)
+	// The key revocation list of every unexpired certificate the hub issued to
+	// a holder that has since left the island or changed its name, for sshd's
+	// RevokedKeys and ssh's RevokedHostKeys.
+	Revoked(ctx context.Context, in *RevokedRequest, opts ...grpc.CallOption) (*RevokedResponse, error)
 }
 
 type hubClient struct {
@@ -922,6 +944,45 @@ func (c *hubClient) Directory(ctx context.Context, in *HubDirectoryRequest, opts
 	return out, nil
 }
 
+func (c *hubClient) WatchDirectory(ctx context.Context, in *WatchDirectoryRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDirectoryResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Hub_ServiceDesc.Streams[0], Hub_WatchDirectory_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchDirectoryRequest, WatchDirectoryResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Hub_WatchDirectoryClient = grpc.ServerStreamingClient[WatchDirectoryResponse]
+
+func (c *hubClient) Certify(ctx context.Context, in *CertifyRequest, opts ...grpc.CallOption) (*CertifyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CertifyResponse)
+	err := c.cc.Invoke(ctx, Hub_Certify_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hubClient) Revoked(ctx context.Context, in *RevokedRequest, opts ...grpc.CallOption) (*RevokedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokedResponse)
+	err := c.cc.Invoke(ctx, Hub_Revoked_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HubServer is the server API for Hub service.
 // All implementations must embed UnimplementedHubServer
 // for forward compatibility.
@@ -946,6 +1007,25 @@ type HubServer interface {
 	// declares, never the edge, and never relayed by it, so the edge does not
 	// learn anyone's local network.
 	Directory(context.Context, *HubDirectoryRequest) (*HubDirectoryResponse, error)
+	// The same directory as a stream, for the same callers: signed and sent at
+	// once, again the moment anything in it changes for the caller (a
+	// partner's endpoint or candidates, a link alive or silent, the roster's
+	// version, home's public address, services, the log drain), and every 20 s
+	// whether or not anything changed, so a quiet stream means home is gone and
+	// no directory ages out. The caller opens it again on every network event,
+	// with its new candidates.
+	WatchDirectory(*WatchDirectoryRequest, grpc.ServerStreamingServer[WatchDirectoryResponse]) error
+	// Signs an SSH certificate for the public key the caller generated itself.
+	// The caller is known only by the island address its tunnel authenticated:
+	// a member by its roster name, a machine by the name the hub's
+	// configuration gives it. A user certificate names that one principal; a
+	// host certificate, for machines alone, names the machine's name, its name
+	// under the island's domain and its island address.
+	Certify(context.Context, *CertifyRequest) (*CertifyResponse, error)
+	// The key revocation list of every unexpired certificate the hub issued to
+	// a holder that has since left the island or changed its name, for sshd's
+	// RevokedKeys and ssh's RevokedHostKeys.
+	Revoked(context.Context, *RevokedRequest) (*RevokedResponse, error)
 	mustEmbedUnimplementedHubServer()
 }
 
@@ -970,6 +1050,15 @@ func (UnimplementedHubServer) Pair(context.Context, *HubPairRequest) (*HubPairRe
 }
 func (UnimplementedHubServer) Directory(context.Context, *HubDirectoryRequest) (*HubDirectoryResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Directory not implemented")
+}
+func (UnimplementedHubServer) WatchDirectory(*WatchDirectoryRequest, grpc.ServerStreamingServer[WatchDirectoryResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method WatchDirectory not implemented")
+}
+func (UnimplementedHubServer) Certify(context.Context, *CertifyRequest) (*CertifyResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Certify not implemented")
+}
+func (UnimplementedHubServer) Revoked(context.Context, *RevokedRequest) (*RevokedResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Revoked not implemented")
 }
 func (UnimplementedHubServer) mustEmbedUnimplementedHubServer() {}
 func (UnimplementedHubServer) testEmbeddedByValue()             {}
@@ -1082,6 +1171,53 @@ func _Hub_Directory_Handler(srv interface{}, ctx context.Context, dec func(inter
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Hub_WatchDirectory_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchDirectoryRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HubServer).WatchDirectory(m, &grpc.GenericServerStream[WatchDirectoryRequest, WatchDirectoryResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Hub_WatchDirectoryServer = grpc.ServerStreamingServer[WatchDirectoryResponse]
+
+func _Hub_Certify_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CertifyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HubServer).Certify(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Hub_Certify_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HubServer).Certify(ctx, req.(*CertifyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Hub_Revoked_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HubServer).Revoked(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Hub_Revoked_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HubServer).Revoked(ctx, req.(*RevokedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Hub_ServiceDesc is the grpc.ServiceDesc for Hub service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1109,8 +1245,22 @@ var Hub_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "Directory",
 			Handler:    _Hub_Directory_Handler,
 		},
+		{
+			MethodName: "Certify",
+			Handler:    _Hub_Certify_Handler,
+		},
+		{
+			MethodName: "Revoked",
+			Handler:    _Hub_Revoked_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "WatchDirectory",
+			Handler:       _Hub_WatchDirectory_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "island/v1/island.proto",
 }
 
@@ -1227,6 +1377,7 @@ var Machine_ServiceDesc = grpc.ServiceDesc{
 const (
 	Enrolment_Enrol_FullMethodName   = "/island.v1.Enrolment/Enrol"
 	Enrolment_Network_FullMethodName = "/island.v1.Enrolment/Network"
+	Enrolment_Rejoin_FullMethodName  = "/island.v1.Enrolment/Rejoin"
 )
 
 // EnrolmentClient is the client API for Enrolment service.
@@ -1242,6 +1393,11 @@ type EnrolmentClient interface {
 	// the request carries is open; the device takes it only when its digest is
 	// the one the invitation names.
 	Network(ctx context.Context, in *NetworkRequest, opts ...grpc.CallOption) (*NetworkResponse, error)
+	// An enrolled member that woke, changed network or started its tunnel puts
+	// its edge link back on its base key: the edge does the same at once.
+	// Refused unless the proof checks, issued_unix is within 60 s of the edge's
+	// clock and later than the last rejoin the edge took from that member.
+	Rejoin(ctx context.Context, in *RejoinRequest, opts ...grpc.CallOption) (*RejoinResponse, error)
 }
 
 type enrolmentClient struct {
@@ -1272,6 +1428,16 @@ func (c *enrolmentClient) Network(ctx context.Context, in *NetworkRequest, opts 
 	return out, nil
 }
 
+func (c *enrolmentClient) Rejoin(ctx context.Context, in *RejoinRequest, opts ...grpc.CallOption) (*RejoinResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RejoinResponse)
+	err := c.cc.Invoke(ctx, Enrolment_Rejoin_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EnrolmentServer is the server API for Enrolment service.
 // All implementations must embed UnimplementedEnrolmentServer
 // for forward compatibility.
@@ -1285,6 +1451,11 @@ type EnrolmentServer interface {
 	// the request carries is open; the device takes it only when its digest is
 	// the one the invitation names.
 	Network(context.Context, *NetworkRequest) (*NetworkResponse, error)
+	// An enrolled member that woke, changed network or started its tunnel puts
+	// its edge link back on its base key: the edge does the same at once.
+	// Refused unless the proof checks, issued_unix is within 60 s of the edge's
+	// clock and later than the last rejoin the edge took from that member.
+	Rejoin(context.Context, *RejoinRequest) (*RejoinResponse, error)
 	mustEmbedUnimplementedEnrolmentServer()
 }
 
@@ -1300,6 +1471,9 @@ func (UnimplementedEnrolmentServer) Enrol(context.Context, *EnrolRequest) (*Enro
 }
 func (UnimplementedEnrolmentServer) Network(context.Context, *NetworkRequest) (*NetworkResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Network not implemented")
+}
+func (UnimplementedEnrolmentServer) Rejoin(context.Context, *RejoinRequest) (*RejoinResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Rejoin not implemented")
 }
 func (UnimplementedEnrolmentServer) mustEmbedUnimplementedEnrolmentServer() {}
 func (UnimplementedEnrolmentServer) testEmbeddedByValue()                   {}
@@ -1358,6 +1532,24 @@ func _Enrolment_Network_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Enrolment_Rejoin_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RejoinRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EnrolmentServer).Rejoin(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Enrolment_Rejoin_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EnrolmentServer).Rejoin(ctx, req.(*RejoinRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Enrolment_ServiceDesc is the grpc.ServiceDesc for Enrolment service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1372,6 +1564,118 @@ var Enrolment_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Network",
 			Handler:    _Enrolment_Network_Handler,
+		},
+		{
+			MethodName: "Rejoin",
+			Handler:    _Enrolment_Rejoin_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "island/v1/island.proto",
+}
+
+const (
+	Logs_Ship_FullMethodName = "/island.v1.Logs/Ship"
+)
+
+// LogsClient is the client API for Logs service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Served by the hub's log drain behind its public name, to anyone: a batch
+// counts only when it opens under the WireGuard key of a member.
+type LogsClient interface {
+	Ship(ctx context.Context, in *ShipRequest, opts ...grpc.CallOption) (*ShipResponse, error)
+}
+
+type logsClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewLogsClient(cc grpc.ClientConnInterface) LogsClient {
+	return &logsClient{cc}
+}
+
+func (c *logsClient) Ship(ctx context.Context, in *ShipRequest, opts ...grpc.CallOption) (*ShipResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ShipResponse)
+	err := c.cc.Invoke(ctx, Logs_Ship_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// LogsServer is the server API for Logs service.
+// All implementations must embed UnimplementedLogsServer
+// for forward compatibility.
+//
+// Served by the hub's log drain behind its public name, to anyone: a batch
+// counts only when it opens under the WireGuard key of a member.
+type LogsServer interface {
+	Ship(context.Context, *ShipRequest) (*ShipResponse, error)
+	mustEmbedUnimplementedLogsServer()
+}
+
+// UnimplementedLogsServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedLogsServer struct{}
+
+func (UnimplementedLogsServer) Ship(context.Context, *ShipRequest) (*ShipResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Ship not implemented")
+}
+func (UnimplementedLogsServer) mustEmbedUnimplementedLogsServer() {}
+func (UnimplementedLogsServer) testEmbeddedByValue()              {}
+
+// UnsafeLogsServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to LogsServer will
+// result in compilation errors.
+type UnsafeLogsServer interface {
+	mustEmbedUnimplementedLogsServer()
+}
+
+func RegisterLogsServer(s grpc.ServiceRegistrar, srv LogsServer) {
+	// If the following call pancis, it indicates UnimplementedLogsServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&Logs_ServiceDesc, srv)
+}
+
+func _Logs_Ship_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ShipRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LogsServer).Ship(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Logs_Ship_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LogsServer).Ship(ctx, req.(*ShipRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// Logs_ServiceDesc is the grpc.ServiceDesc for Logs service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Logs_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "island.v1.Logs",
+	HandlerType: (*LogsServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Ship",
+			Handler:    _Logs_Ship_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

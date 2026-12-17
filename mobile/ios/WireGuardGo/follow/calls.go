@@ -45,6 +45,14 @@ func boundDialer(island string) func(context.Context, string) (net.Conn, error) 
 	}
 }
 
+// publicDial reaches the edge's public address, where Enrolment is served. It
+// is not bound to the tunnel: a rejoin must get through while the edge link is
+// out of step, and the extension's own sockets bypass its tunnel anyway.
+var publicDial = func(ctx context.Context, address string) (net.Conn, error) {
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	return dialer.DialContext(ctx, "tcp", address)
+}
+
 func tunnelIndex(own string) int {
 	want, err := netip.ParseAddr(own)
 	if err != nil {

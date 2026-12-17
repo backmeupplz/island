@@ -26,6 +26,12 @@ const (
 	cryptoKey   = "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
 )
 
+func TestCryptoRejoinProofMatchesDart(t *testing.T) {
+	// mobile/test/keys_test.dart, "a rejoin proof matches the edge's".
+	got := hex.EncodeToString(RejoinProof(cryptoKey, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", 1795700000))
+	wantEqual(t, got, "0699851c646fac375e62108e4818ca09c5cb653c122e47174a9ae446816fe165")
+}
+
 func TestCryptoDerivationsMatchDart(t *testing.T) {
 	shared := cryptoShared()
 	rotated, err := RotatedFrom(shared, cryptoAlice)

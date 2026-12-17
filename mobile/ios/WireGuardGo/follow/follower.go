@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -101,6 +102,10 @@ type Follower struct {
 
 	rotation     Rotation
 	unheardSince time.Time
+	edgeAlive    bool
+	// edgeKeys keeps a rotation and a rejoin from crossing at the edge.
+	edgeKeys sync.Mutex
+	issued   int64
 
 	answered    map[string]bool
 	waiting     map[string]waitingKey
@@ -109,6 +114,7 @@ type Follower struct {
 	tried       time.Time
 	failures    map[string]int
 	retries     map[string]*time.Timer
+	refused     map[string]bool
 	pairingNote string
 
 	since     time.Time
@@ -131,11 +137,13 @@ func Start(host Host, kept map[string]string) *Follower {
 		confirmed: map[string]string{},
 		failures:  map[string]int{},
 		retries:   map[string]*time.Timer{},
+		refused:   map[string]bool{},
 		since:     time.Now(),
 	}
 	f.mu.Lock()
 	f.load(kept, true)
 	f.mu.Unlock()
+	go f.rejoin("the tunnel started")
 	f.every(rotationEvery, 0, func() { f.drop("rotation", f.rotate) })
 	f.every(rotationEvery, 2*time.Second, func() { f.drop("pairing", f.pairHome) })
 	f.every(rotationEvery, 0, func() { f.drop("roster", f.syncWithHome) })
@@ -191,13 +199,17 @@ func (f *Follower) ApplyFailed(why string) {
 	})
 }
 
-// Wake reopens the stream and runs whatever fell due while the device slept.
+// Wake reopens the stream, rejoins the edge and runs whatever fell due while
+// the device slept.
 func (f *Follower) Wake() {
 	f.mu.Lock()
 	f.openStream()
 	f.mu.Unlock()
-	go f.drop("rotation", f.rotate)
-	go f.drop("pairing", f.pairHome)
+	go func() {
+		f.rejoinNow("the device woke")
+		go f.drop("rotation", f.rotate)
+		f.drop("pairing", f.pairHome)
+	}()
 	go f.drop("directory", f.homeDirectory)
 }
 
@@ -210,6 +222,7 @@ func (f *Follower) NetworkChanged(sites []string) {
 		moved := f.plan.Moved(before, sites, time.Now())
 		f.note("follow", moved.Said())
 		f.setPlan(&moved.Plan)
+		go f.rejoin("the network changed")
 	}
 	f.mu.Unlock()
 	go f.again("directory", f.homeDirectory)
@@ -579,6 +592,11 @@ func (f *Follower) Heard(read map[string]int64) {
 		f.setPlan(&routed)
 		f.rotationHeard(read, now)
 		f.pairingHeard(read, now)
+		alive := fresh(read[f.plan.Edge.PublicKey], now)
+		if f.edgeAlive && !alive {
+			go f.rejoin("the edge link went silent")
+		}
+		f.edgeAlive = alive
 	}
 	f.watch(read, now)
 }
@@ -621,6 +639,7 @@ func (f *Follower) watch(read map[string]int64, now time.Time) {
 	f.since = now
 	f.note("watchdog", "restarting the tunnel: "+reason)
 	f.host.Restart(reason)
+	go f.rejoin("the tunnel started")
 }
 
 // rotationHeard is the rotation store's handshake check. Called under the lock.
@@ -660,6 +679,8 @@ var transient = map[codes.Code]bool{codes.Unavailable: true, codes.DeadlineExcee
 
 // rotate gives the edge link a new key (lib/follow/rotator.dart).
 func (f *Follower) rotate() {
+	f.edgeKeys.Lock()
+	defer f.edgeKeys.Unlock()
 	f.mu.Lock()
 	if !f.member || f.plan == nil || f.at == nil {
 		f.mu.Unlock()
@@ -736,6 +757,57 @@ func rotateEdge(at *Deployment, island, base string, aside func(string)) (string
 		}
 		time.Sleep(3 * time.Second)
 	}
+}
+
+// rejoin puts the edge link back on its base key, the edge first
+// (lib/follow/wake.dart); a failure waits for the next event.
+func (f *Follower) rejoin(why string) {
+	// A rejoin asked for while one runs runs again after it: the one running
+	// may be on a path that just went away.
+	f.again("rejoin", func() { f.rejoinNow(why) })
+}
+
+// rejoinNow rejoins at once, waiting only for a rotation or rejoin that holds
+// the edge's keys, so a wake pairs only after its own rejoin.
+func (f *Follower) rejoinNow(why string) {
+	f.edgeKeys.Lock()
+	defer f.edgeKeys.Unlock()
+	f.mu.Lock()
+	if !f.member || f.at == nil || f.own == "" || f.stopped() {
+		f.mu.Unlock()
+		return
+	}
+	// The edge takes only a rejoin issued later than the last one.
+	f.issued = max(time.Now().Unix(), f.issued+1)
+	at, own, base, issued := f.at, f.own, f.edgeBase, f.issued
+	f.mu.Unlock()
+	err := rejoinEdge(at, own, base, issued)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.stopped():
+	case err != nil:
+		f.note("follow", why+": the edge was not rejoined: "+described(err)+"; again on the next event")
+	case f.own == own && f.edgeBase == base:
+		f.rekeyEdge(base)
+		f.keep(keptPendingEdge, nil)
+		f.rotation = Rotation{}
+		f.note("follow", why+": rejoined the edge on the base key")
+	}
+}
+
+func rejoinEdge(at *Deployment, own, base string, issued int64) error {
+	conn, err := grpc.NewClient(target(at.Host, at.Port),
+		grpc.WithTransportCredentials(pinnedTLS(at.Certificate)),
+		grpc.WithContextDialer(publicDial))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err = pb.NewEnrolmentClient(conn).Rejoin(ctx, &pb.RejoinRequest{PublicKey: own, IssuedUnix: issued, Proof: RejoinProof(base, own, issued)})
+	return err
 }
 
 // pairer holds what pairing needs (lib/follow/pairer.dart).
@@ -975,7 +1047,12 @@ func (f *Follower) pairHome() {
 	hub, previous := f.plan.Hub.PublicKey, f.plan.Hub.PresharedKey
 	silent := now.Sub(unixMilli(f.handshakes[hub])) > 3*time.Minute
 	signing := f.at.HubSigning
-	neighbours := append([]Fellow(nil), f.plan.Neighbours...)
+	var neighbours []Fellow
+	for _, fellow := range f.plan.Neighbours {
+		if (fellow.Machine || made.own < fellow.PublicKey) && !f.refused[fellow.PublicKey] && f.retries[fellow.PublicKey] == nil {
+			neighbours = append(neighbours, fellow)
+		}
+	}
 	f.mu.Unlock()
 	key, err := made.initiate(hub, silent, &signing, "")
 	f.mu.Lock()
@@ -989,9 +1066,7 @@ func (f *Follower) pairHome() {
 	}
 	f.mu.Unlock()
 	for _, fellow := range neighbours {
-		if fellow.Machine || made.own < fellow.PublicKey {
-			f.pairWith(made, fellow)
-		}
+		f.pairWith(made, fellow)
 	}
 }
 
@@ -1016,16 +1091,35 @@ func (f *Follower) pairWith(made *pairer, fellow Fellow) {
 		}
 		return
 	}
+	// The edge lists only members, so only a member's refusal can be lifted.
+	if status.Code(err) == codes.PermissionDenied && !fellow.Machine {
+		delete(f.failures, peer)
+		if timer := f.retries[peer]; timer != nil {
+			timer.Stop()
+			delete(f.retries, peer)
+		}
+		f.unconfirmed(peer)
+		if !f.refused[peer] {
+			f.refused[peer] = true
+			f.note("follow", "the edge refuses pairing with "+fellow.Name+": "+described(err)+"; not offering again until it lists it")
+		}
+		return
+	}
 	f.failures[peer]++
 	wait := retryAfter(f.failures[peer])
 	if timer := f.retries[peer]; timer != nil {
 		timer.Stop()
 	}
-	f.retries[peer] = time.AfterFunc(wait, func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(wait, func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.retries[peer] == timer {
+			delete(f.retries, peer)
+		}
 		f.queue("fellow", func() { f.pairFellow(peer) })
 	})
+	f.retries[peer] = timer
 	f.unconfirmed(peer)
 	if fellow.Machine {
 		f.note("follow", fmt.Sprintf("pairing with %s failed: %s; trying again in %d s", fellow.Name, described(err), int(wait.Seconds())))
@@ -1035,10 +1129,9 @@ func (f *Follower) pairWith(made *pairer, fellow Fellow) {
 // pairFellow pairs again with one neighbour, as fellowPairingDue.
 func (f *Follower) pairFellow(peer string) {
 	f.mu.Lock()
-	delete(f.retries, peer)
 	made := f.pairer()
 	fellow, found := f.neighbour(peer)
-	if !f.approved() || made == nil || !found || f.stopped() {
+	if !f.approved() || made == nil || !found || f.refused[peer] || f.stopped() {
 		delete(f.failures, peer)
 		f.mu.Unlock()
 		return
@@ -1075,7 +1168,7 @@ func (f *Follower) unconfirmed(peer string) {
 // the lock.
 func (f *Follower) startedAgain(peer string) {
 	fellow, found := f.neighbour(peer)
-	if f.own == "" || !found || !(fellow.Machine || f.own < peer) {
+	if f.own == "" || !found || f.refused[peer] || !(fellow.Machine || f.own < peer) {
 		return
 	}
 	if timer := f.retries[peer]; timer != nil {
@@ -1203,6 +1296,9 @@ func (f *Follower) watchMembers(ctx context.Context, at *Deployment, island, bas
 func (f *Follower) met(neighbours []*pb.Neighbour) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, neighbour := range neighbours {
+		delete(f.refused, neighbour.GetPublicKey())
+	}
 	if f.plan == nil || f.at == nil {
 		return
 	}
@@ -1252,6 +1348,7 @@ func (f *Follower) directoryHeard(signed *pb.SignedDirectory, fromHome bool) {
 		current := *f.plan
 		next := current.Located(seen, f.at.Machines, f.pairKeys, f.own)
 		again := current.StartedAgain(seen)
+		first := current.FirstStarted(seen)
 		for _, fellow := range current.Neighbours {
 			if current.Direct[fellow.PublicKey] && !next.Direct[fellow.PublicKey] {
 				if again[fellow.PublicKey] {
@@ -1263,6 +1360,9 @@ func (f *Follower) directoryHeard(signed *pb.SignedDirectory, fromHome bool) {
 		}
 		f.setPlan(&next)
 		for key := range again {
+			f.startedAgain(key)
+		}
+		for key := range first {
 			f.startedAgain(key)
 		}
 		return

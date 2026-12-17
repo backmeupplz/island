@@ -839,14 +839,22 @@ Pure core first, tested on its own:
     extension follows home itself: `mobile/ios/WireGuardGo/follow` is the
     app's follower from before island 0.2.0 (streams, rotation, pairing,
     roster and directory following, the ladder and the watchdog) ported to
-    Go and built into the extension's WireGuard library, without the
-    changes since: it still reads the roster every two minutes, never calls
-    `Rejoin` (it cycles the edge's keys instead), and lacks 0.2.1's rules
-    for a neighbour's first start token and candidates.
+    Go and built into the extension's WireGuard library. Since then it has
+    taken the app's `Rejoin` (when the tunnel starts or the watchdog
+    restarts it, on a wake, on a network change and when the edge link goes
+    silent, before pairing on a wake), 0.2.1's rules for a neighbour's first
+    start token and candidates, and the refused pairing (after the edge
+    refuses a pairing with `permissionDenied`, it stops offering to pair
+    with that member until the edge lists it again; a machine, which the
+    edge never lists, keeps its retries). It still reads the
+    roster every two minutes, and still cycles the edge link through its
+    current, fallback and base keys after 200 s without a handshake, a
+    backstop for a rejoin that cannot reach the edge.
     Go's own ML-KEM-768
     and ML-DSA-65 do the post-quantum work. The extension's own sockets
     bypass its tunnel, so every call it makes is bound to the interface
-    carrying the device's island address. It reads the app's kept entries
+    carrying the device's island address, except `Rejoin`, which goes to
+    the edge's public address unbound. It reads the app's kept entries
     from the shared keychain, writes back what it changes, and reads them
     again whenever the app writes one; the app starts the tunnel, asks it
     for the status every five seconds while open, and reads the roster and
@@ -917,8 +925,8 @@ Pure core first, tested on its own:
     system's state every five seconds, since the extension follows home
     itself; while the app is open it also asks the extension for its status
     every five seconds, and starts a stopped tunnel again after 5, 10, 20, 40
-    and then every 60 seconds. None of this, nor the rejoin in the wake
-    chain, applies to the extension's follower, which keeps its own timers.
+    and then every 60 seconds. None of this applies to the extension's
+    follower, which keeps its own timers and rejoins the edge itself.
     On macOS the plugin pushes: the tunnel's state from
     `NEVPNStatusDidChange`, the Mac's wake from
     `NSWorkspace.didWakeNotification`, and what the extension sees through

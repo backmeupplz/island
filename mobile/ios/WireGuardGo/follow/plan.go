@@ -147,15 +147,29 @@ func (p Plan) ListenPort() int {
 	return 51820 + last
 }
 
-// StartedAgain names the neighbours home lists with a new start.
+// StartedAgain names the neighbours whose start token replaces one home
+// already listed.
 func (p Plan) StartedAgain(seen *Located) map[string]bool {
 	again := map[string]bool{}
 	for key, value := range seen.Starts {
-		if was, ok := p.Starts[key]; value != "" && ok && was != value {
+		if was := p.Starts[key]; value != "" && was != "" && was != value {
 			again[key] = true
 		}
 	}
 	return again
+}
+
+// FirstStarted names the neighbours home lists with their first start token:
+// they may have started again before they ever reported, so they get a fresh
+// pair, but no direct link is dropped for it.
+func (p Plan) FirstStarted(seen *Located) map[string]bool {
+	first := map[string]bool{}
+	for key, value := range seen.Starts {
+		if was, ok := p.Starts[key]; value != "" && ok && was == "" {
+			first[key] = true
+		}
+	}
+	return first
 }
 
 // Located takes in home's directory; own is this device's key, "" for none.
@@ -184,9 +198,10 @@ func (p Plan) Located(seen *Located, machines []MachinePin, kept map[string]stri
 		if fellow.Machine {
 			continue
 		}
+		// A member keeps the last candidates it was shown while none are listed.
 		candidates := fellow.Candidates
-		if local != nil {
-			candidates = append([]string{}, local[fellow.PublicKey]...)
+		if listed := local[fellow.PublicKey]; len(listed) > 0 {
+			candidates = append([]string{}, listed...)
 		}
 		fellow.Endpoint = Observed(seen.Endpoints[fellow.PublicKey], candidates)
 		fellow.Candidates = candidates
@@ -225,7 +240,7 @@ func (p Plan) Located(seen *Located, machines []MachinePin, kept map[string]stri
 		before, ok := known[fellow.PublicKey]
 		if ok && p.Direct[fellow.PublicKey] &&
 			(itself || again[fellow.PublicKey] ||
-				local != nil && !sameSet(before.Candidates, fellow.Candidates) ||
+				local != nil && len(before.Candidates) > 0 && !sameSet(before.Candidates, fellow.Candidates) ||
 				Roamed(before.Endpoint, fellow.Endpoint)) {
 			shifted[fellow.PublicKey] = true
 		}
@@ -258,7 +273,14 @@ func (p Plan) Located(seen *Located, machines []MachinePin, kept map[string]stri
 		next.OwnSeen = ownEndpoint
 	}
 	if seen.Starts != nil {
-		next.Starts = maps.Clone(seen.Starts)
+		// A member keeps the last token it was shown while none is listed.
+		next.Starts = map[string]string{}
+		for key, value := range seen.Starts {
+			if was, ok := p.Starts[key]; value == "" && ok {
+				value = was
+			}
+			next.Starts[key] = value
+		}
 	}
 	next.LocatedAt = seen.At
 	if seen.HomeHeard != nil {

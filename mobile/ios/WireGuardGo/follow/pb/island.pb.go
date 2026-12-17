@@ -21,6 +21,55 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type CertificateKind int32
+
+const (
+	CertificateKind_CERTIFICATE_KIND_UNSPECIFIED CertificateKind = 0
+	CertificateKind_CERTIFICATE_KIND_USER        CertificateKind = 1
+	CertificateKind_CERTIFICATE_KIND_HOST        CertificateKind = 2
+)
+
+// Enum value maps for CertificateKind.
+var (
+	CertificateKind_name = map[int32]string{
+		0: "CERTIFICATE_KIND_UNSPECIFIED",
+		1: "CERTIFICATE_KIND_USER",
+		2: "CERTIFICATE_KIND_HOST",
+	}
+	CertificateKind_value = map[string]int32{
+		"CERTIFICATE_KIND_UNSPECIFIED": 0,
+		"CERTIFICATE_KIND_USER":        1,
+		"CERTIFICATE_KIND_HOST":        2,
+	}
+)
+
+func (x CertificateKind) Enum() *CertificateKind {
+	p := new(CertificateKind)
+	*p = x
+	return p
+}
+
+func (x CertificateKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CertificateKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_island_v1_island_proto_enumTypes[0].Descriptor()
+}
+
+func (CertificateKind) Type() protoreflect.EnumType {
+	return &file_island_v1_island_proto_enumTypes[0]
+}
+
+func (x CertificateKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CertificateKind.Descriptor instead.
+func (CertificateKind) EnumDescriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{0}
+}
+
 type IslandHistoryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	After         uint64                 `protobuf:"varint,1,opt,name=after,proto3" json:"after,omitempty"`
@@ -189,6 +238,237 @@ func (*KeepResponse) Descriptor() ([]byte, []int) {
 	return file_island_v1_island_proto_rawDescGZIP(), []int{3}
 }
 
+type CertifyRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An OpenSSH ed25519 public key, `ssh-ed25519 <base64>`.
+	PublicKey     string          `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	Kind          CertificateKind `protobuf:"varint,2,opt,name=kind,proto3,enum=island.v1.CertificateKind" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertifyRequest) Reset() {
+	*x = CertifyRequest{}
+	mi := &file_island_v1_island_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertifyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertifyRequest) ProtoMessage() {}
+
+func (x *CertifyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertifyRequest.ProtoReflect.Descriptor instead.
+func (*CertifyRequest) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CertifyRequest) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *CertifyRequest) GetKind() CertificateKind {
+	if x != nil {
+		return x.Kind
+	}
+	return CertificateKind_CERTIFICATE_KIND_UNSPECIFIED
+}
+
+type CertifyResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The OpenSSH certificate, `ssh-ed25519-cert-v01@openssh.com <base64>`.
+	Certificate string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// The island's certificate authority, `ssh-ed25519 <base64>`.
+	Authority string `protobuf:"bytes,2,opt,name=authority,proto3" json:"authority,omitempty"`
+	// Every name and address a host certificate names, for the client's
+	// `@cert-authority` line and the hosts its configuration applies to.
+	Hosts []string `protobuf:"bytes,3,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	// Unix seconds.
+	ValidAfter    uint64 `protobuf:"varint,4,opt,name=valid_after,json=validAfter,proto3" json:"valid_after,omitempty"`
+	ValidBefore   uint64 `protobuf:"varint,5,opt,name=valid_before,json=validBefore,proto3" json:"valid_before,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertifyResponse) Reset() {
+	*x = CertifyResponse{}
+	mi := &file_island_v1_island_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertifyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertifyResponse) ProtoMessage() {}
+
+func (x *CertifyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertifyResponse.ProtoReflect.Descriptor instead.
+func (*CertifyResponse) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CertifyResponse) GetCertificate() string {
+	if x != nil {
+		return x.Certificate
+	}
+	return ""
+}
+
+func (x *CertifyResponse) GetAuthority() string {
+	if x != nil {
+		return x.Authority
+	}
+	return ""
+}
+
+func (x *CertifyResponse) GetHosts() []string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
+}
+
+func (x *CertifyResponse) GetValidAfter() uint64 {
+	if x != nil {
+		return x.ValidAfter
+	}
+	return 0
+}
+
+func (x *CertifyResponse) GetValidBefore() uint64 {
+	if x != nil {
+		return x.ValidBefore
+	}
+	return 0
+}
+
+type RevokedRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokedRequest) Reset() {
+	*x = RevokedRequest{}
+	mi := &file_island_v1_island_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokedRequest) ProtoMessage() {}
+
+func (x *RevokedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokedRequest.ProtoReflect.Descriptor instead.
+func (*RevokedRequest) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{6}
+}
+
+type RevokedResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A KRL in OpenSSH's own format, made by ssh-keygen.
+	Krl           []byte   `protobuf:"bytes,1,opt,name=krl,proto3" json:"krl,omitempty"`
+	Authority     string   `protobuf:"bytes,2,opt,name=authority,proto3" json:"authority,omitempty"`
+	Hosts         []string `protobuf:"bytes,3,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokedResponse) Reset() {
+	*x = RevokedResponse{}
+	mi := &file_island_v1_island_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokedResponse) ProtoMessage() {}
+
+func (x *RevokedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokedResponse.ProtoReflect.Descriptor instead.
+func (*RevokedResponse) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RevokedResponse) GetKrl() []byte {
+	if x != nil {
+		return x.Krl
+	}
+	return nil
+}
+
+func (x *RevokedResponse) GetAuthority() string {
+	if x != nil {
+		return x.Authority
+	}
+	return ""
+}
+
+func (x *RevokedResponse) GetHosts() []string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
+}
+
 type MachinePairRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Offer         *PairRequest           `protobuf:"bytes,1,opt,name=offer,proto3" json:"offer,omitempty"`
@@ -198,7 +478,7 @@ type MachinePairRequest struct {
 
 func (x *MachinePairRequest) Reset() {
 	*x = MachinePairRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[4]
+	mi := &file_island_v1_island_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -210,7 +490,7 @@ func (x *MachinePairRequest) String() string {
 func (*MachinePairRequest) ProtoMessage() {}
 
 func (x *MachinePairRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[4]
+	mi := &file_island_v1_island_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -223,7 +503,7 @@ func (x *MachinePairRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachinePairRequest.ProtoReflect.Descriptor instead.
 func (*MachinePairRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{4}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *MachinePairRequest) GetOffer() *PairRequest {
@@ -243,7 +523,7 @@ type MachinePairResponse struct {
 
 func (x *MachinePairResponse) Reset() {
 	*x = MachinePairResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[5]
+	mi := &file_island_v1_island_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -255,7 +535,7 @@ func (x *MachinePairResponse) String() string {
 func (*MachinePairResponse) ProtoMessage() {}
 
 func (x *MachinePairResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[5]
+	mi := &file_island_v1_island_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -268,7 +548,7 @@ func (x *MachinePairResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachinePairResponse.ProtoReflect.Descriptor instead.
 func (*MachinePairResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{5}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MachinePairResponse) GetAnswer() *PairResponse {
@@ -294,7 +574,7 @@ type HubDirectoryRequest struct {
 
 func (x *HubDirectoryRequest) Reset() {
 	*x = HubDirectoryRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[6]
+	mi := &file_island_v1_island_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -306,7 +586,7 @@ func (x *HubDirectoryRequest) String() string {
 func (*HubDirectoryRequest) ProtoMessage() {}
 
 func (x *HubDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[6]
+	mi := &file_island_v1_island_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -319,7 +599,7 @@ func (x *HubDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HubDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*HubDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{6}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HubDirectoryRequest) GetCandidates() []*Candidate {
@@ -345,7 +625,7 @@ type HubDirectoryResponse struct {
 
 func (x *HubDirectoryResponse) Reset() {
 	*x = HubDirectoryResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[7]
+	mi := &file_island_v1_island_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +637,7 @@ func (x *HubDirectoryResponse) String() string {
 func (*HubDirectoryResponse) ProtoMessage() {}
 
 func (x *HubDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[7]
+	mi := &file_island_v1_island_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,10 +650,107 @@ func (x *HubDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HubDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*HubDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{7}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HubDirectoryResponse) GetDirectory() *SignedDirectory {
+	if x != nil {
+		return x.Directory
+	}
+	return nil
+}
+
+// The fields of HubDirectoryRequest, under the stream's own name.
+type WatchDirectoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Candidates    []*Candidate           `protobuf:"bytes,1,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	Start         []byte                 `protobuf:"bytes,2,opt,name=start,proto3" json:"start,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchDirectoryRequest) Reset() {
+	*x = WatchDirectoryRequest{}
+	mi := &file_island_v1_island_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchDirectoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchDirectoryRequest) ProtoMessage() {}
+
+func (x *WatchDirectoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchDirectoryRequest.ProtoReflect.Descriptor instead.
+func (*WatchDirectoryRequest) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *WatchDirectoryRequest) GetCandidates() []*Candidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
+func (x *WatchDirectoryRequest) GetStart() []byte {
+	if x != nil {
+		return x.Start
+	}
+	return nil
+}
+
+type WatchDirectoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Directory     *SignedDirectory       `protobuf:"bytes,1,opt,name=directory,proto3" json:"directory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchDirectoryResponse) Reset() {
+	*x = WatchDirectoryResponse{}
+	mi := &file_island_v1_island_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchDirectoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchDirectoryResponse) ProtoMessage() {}
+
+func (x *WatchDirectoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchDirectoryResponse.ProtoReflect.Descriptor instead.
+func (*WatchDirectoryResponse) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *WatchDirectoryResponse) GetDirectory() *SignedDirectory {
 	if x != nil {
 		return x.Directory
 	}
@@ -390,7 +767,7 @@ type Candidate struct {
 
 func (x *Candidate) Reset() {
 	*x = Candidate{}
-	mi := &file_island_v1_island_proto_msgTypes[8]
+	mi := &file_island_v1_island_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -402,7 +779,7 @@ func (x *Candidate) String() string {
 func (*Candidate) ProtoMessage() {}
 
 func (x *Candidate) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[8]
+	mi := &file_island_v1_island_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -415,7 +792,7 @@ func (x *Candidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Candidate.ProtoReflect.Descriptor instead.
 func (*Candidate) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{8}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Candidate) GetHost() string {
@@ -441,7 +818,7 @@ type HubPairRequest struct {
 
 func (x *HubPairRequest) Reset() {
 	*x = HubPairRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[9]
+	mi := &file_island_v1_island_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -453,7 +830,7 @@ func (x *HubPairRequest) String() string {
 func (*HubPairRequest) ProtoMessage() {}
 
 func (x *HubPairRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[9]
+	mi := &file_island_v1_island_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -466,7 +843,7 @@ func (x *HubPairRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HubPairRequest.ProtoReflect.Descriptor instead.
 func (*HubPairRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{9}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HubPairRequest) GetOffer() *PairRequest {
@@ -485,7 +862,7 @@ type HubPairResponse struct {
 
 func (x *HubPairResponse) Reset() {
 	*x = HubPairResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[10]
+	mi := &file_island_v1_island_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -497,7 +874,7 @@ func (x *HubPairResponse) String() string {
 func (*HubPairResponse) ProtoMessage() {}
 
 func (x *HubPairResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[10]
+	mi := &file_island_v1_island_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -510,7 +887,7 @@ func (x *HubPairResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HubPairResponse.ProtoReflect.Descriptor instead.
 func (*HubPairResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{10}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HubPairResponse) GetAnswer() *PairResponse {
@@ -529,7 +906,7 @@ type HistoryRequest struct {
 
 func (x *HistoryRequest) Reset() {
 	*x = HistoryRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[11]
+	mi := &file_island_v1_island_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -541,7 +918,7 @@ func (x *HistoryRequest) String() string {
 func (*HistoryRequest) ProtoMessage() {}
 
 func (x *HistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[11]
+	mi := &file_island_v1_island_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -554,7 +931,7 @@ func (x *HistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryRequest.ProtoReflect.Descriptor instead.
 func (*HistoryRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{11}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *HistoryRequest) GetAfter() uint64 {
@@ -573,7 +950,7 @@ type HistoryResponse struct {
 
 func (x *HistoryResponse) Reset() {
 	*x = HistoryResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[12]
+	mi := &file_island_v1_island_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -585,7 +962,7 @@ func (x *HistoryResponse) String() string {
 func (*HistoryResponse) ProtoMessage() {}
 
 func (x *HistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[12]
+	mi := &file_island_v1_island_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -598,7 +975,7 @@ func (x *HistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryResponse.ProtoReflect.Descriptor instead.
 func (*HistoryResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{12}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *HistoryResponse) GetRosters() []*SignedRoster {
@@ -616,7 +993,7 @@ type CurrentRequest struct {
 
 func (x *CurrentRequest) Reset() {
 	*x = CurrentRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[13]
+	mi := &file_island_v1_island_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -628,7 +1005,7 @@ func (x *CurrentRequest) String() string {
 func (*CurrentRequest) ProtoMessage() {}
 
 func (x *CurrentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[13]
+	mi := &file_island_v1_island_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -641,7 +1018,7 @@ func (x *CurrentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentRequest.ProtoReflect.Descriptor instead.
 func (*CurrentRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{13}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{19}
 }
 
 type CurrentResponse struct {
@@ -653,7 +1030,7 @@ type CurrentResponse struct {
 
 func (x *CurrentResponse) Reset() {
 	*x = CurrentResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[14]
+	mi := &file_island_v1_island_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -665,7 +1042,7 @@ func (x *CurrentResponse) String() string {
 func (*CurrentResponse) ProtoMessage() {}
 
 func (x *CurrentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[14]
+	mi := &file_island_v1_island_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -678,7 +1055,7 @@ func (x *CurrentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentResponse.ProtoReflect.Descriptor instead.
 func (*CurrentResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{14}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CurrentResponse) GetRoster() *SignedRoster {
@@ -697,7 +1074,7 @@ type DeliverRequest struct {
 
 func (x *DeliverRequest) Reset() {
 	*x = DeliverRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[15]
+	mi := &file_island_v1_island_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -709,7 +1086,7 @@ func (x *DeliverRequest) String() string {
 func (*DeliverRequest) ProtoMessage() {}
 
 func (x *DeliverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[15]
+	mi := &file_island_v1_island_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -722,7 +1099,7 @@ func (x *DeliverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverRequest.ProtoReflect.Descriptor instead.
 func (*DeliverRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{15}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DeliverRequest) GetRoster() *SignedRoster {
@@ -740,7 +1117,7 @@ type DeliverResponse struct {
 
 func (x *DeliverResponse) Reset() {
 	*x = DeliverResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[16]
+	mi := &file_island_v1_island_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -752,7 +1129,7 @@ func (x *DeliverResponse) String() string {
 func (*DeliverResponse) ProtoMessage() {}
 
 func (x *DeliverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[16]
+	mi := &file_island_v1_island_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -765,7 +1142,105 @@ func (x *DeliverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverResponse.ProtoReflect.Descriptor instead.
 func (*DeliverResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{16}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{22}
+}
+
+type RejoinRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	PublicKey  string                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	IssuedUnix int64                  `protobuf:"varint,2,opt,name=issued_unix,json=issuedUnix,proto3" json:"issued_unix,omitempty"`
+	// HMAC-SHA256 under the member's edge base key over "island/v1 rejoin",
+	// a zero byte, the public key, a zero byte and issued_unix in decimal.
+	Proof         []byte `protobuf:"bytes,3,opt,name=proof,proto3" json:"proof,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RejoinRequest) Reset() {
+	*x = RejoinRequest{}
+	mi := &file_island_v1_island_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RejoinRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RejoinRequest) ProtoMessage() {}
+
+func (x *RejoinRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RejoinRequest.ProtoReflect.Descriptor instead.
+func (*RejoinRequest) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *RejoinRequest) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *RejoinRequest) GetIssuedUnix() int64 {
+	if x != nil {
+		return x.IssuedUnix
+	}
+	return 0
+}
+
+func (x *RejoinRequest) GetProof() []byte {
+	if x != nil {
+		return x.Proof
+	}
+	return nil
+}
+
+type RejoinResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RejoinResponse) Reset() {
+	*x = RejoinResponse{}
+	mi := &file_island_v1_island_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RejoinResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RejoinResponse) ProtoMessage() {}
+
+func (x *RejoinResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RejoinResponse.ProtoReflect.Descriptor instead.
+func (*RejoinResponse) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{24}
 }
 
 type NetworkRequest struct {
@@ -783,7 +1258,7 @@ type NetworkRequest struct {
 
 func (x *NetworkRequest) Reset() {
 	*x = NetworkRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[17]
+	mi := &file_island_v1_island_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +1270,7 @@ func (x *NetworkRequest) String() string {
 func (*NetworkRequest) ProtoMessage() {}
 
 func (x *NetworkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[17]
+	mi := &file_island_v1_island_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +1283,7 @@ func (x *NetworkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkRequest.ProtoReflect.Descriptor instead.
 func (*NetworkRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{17}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *NetworkRequest) GetToken() []byte {
@@ -835,7 +1310,7 @@ type NetworkResponse struct {
 
 func (x *NetworkResponse) Reset() {
 	*x = NetworkResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[18]
+	mi := &file_island_v1_island_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -847,7 +1322,7 @@ func (x *NetworkResponse) String() string {
 func (*NetworkResponse) ProtoMessage() {}
 
 func (x *NetworkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[18]
+	mi := &file_island_v1_island_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -860,7 +1335,7 @@ func (x *NetworkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkResponse.ProtoReflect.Descriptor instead.
 func (*NetworkResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{18}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *NetworkResponse) GetNetwork() []byte {
@@ -919,7 +1394,7 @@ type Network struct {
 
 func (x *Network) Reset() {
 	*x = Network{}
-	mi := &file_island_v1_island_proto_msgTypes[19]
+	mi := &file_island_v1_island_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -931,7 +1406,7 @@ func (x *Network) String() string {
 func (*Network) ProtoMessage() {}
 
 func (x *Network) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[19]
+	mi := &file_island_v1_island_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -944,7 +1419,7 @@ func (x *Network) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Network.ProtoReflect.Descriptor instead.
 func (*Network) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{19}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Network) GetVersion() uint32 {
@@ -1119,7 +1594,7 @@ type NetworkMachine struct {
 
 func (x *NetworkMachine) Reset() {
 	*x = NetworkMachine{}
-	mi := &file_island_v1_island_proto_msgTypes[20]
+	mi := &file_island_v1_island_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1131,7 +1606,7 @@ func (x *NetworkMachine) String() string {
 func (*NetworkMachine) ProtoMessage() {}
 
 func (x *NetworkMachine) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[20]
+	mi := &file_island_v1_island_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1144,7 +1619,7 @@ func (x *NetworkMachine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkMachine.ProtoReflect.Descriptor instead.
 func (*NetworkMachine) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{20}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *NetworkMachine) GetName() string {
@@ -1184,7 +1659,7 @@ type LockKey struct {
 
 func (x *LockKey) Reset() {
 	*x = LockKey{}
-	mi := &file_island_v1_island_proto_msgTypes[21]
+	mi := &file_island_v1_island_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1196,7 +1671,7 @@ func (x *LockKey) String() string {
 func (*LockKey) ProtoMessage() {}
 
 func (x *LockKey) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[21]
+	mi := &file_island_v1_island_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1209,7 +1684,7 @@ func (x *LockKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LockKey.ProtoReflect.Descriptor instead.
 func (*LockKey) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{21}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *LockKey) GetEd25519() []byte {
@@ -1254,7 +1729,7 @@ type Admitted struct {
 
 func (x *Admitted) Reset() {
 	*x = Admitted{}
-	mi := &file_island_v1_island_proto_msgTypes[22]
+	mi := &file_island_v1_island_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1266,7 +1741,7 @@ func (x *Admitted) String() string {
 func (*Admitted) ProtoMessage() {}
 
 func (x *Admitted) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[22]
+	mi := &file_island_v1_island_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1279,7 +1754,7 @@ func (x *Admitted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Admitted.ProtoReflect.Descriptor instead.
 func (*Admitted) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{22}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Admitted) GetName() string {
@@ -1330,7 +1805,7 @@ type Roster struct {
 
 func (x *Roster) Reset() {
 	*x = Roster{}
-	mi := &file_island_v1_island_proto_msgTypes[23]
+	mi := &file_island_v1_island_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1342,7 +1817,7 @@ func (x *Roster) String() string {
 func (*Roster) ProtoMessage() {}
 
 func (x *Roster) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[23]
+	mi := &file_island_v1_island_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1355,7 +1830,7 @@ func (x *Roster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Roster.ProtoReflect.Descriptor instead.
 func (*Roster) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{23}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Roster) GetVersion() uint64 {
@@ -1416,7 +1891,7 @@ type SignedRoster struct {
 
 func (x *SignedRoster) Reset() {
 	*x = SignedRoster{}
-	mi := &file_island_v1_island_proto_msgTypes[24]
+	mi := &file_island_v1_island_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1903,7 @@ func (x *SignedRoster) String() string {
 func (*SignedRoster) ProtoMessage() {}
 
 func (x *SignedRoster) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[24]
+	mi := &file_island_v1_island_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1916,7 @@ func (x *SignedRoster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedRoster.ProtoReflect.Descriptor instead.
 func (*SignedRoster) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{24}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SignedRoster) GetRoster() []byte {
@@ -1497,7 +1972,7 @@ type Countersignature struct {
 
 func (x *Countersignature) Reset() {
 	*x = Countersignature{}
-	mi := &file_island_v1_island_proto_msgTypes[25]
+	mi := &file_island_v1_island_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1509,7 +1984,7 @@ func (x *Countersignature) String() string {
 func (*Countersignature) ProtoMessage() {}
 
 func (x *Countersignature) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[25]
+	mi := &file_island_v1_island_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1522,7 +1997,7 @@ func (x *Countersignature) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Countersignature.ProtoReflect.Descriptor instead.
 func (*Countersignature) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{25}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Countersignature) GetSigner() []byte {
@@ -1568,13 +2043,16 @@ type Directory struct {
 	HubCandidates []*Candidate `protobuf:"bytes,8,rep,name=hub_candidates,json=hubCandidates,proto3" json:"hub_candidates,omitempty"`
 	Services      []*Service   `protobuf:"bytes,9,rep,name=services,proto3" json:"services,omitempty"`
 	HubName       string       `protobuf:"bytes,10,opt,name=hub_name,json=hubName,proto3" json:"hub_name,omitempty"`
+	// Where members send their logs; only in the directory the hub serves
+	// itself.
+	LogDrain      *LogDrain `protobuf:"bytes,11,opt,name=log_drain,json=logDrain,proto3" json:"log_drain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Directory) Reset() {
 	*x = Directory{}
-	mi := &file_island_v1_island_proto_msgTypes[26]
+	mi := &file_island_v1_island_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +2064,7 @@ func (x *Directory) String() string {
 func (*Directory) ProtoMessage() {}
 
 func (x *Directory) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[26]
+	mi := &file_island_v1_island_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +2077,7 @@ func (x *Directory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Directory.ProtoReflect.Descriptor instead.
 func (*Directory) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{26}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Directory) GetIssuedUnix() int64 {
@@ -1672,6 +2150,75 @@ func (x *Directory) GetHubName() string {
 	return ""
 }
 
+func (x *Directory) GetLogDrain() *LogDrain {
+	if x != nil {
+		return x.LogDrain
+	}
+	return nil
+}
+
+type LogDrain struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Url   string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// The drain's X25519 key, 32 bytes, and its ML-KEM-768 encapsulation key,
+	// 1184 bytes.
+	X25519PublicKey []byte `protobuf:"bytes,2,opt,name=x25519_public_key,json=x25519PublicKey,proto3" json:"x25519_public_key,omitempty"`
+	KemPublicKey    []byte `protobuf:"bytes,3,opt,name=kem_public_key,json=kemPublicKey,proto3" json:"kem_public_key,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *LogDrain) Reset() {
+	*x = LogDrain{}
+	mi := &file_island_v1_island_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogDrain) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogDrain) ProtoMessage() {}
+
+func (x *LogDrain) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogDrain.ProtoReflect.Descriptor instead.
+func (*LogDrain) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *LogDrain) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *LogDrain) GetX25519PublicKey() []byte {
+	if x != nil {
+		return x.X25519PublicKey
+	}
+	return nil
+}
+
+func (x *LogDrain) GetKemPublicKey() []byte {
+	if x != nil {
+		return x.KemPublicKey
+	}
+	return nil
+}
+
 type Service struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Address       string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
@@ -1683,7 +2230,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_island_v1_island_proto_msgTypes[27]
+	mi := &file_island_v1_island_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1695,7 +2242,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[27]
+	mi := &file_island_v1_island_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1708,7 +2255,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{27}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Service) GetAddress() string {
@@ -1743,7 +2290,7 @@ type Heard struct {
 
 func (x *Heard) Reset() {
 	*x = Heard{}
-	mi := &file_island_v1_island_proto_msgTypes[28]
+	mi := &file_island_v1_island_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1755,7 +2302,7 @@ func (x *Heard) String() string {
 func (*Heard) ProtoMessage() {}
 
 func (x *Heard) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[28]
+	mi := &file_island_v1_island_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1768,7 +2315,7 @@ func (x *Heard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heard.ProtoReflect.Descriptor instead.
 func (*Heard) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{28}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *Heard) GetPublicKey() string {
@@ -1802,7 +2349,7 @@ type Seen struct {
 
 func (x *Seen) Reset() {
 	*x = Seen{}
-	mi := &file_island_v1_island_proto_msgTypes[29]
+	mi := &file_island_v1_island_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +2361,7 @@ func (x *Seen) String() string {
 func (*Seen) ProtoMessage() {}
 
 func (x *Seen) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[29]
+	mi := &file_island_v1_island_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +2374,7 @@ func (x *Seen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Seen.ProtoReflect.Descriptor instead.
 func (*Seen) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{29}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *Seen) GetPublicKey() string {
@@ -1876,7 +2423,7 @@ type SignedDirectory struct {
 
 func (x *SignedDirectory) Reset() {
 	*x = SignedDirectory{}
-	mi := &file_island_v1_island_proto_msgTypes[30]
+	mi := &file_island_v1_island_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1888,7 +2435,7 @@ func (x *SignedDirectory) String() string {
 func (*SignedDirectory) ProtoMessage() {}
 
 func (x *SignedDirectory) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[30]
+	mi := &file_island_v1_island_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1901,7 +2448,7 @@ func (x *SignedDirectory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedDirectory.ProtoReflect.Descriptor instead.
 func (*SignedDirectory) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{30}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *SignedDirectory) GetDirectory() []byte {
@@ -1939,7 +2486,7 @@ type PairOffer struct {
 
 func (x *PairOffer) Reset() {
 	*x = PairOffer{}
-	mi := &file_island_v1_island_proto_msgTypes[31]
+	mi := &file_island_v1_island_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1951,7 +2498,7 @@ func (x *PairOffer) String() string {
 func (*PairOffer) ProtoMessage() {}
 
 func (x *PairOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[31]
+	mi := &file_island_v1_island_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1964,7 +2511,7 @@ func (x *PairOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PairOffer.ProtoReflect.Descriptor instead.
 func (*PairOffer) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{31}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *PairOffer) GetOffer() uint64 {
@@ -2010,7 +2557,7 @@ type WatchHubRequest struct {
 
 func (x *WatchHubRequest) Reset() {
 	*x = WatchHubRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[32]
+	mi := &file_island_v1_island_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2022,7 +2569,7 @@ func (x *WatchHubRequest) String() string {
 func (*WatchHubRequest) ProtoMessage() {}
 
 func (x *WatchHubRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[32]
+	mi := &file_island_v1_island_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2035,7 +2582,7 @@ func (x *WatchHubRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchHubRequest.ProtoReflect.Descriptor instead.
 func (*WatchHubRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{32}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{41}
 }
 
 type WatchHubResponse struct {
@@ -2049,7 +2596,7 @@ type WatchHubResponse struct {
 
 func (x *WatchHubResponse) Reset() {
 	*x = WatchHubResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[33]
+	mi := &file_island_v1_island_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +2608,7 @@ func (x *WatchHubResponse) String() string {
 func (*WatchHubResponse) ProtoMessage() {}
 
 func (x *WatchHubResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[33]
+	mi := &file_island_v1_island_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +2621,7 @@ func (x *WatchHubResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchHubResponse.ProtoReflect.Descriptor instead.
 func (*WatchHubResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{33}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *WatchHubResponse) GetHost() string {
@@ -2106,7 +2653,7 @@ type WatchPeersRequest struct {
 
 func (x *WatchPeersRequest) Reset() {
 	*x = WatchPeersRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[34]
+	mi := &file_island_v1_island_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2118,7 +2665,7 @@ func (x *WatchPeersRequest) String() string {
 func (*WatchPeersRequest) ProtoMessage() {}
 
 func (x *WatchPeersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[34]
+	mi := &file_island_v1_island_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2131,7 +2678,7 @@ func (x *WatchPeersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPeersRequest.ProtoReflect.Descriptor instead.
 func (*WatchPeersRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{34}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{43}
 }
 
 type Peer struct {
@@ -2149,7 +2696,7 @@ type Peer struct {
 
 func (x *Peer) Reset() {
 	*x = Peer{}
-	mi := &file_island_v1_island_proto_msgTypes[35]
+	mi := &file_island_v1_island_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2161,7 +2708,7 @@ func (x *Peer) String() string {
 func (*Peer) ProtoMessage() {}
 
 func (x *Peer) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[35]
+	mi := &file_island_v1_island_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2174,7 +2721,7 @@ func (x *Peer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Peer.ProtoReflect.Descriptor instead.
 func (*Peer) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{35}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *Peer) GetPublicKey() string {
@@ -2212,14 +2759,17 @@ type WatchPeersResponse struct {
 	Offers []*PairOffer           `protobuf:"bytes,3,rep,name=offers,proto3" json:"offers,omitempty"`
 	// The lowest roster version the edge holds, zero when it holds none, so the
 	// hub's agent hands it the older ones it lacks.
-	Earliest      uint64 `protobuf:"varint,4,opt,name=earliest,proto3" json:"earliest,omitempty"`
+	Earliest uint64 `protobuf:"varint,4,opt,name=earliest,proto3" json:"earliest,omitempty"`
+	// Where the edge sees home's packets come from, so home's agent asks for
+	// its public address the moment that changes.
+	Hub           *WatchHubResponse `protobuf:"bytes,5,opt,name=hub,proto3" json:"hub,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WatchPeersResponse) Reset() {
 	*x = WatchPeersResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[36]
+	mi := &file_island_v1_island_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2231,7 +2781,7 @@ func (x *WatchPeersResponse) String() string {
 func (*WatchPeersResponse) ProtoMessage() {}
 
 func (x *WatchPeersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[36]
+	mi := &file_island_v1_island_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2244,7 +2794,7 @@ func (x *WatchPeersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPeersResponse.ProtoReflect.Descriptor instead.
 func (*WatchPeersResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{36}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *WatchPeersResponse) GetPeers() []*Peer {
@@ -2275,6 +2825,13 @@ func (x *WatchPeersResponse) GetEarliest() uint64 {
 	return 0
 }
 
+func (x *WatchPeersResponse) GetHub() *WatchHubResponse {
+	if x != nil {
+		return x.Hub
+	}
+	return nil
+}
+
 type InviteRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Also accept the four digits; otherwise only the QR code's long code.
@@ -2290,7 +2847,7 @@ type InviteRequest struct {
 
 func (x *InviteRequest) Reset() {
 	*x = InviteRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[37]
+	mi := &file_island_v1_island_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2302,7 +2859,7 @@ func (x *InviteRequest) String() string {
 func (*InviteRequest) ProtoMessage() {}
 
 func (x *InviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[37]
+	mi := &file_island_v1_island_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2315,7 +2872,7 @@ func (x *InviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteRequest.ProtoReflect.Descriptor instead.
 func (*InviteRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{37}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *InviteRequest) GetPin() bool {
@@ -2349,7 +2906,7 @@ type LimitedSlot struct {
 
 func (x *LimitedSlot) Reset() {
 	*x = LimitedSlot{}
-	mi := &file_island_v1_island_proto_msgTypes[38]
+	mi := &file_island_v1_island_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2361,7 +2918,7 @@ func (x *LimitedSlot) String() string {
 func (*LimitedSlot) ProtoMessage() {}
 
 func (x *LimitedSlot) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[38]
+	mi := &file_island_v1_island_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2374,7 +2931,7 @@ func (x *LimitedSlot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LimitedSlot.ProtoReflect.Descriptor instead.
 func (*LimitedSlot) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{38}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *LimitedSlot) GetName() string {
@@ -2405,7 +2962,7 @@ type InviteResponse struct {
 
 func (x *InviteResponse) Reset() {
 	*x = InviteResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[39]
+	mi := &file_island_v1_island_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2417,7 +2974,7 @@ func (x *InviteResponse) String() string {
 func (*InviteResponse) ProtoMessage() {}
 
 func (x *InviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[39]
+	mi := &file_island_v1_island_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2430,7 +2987,7 @@ func (x *InviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteResponse.ProtoReflect.Descriptor instead.
 func (*InviteResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{39}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *InviteResponse) GetCode() string {
@@ -2469,7 +3026,7 @@ type MembersRequest struct {
 
 func (x *MembersRequest) Reset() {
 	*x = MembersRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[40]
+	mi := &file_island_v1_island_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2481,7 +3038,7 @@ func (x *MembersRequest) String() string {
 func (*MembersRequest) ProtoMessage() {}
 
 func (x *MembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[40]
+	mi := &file_island_v1_island_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2494,7 +3051,7 @@ func (x *MembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MembersRequest.ProtoReflect.Descriptor instead.
 func (*MembersRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{40}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{49}
 }
 
 type Member struct {
@@ -2511,7 +3068,7 @@ type Member struct {
 
 func (x *Member) Reset() {
 	*x = Member{}
-	mi := &file_island_v1_island_proto_msgTypes[41]
+	mi := &file_island_v1_island_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2523,7 +3080,7 @@ func (x *Member) String() string {
 func (*Member) ProtoMessage() {}
 
 func (x *Member) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[41]
+	mi := &file_island_v1_island_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2536,7 +3093,7 @@ func (x *Member) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Member.ProtoReflect.Descriptor instead.
 func (*Member) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{41}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *Member) GetName() string {
@@ -2593,7 +3150,7 @@ type MembersResponse struct {
 
 func (x *MembersResponse) Reset() {
 	*x = MembersResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[42]
+	mi := &file_island_v1_island_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2605,7 +3162,7 @@ func (x *MembersResponse) String() string {
 func (*MembersResponse) ProtoMessage() {}
 
 func (x *MembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[42]
+	mi := &file_island_v1_island_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2618,7 +3175,7 @@ func (x *MembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MembersResponse.ProtoReflect.Descriptor instead.
 func (*MembersResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{42}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *MembersResponse) GetMembers() []*Member {
@@ -2671,7 +3228,7 @@ type WatchMembersRequest struct {
 
 func (x *WatchMembersRequest) Reset() {
 	*x = WatchMembersRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[43]
+	mi := &file_island_v1_island_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2683,7 +3240,7 @@ func (x *WatchMembersRequest) String() string {
 func (*WatchMembersRequest) ProtoMessage() {}
 
 func (x *WatchMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[43]
+	mi := &file_island_v1_island_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2696,7 +3253,7 @@ func (x *WatchMembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchMembersRequest.ProtoReflect.Descriptor instead.
 func (*WatchMembersRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{43}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{52}
 }
 
 type Neighbour struct {
@@ -2713,7 +3270,7 @@ type Neighbour struct {
 
 func (x *Neighbour) Reset() {
 	*x = Neighbour{}
-	mi := &file_island_v1_island_proto_msgTypes[44]
+	mi := &file_island_v1_island_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2725,7 +3282,7 @@ func (x *Neighbour) String() string {
 func (*Neighbour) ProtoMessage() {}
 
 func (x *Neighbour) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[44]
+	mi := &file_island_v1_island_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2738,7 +3295,7 @@ func (x *Neighbour) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Neighbour.ProtoReflect.Descriptor instead.
 func (*Neighbour) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{44}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *Neighbour) GetName() string {
@@ -2788,7 +3345,7 @@ type WatchMembersResponse struct {
 
 func (x *WatchMembersResponse) Reset() {
 	*x = WatchMembersResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[45]
+	mi := &file_island_v1_island_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2800,7 +3357,7 @@ func (x *WatchMembersResponse) String() string {
 func (*WatchMembersResponse) ProtoMessage() {}
 
 func (x *WatchMembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[45]
+	mi := &file_island_v1_island_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2813,7 +3370,7 @@ func (x *WatchMembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchMembersResponse.ProtoReflect.Descriptor instead.
 func (*WatchMembersResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{45}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *WatchMembersResponse) GetNeighbours() []*Neighbour {
@@ -2853,7 +3410,7 @@ type RevokeRequest struct {
 
 func (x *RevokeRequest) Reset() {
 	*x = RevokeRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[46]
+	mi := &file_island_v1_island_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2865,7 +3422,7 @@ func (x *RevokeRequest) String() string {
 func (*RevokeRequest) ProtoMessage() {}
 
 func (x *RevokeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[46]
+	mi := &file_island_v1_island_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2878,7 +3435,7 @@ func (x *RevokeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRequest.ProtoReflect.Descriptor instead.
 func (*RevokeRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{46}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *RevokeRequest) GetPublicKey() string {
@@ -2896,7 +3453,7 @@ type RevokeResponse struct {
 
 func (x *RevokeResponse) Reset() {
 	*x = RevokeResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[47]
+	mi := &file_island_v1_island_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2908,7 +3465,7 @@ func (x *RevokeResponse) String() string {
 func (*RevokeResponse) ProtoMessage() {}
 
 func (x *RevokeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[47]
+	mi := &file_island_v1_island_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2921,7 +3478,7 @@ func (x *RevokeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeResponse.ProtoReflect.Descriptor instead.
 func (*RevokeResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{47}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{56}
 }
 
 type RotateRequest struct {
@@ -2934,7 +3491,7 @@ type RotateRequest struct {
 
 func (x *RotateRequest) Reset() {
 	*x = RotateRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[48]
+	mi := &file_island_v1_island_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2946,7 +3503,7 @@ func (x *RotateRequest) String() string {
 func (*RotateRequest) ProtoMessage() {}
 
 func (x *RotateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[48]
+	mi := &file_island_v1_island_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2959,7 +3516,7 @@ func (x *RotateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateRequest.ProtoReflect.Descriptor instead.
 func (*RotateRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{48}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *RotateRequest) GetKemPublicKey() []byte {
@@ -2980,7 +3537,7 @@ type RotateResponse struct {
 
 func (x *RotateResponse) Reset() {
 	*x = RotateResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[49]
+	mi := &file_island_v1_island_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2992,7 +3549,7 @@ func (x *RotateResponse) String() string {
 func (*RotateResponse) ProtoMessage() {}
 
 func (x *RotateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[49]
+	mi := &file_island_v1_island_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3005,7 +3562,7 @@ func (x *RotateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateResponse.ProtoReflect.Descriptor instead.
 func (*RotateResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{49}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RotateResponse) GetKemCiphertext() []byte {
@@ -3031,7 +3588,7 @@ type ConfirmRequest struct {
 
 func (x *ConfirmRequest) Reset() {
 	*x = ConfirmRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[50]
+	mi := &file_island_v1_island_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3043,7 +3600,7 @@ func (x *ConfirmRequest) String() string {
 func (*ConfirmRequest) ProtoMessage() {}
 
 func (x *ConfirmRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[50]
+	mi := &file_island_v1_island_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3056,7 +3613,7 @@ func (x *ConfirmRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{50}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ConfirmRequest) GetRotation() uint64 {
@@ -3074,7 +3631,7 @@ type ConfirmResponse struct {
 
 func (x *ConfirmResponse) Reset() {
 	*x = ConfirmResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[51]
+	mi := &file_island_v1_island_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3086,7 +3643,7 @@ func (x *ConfirmResponse) String() string {
 func (*ConfirmResponse) ProtoMessage() {}
 
 func (x *ConfirmResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[51]
+	mi := &file_island_v1_island_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3099,7 +3656,7 @@ func (x *ConfirmResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{51}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{60}
 }
 
 type SignRequest struct {
@@ -3111,7 +3668,7 @@ type SignRequest struct {
 
 func (x *SignRequest) Reset() {
 	*x = SignRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[52]
+	mi := &file_island_v1_island_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3123,7 +3680,7 @@ func (x *SignRequest) String() string {
 func (*SignRequest) ProtoMessage() {}
 
 func (x *SignRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[52]
+	mi := &file_island_v1_island_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3136,7 +3693,7 @@ func (x *SignRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignRequest.ProtoReflect.Descriptor instead.
 func (*SignRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{52}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *SignRequest) GetRoster() *SignedRoster {
@@ -3154,7 +3711,7 @@ type SignResponse struct {
 
 func (x *SignResponse) Reset() {
 	*x = SignResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[53]
+	mi := &file_island_v1_island_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3166,7 +3723,7 @@ func (x *SignResponse) String() string {
 func (*SignResponse) ProtoMessage() {}
 
 func (x *SignResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[53]
+	mi := &file_island_v1_island_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3179,7 +3736,7 @@ func (x *SignResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignResponse.ProtoReflect.Descriptor instead.
 func (*SignResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{53}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{62}
 }
 
 type DismissRequest struct {
@@ -3191,7 +3748,7 @@ type DismissRequest struct {
 
 func (x *DismissRequest) Reset() {
 	*x = DismissRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[54]
+	mi := &file_island_v1_island_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3203,7 +3760,7 @@ func (x *DismissRequest) String() string {
 func (*DismissRequest) ProtoMessage() {}
 
 func (x *DismissRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[54]
+	mi := &file_island_v1_island_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3216,7 +3773,7 @@ func (x *DismissRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissRequest.ProtoReflect.Descriptor instead.
 func (*DismissRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{54}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *DismissRequest) GetPublicKey() string {
@@ -3234,7 +3791,7 @@ type DismissResponse struct {
 
 func (x *DismissResponse) Reset() {
 	*x = DismissResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[55]
+	mi := &file_island_v1_island_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3246,7 +3803,7 @@ func (x *DismissResponse) String() string {
 func (*DismissResponse) ProtoMessage() {}
 
 func (x *DismissResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[55]
+	mi := &file_island_v1_island_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3259,7 +3816,7 @@ func (x *DismissResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissResponse.ProtoReflect.Descriptor instead.
 func (*DismissResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{55}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{64}
 }
 
 type OfferLockKeyRequest struct {
@@ -3271,7 +3828,7 @@ type OfferLockKeyRequest struct {
 
 func (x *OfferLockKeyRequest) Reset() {
 	*x = OfferLockKeyRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[56]
+	mi := &file_island_v1_island_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3283,7 +3840,7 @@ func (x *OfferLockKeyRequest) String() string {
 func (*OfferLockKeyRequest) ProtoMessage() {}
 
 func (x *OfferLockKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[56]
+	mi := &file_island_v1_island_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3296,7 +3853,7 @@ func (x *OfferLockKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfferLockKeyRequest.ProtoReflect.Descriptor instead.
 func (*OfferLockKeyRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{56}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *OfferLockKeyRequest) GetKey() *LockKey {
@@ -3314,7 +3871,7 @@ type OfferLockKeyResponse struct {
 
 func (x *OfferLockKeyResponse) Reset() {
 	*x = OfferLockKeyResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[57]
+	mi := &file_island_v1_island_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3326,7 +3883,7 @@ func (x *OfferLockKeyResponse) String() string {
 func (*OfferLockKeyResponse) ProtoMessage() {}
 
 func (x *OfferLockKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[57]
+	mi := &file_island_v1_island_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3339,7 +3896,7 @@ func (x *OfferLockKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfferLockKeyResponse.ProtoReflect.Descriptor instead.
 func (*OfferLockKeyResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{57}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{66}
 }
 
 type PairRequest struct {
@@ -3361,7 +3918,7 @@ type PairRequest struct {
 
 func (x *PairRequest) Reset() {
 	*x = PairRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[58]
+	mi := &file_island_v1_island_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3373,7 +3930,7 @@ func (x *PairRequest) String() string {
 func (*PairRequest) ProtoMessage() {}
 
 func (x *PairRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[58]
+	mi := &file_island_v1_island_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3386,7 +3943,7 @@ func (x *PairRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PairRequest.ProtoReflect.Descriptor instead.
 func (*PairRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{58}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *PairRequest) GetPeerKey() string {
@@ -3431,7 +3988,7 @@ type PairResponse struct {
 
 func (x *PairResponse) Reset() {
 	*x = PairResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[59]
+	mi := &file_island_v1_island_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3443,7 +4000,7 @@ func (x *PairResponse) String() string {
 func (*PairResponse) ProtoMessage() {}
 
 func (x *PairResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[59]
+	mi := &file_island_v1_island_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3456,7 +4013,7 @@ func (x *PairResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PairResponse.ProtoReflect.Descriptor instead.
 func (*PairResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{59}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *PairResponse) GetKemCiphertext() []byte {
@@ -3505,7 +4062,7 @@ type AnswerRequest struct {
 
 func (x *AnswerRequest) Reset() {
 	*x = AnswerRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[60]
+	mi := &file_island_v1_island_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3517,7 +4074,7 @@ func (x *AnswerRequest) String() string {
 func (*AnswerRequest) ProtoMessage() {}
 
 func (x *AnswerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[60]
+	mi := &file_island_v1_island_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3530,7 +4087,7 @@ func (x *AnswerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerRequest.ProtoReflect.Descriptor instead.
 func (*AnswerRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{60}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *AnswerRequest) GetOffer() uint64 {
@@ -3576,7 +4133,7 @@ type AnswerResponse struct {
 
 func (x *AnswerResponse) Reset() {
 	*x = AnswerResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[61]
+	mi := &file_island_v1_island_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3588,7 +4145,7 @@ func (x *AnswerResponse) String() string {
 func (*AnswerResponse) ProtoMessage() {}
 
 func (x *AnswerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[61]
+	mi := &file_island_v1_island_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3601,7 +4158,7 @@ func (x *AnswerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerResponse.ProtoReflect.Descriptor instead.
 func (*AnswerResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{61}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{70}
 }
 
 type OfferNetworkRequest struct {
@@ -3614,7 +4171,7 @@ type OfferNetworkRequest struct {
 
 func (x *OfferNetworkRequest) Reset() {
 	*x = OfferNetworkRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[62]
+	mi := &file_island_v1_island_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3626,7 +4183,7 @@ func (x *OfferNetworkRequest) String() string {
 func (*OfferNetworkRequest) ProtoMessage() {}
 
 func (x *OfferNetworkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[62]
+	mi := &file_island_v1_island_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3639,7 +4196,7 @@ func (x *OfferNetworkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfferNetworkRequest.ProtoReflect.Descriptor instead.
 func (*OfferNetworkRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{62}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *OfferNetworkRequest) GetNetwork() []byte {
@@ -3657,7 +4214,7 @@ type OfferNetworkResponse struct {
 
 func (x *OfferNetworkResponse) Reset() {
 	*x = OfferNetworkResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[63]
+	mi := &file_island_v1_island_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3669,7 +4226,7 @@ func (x *OfferNetworkResponse) String() string {
 func (*OfferNetworkResponse) ProtoMessage() {}
 
 func (x *OfferNetworkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[63]
+	mi := &file_island_v1_island_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3682,7 +4239,7 @@ func (x *OfferNetworkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfferNetworkResponse.ProtoReflect.Descriptor instead.
 func (*OfferNetworkResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{63}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{72}
 }
 
 type PublishRequest struct {
@@ -3694,7 +4251,7 @@ type PublishRequest struct {
 
 func (x *PublishRequest) Reset() {
 	*x = PublishRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[64]
+	mi := &file_island_v1_island_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3706,7 +4263,7 @@ func (x *PublishRequest) String() string {
 func (*PublishRequest) ProtoMessage() {}
 
 func (x *PublishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[64]
+	mi := &file_island_v1_island_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3719,7 +4276,7 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{64}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *PublishRequest) GetDirectory() *SignedDirectory {
@@ -3737,7 +4294,7 @@ type PublishResponse struct {
 
 func (x *PublishResponse) Reset() {
 	*x = PublishResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[65]
+	mi := &file_island_v1_island_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3749,7 +4306,7 @@ func (x *PublishResponse) String() string {
 func (*PublishResponse) ProtoMessage() {}
 
 func (x *PublishResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[65]
+	mi := &file_island_v1_island_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3762,7 +4319,7 @@ func (x *PublishResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishResponse.ProtoReflect.Descriptor instead.
 func (*PublishResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{65}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{74}
 }
 
 // What the device sends, sealed to the edge's ML-KEM-768 key pinned in the
@@ -3779,7 +4336,7 @@ type EnrolRequest struct {
 
 func (x *EnrolRequest) Reset() {
 	*x = EnrolRequest{}
-	mi := &file_island_v1_island_proto_msgTypes[66]
+	mi := &file_island_v1_island_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3791,7 +4348,7 @@ func (x *EnrolRequest) String() string {
 func (*EnrolRequest) ProtoMessage() {}
 
 func (x *EnrolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[66]
+	mi := &file_island_v1_island_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3804,7 +4361,7 @@ func (x *EnrolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrolRequest.ProtoReflect.Descriptor instead.
 func (*EnrolRequest) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{66}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *EnrolRequest) GetEdgeKemCiphertext() []byte {
@@ -3839,7 +4396,7 @@ type EnrolSecrets struct {
 
 func (x *EnrolSecrets) Reset() {
 	*x = EnrolSecrets{}
-	mi := &file_island_v1_island_proto_msgTypes[67]
+	mi := &file_island_v1_island_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3851,7 +4408,7 @@ func (x *EnrolSecrets) String() string {
 func (*EnrolSecrets) ProtoMessage() {}
 
 func (x *EnrolSecrets) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[67]
+	mi := &file_island_v1_island_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3864,7 +4421,7 @@ func (x *EnrolSecrets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrolSecrets.ProtoReflect.Descriptor instead.
 func (*EnrolSecrets) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{67}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *EnrolSecrets) GetInvitation() isEnrolSecrets_Invitation {
@@ -3939,7 +4496,7 @@ type EnrolResponse struct {
 
 func (x *EnrolResponse) Reset() {
 	*x = EnrolResponse{}
-	mi := &file_island_v1_island_proto_msgTypes[68]
+	mi := &file_island_v1_island_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3951,7 +4508,7 @@ func (x *EnrolResponse) String() string {
 func (*EnrolResponse) ProtoMessage() {}
 
 func (x *EnrolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[68]
+	mi := &file_island_v1_island_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3964,7 +4521,7 @@ func (x *EnrolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrolResponse.ProtoReflect.Descriptor instead.
 func (*EnrolResponse) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{68}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *EnrolResponse) GetSealed() []byte {
@@ -3994,7 +4551,7 @@ type Membership struct {
 
 func (x *Membership) Reset() {
 	*x = Membership{}
-	mi := &file_island_v1_island_proto_msgTypes[69]
+	mi := &file_island_v1_island_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4006,7 +4563,7 @@ func (x *Membership) String() string {
 func (*Membership) ProtoMessage() {}
 
 func (x *Membership) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[69]
+	mi := &file_island_v1_island_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4019,7 +4576,7 @@ func (x *Membership) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Membership.ProtoReflect.Descriptor instead.
 func (*Membership) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{69}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *Membership) GetAddress() string {
@@ -4087,7 +4644,7 @@ type Endpoint struct {
 
 func (x *Endpoint) Reset() {
 	*x = Endpoint{}
-	mi := &file_island_v1_island_proto_msgTypes[70]
+	mi := &file_island_v1_island_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4099,7 +4656,7 @@ func (x *Endpoint) String() string {
 func (*Endpoint) ProtoMessage() {}
 
 func (x *Endpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_island_v1_island_proto_msgTypes[70]
+	mi := &file_island_v1_island_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4112,7 +4669,7 @@ func (x *Endpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Endpoint.ProtoReflect.Descriptor instead.
 func (*Endpoint) Descriptor() ([]byte, []int) {
-	return file_island_v1_island_proto_rawDescGZIP(), []int{70}
+	return file_island_v1_island_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *Endpoint) GetPublicKey() string {
@@ -4150,6 +4707,145 @@ func (x *Endpoint) GetAllowedIps() []string {
 	return nil
 }
 
+// A LogBatch sealed with ChaCha20-Poly1305, a random nonce first, under the
+// key HKDF-SHA256 derives from the ML-KEM secret of `kem_ciphertext` followed
+// by the X25519 agreement of the member's WireGuard key and the drain's, with
+// "island/v1 log ", then the member's public key, as its info. The request
+// does not name the member: the drain finds it by the key the batch opens
+// under.
+type ShipRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	KemCiphertext []byte                 `protobuf:"bytes,1,opt,name=kem_ciphertext,json=kemCiphertext,proto3" json:"kem_ciphertext,omitempty"`
+	Sealed        []byte                 `protobuf:"bytes,2,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShipRequest) Reset() {
+	*x = ShipRequest{}
+	mi := &file_island_v1_island_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShipRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShipRequest) ProtoMessage() {}
+
+func (x *ShipRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShipRequest.ProtoReflect.Descriptor instead.
+func (*ShipRequest) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{80}
+}
+
+func (x *ShipRequest) GetKemCiphertext() []byte {
+	if x != nil {
+		return x.KemCiphertext
+	}
+	return nil
+}
+
+func (x *ShipRequest) GetSealed() []byte {
+	if x != nil {
+		return x.Sealed
+	}
+	return nil
+}
+
+type ShipResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShipResponse) Reset() {
+	*x = ShipResponse{}
+	mi := &file_island_v1_island_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShipResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShipResponse) ProtoMessage() {}
+
+func (x *ShipResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShipResponse.ProtoReflect.Descriptor instead.
+func (*ShipResponse) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{81}
+}
+
+// Lines as the member's log keeps them, each starting with its time.
+type LogBatch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Lines         []string               `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogBatch) Reset() {
+	*x = LogBatch{}
+	mi := &file_island_v1_island_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogBatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogBatch) ProtoMessage() {}
+
+func (x *LogBatch) ProtoReflect() protoreflect.Message {
+	mi := &file_island_v1_island_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogBatch.ProtoReflect.Descriptor instead.
+func (*LogBatch) Descriptor() ([]byte, []int) {
+	return file_island_v1_island_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *LogBatch) GetLines() []string {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
 var File_island_v1_island_proto protoreflect.FileDescriptor
 
 const file_island_v1_island_proto_rawDesc = "" +
@@ -4161,7 +4857,23 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"\arosters\x18\x01 \x03(\v2\x17.island.v1.SignedRosterR\arosters\">\n" +
 	"\vKeepRequest\x12/\n" +
 	"\x06roster\x18\x01 \x01(\v2\x17.island.v1.SignedRosterR\x06roster\"\x0e\n" +
-	"\fKeepResponse\"B\n" +
+	"\fKeepResponse\"_\n" +
+	"\x0eCertifyRequest\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x01 \x01(\tR\tpublicKey\x12.\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1a.island.v1.CertificateKindR\x04kind\"\xab\x01\n" +
+	"\x0fCertifyResponse\x12 \n" +
+	"\vcertificate\x18\x01 \x01(\tR\vcertificate\x12\x1c\n" +
+	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x14\n" +
+	"\x05hosts\x18\x03 \x03(\tR\x05hosts\x12\x1f\n" +
+	"\vvalid_after\x18\x04 \x01(\x04R\n" +
+	"validAfter\x12!\n" +
+	"\fvalid_before\x18\x05 \x01(\x04R\vvalidBefore\"\x10\n" +
+	"\x0eRevokedRequest\"W\n" +
+	"\x0fRevokedResponse\x12\x10\n" +
+	"\x03krl\x18\x01 \x01(\fR\x03krl\x12\x1c\n" +
+	"\tauthority\x18\x02 \x01(\tR\tauthority\x12\x14\n" +
+	"\x05hosts\x18\x03 \x03(\tR\x05hosts\"B\n" +
 	"\x12MachinePairRequest\x12,\n" +
 	"\x05offer\x18\x01 \x01(\v2\x16.island.v1.PairRequestR\x05offer\"F\n" +
 	"\x13MachinePairResponse\x12/\n" +
@@ -4172,6 +4884,13 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"candidates\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\fR\x05start\"P\n" +
 	"\x14HubDirectoryResponse\x128\n" +
+	"\tdirectory\x18\x01 \x01(\v2\x1a.island.v1.SignedDirectoryR\tdirectory\"c\n" +
+	"\x15WatchDirectoryRequest\x124\n" +
+	"\n" +
+	"candidates\x18\x01 \x03(\v2\x14.island.v1.CandidateR\n" +
+	"candidates\x12\x14\n" +
+	"\x05start\x18\x02 \x01(\fR\x05start\"R\n" +
+	"\x16WatchDirectoryResponse\x128\n" +
 	"\tdirectory\x18\x01 \x01(\v2\x1a.island.v1.SignedDirectoryR\tdirectory\"3\n" +
 	"\tCandidate\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
@@ -4189,7 +4908,14 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"\x06roster\x18\x01 \x01(\v2\x17.island.v1.SignedRosterR\x06roster\"A\n" +
 	"\x0eDeliverRequest\x12/\n" +
 	"\x06roster\x18\x01 \x01(\v2\x17.island.v1.SignedRosterR\x06roster\"\x11\n" +
-	"\x0fDeliverResponse\">\n" +
+	"\x0fDeliverResponse\"e\n" +
+	"\rRejoinRequest\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x1f\n" +
+	"\vissued_unix\x18\x02 \x01(\x03R\n" +
+	"issuedUnix\x12\x14\n" +
+	"\x05proof\x18\x03 \x01(\fR\x05proof\"\x10\n" +
+	"\x0eRejoinResponse\">\n" +
 	"\x0eNetworkRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\fR\x05token\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\fR\x06digest\"+\n" +
@@ -4257,7 +4983,7 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"\x10Countersignature\x12\x16\n" +
 	"\x06signer\x18\x01 \x01(\fR\x06signer\x12+\n" +
 	"\x11ed25519_signature\x18\x02 \x01(\fR\x10ed25519Signature\x12(\n" +
-	"\x10ml_dsa_signature\x18\x03 \x01(\fR\x0emlDsaSignature\"\x83\x03\n" +
+	"\x10ml_dsa_signature\x18\x03 \x01(\fR\x0emlDsaSignature\"\xb5\x03\n" +
 	"\tDirectory\x12\x1f\n" +
 	"\vissued_unix\x18\x01 \x01(\x03R\n" +
 	"issuedUnix\x12#\n" +
@@ -4270,7 +4996,12 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"\x0ehub_candidates\x18\b \x03(\v2\x14.island.v1.CandidateR\rhubCandidates\x12.\n" +
 	"\bservices\x18\t \x03(\v2\x12.island.v1.ServiceR\bservices\x12\x19\n" +
 	"\bhub_name\x18\n" +
-	" \x01(\tR\ahubName\"I\n" +
+	" \x01(\tR\ahubName\x120\n" +
+	"\tlog_drain\x18\v \x01(\v2\x13.island.v1.LogDrainR\blogDrain\"n\n" +
+	"\bLogDrain\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12*\n" +
+	"\x11x25519_public_key\x18\x02 \x01(\fR\x0fx25519PublicKey\x12$\n" +
+	"\x0ekem_public_key\x18\x03 \x01(\fR\fkemPublicKey\"I\n" +
 	"\aService\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
@@ -4310,12 +5041,13 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12#\n" +
 	"\rpreshared_key\x18\x03 \x01(\tR\fpresharedKey\x12\x12\n" +
-	"\x04name\x18\x05 \x01(\tR\x04nameJ\x04\b\x04\x10\x05R\x06access\"\xb6\x01\n" +
+	"\x04name\x18\x05 \x01(\tR\x04nameJ\x04\b\x04\x10\x05R\x06access\"\xe5\x01\n" +
 	"\x12WatchPeersResponse\x12%\n" +
 	"\x05peers\x18\x01 \x03(\v2\x0f.island.v1.PeerR\x05peers\x12/\n" +
 	"\x06roster\x18\x02 \x01(\v2\x17.island.v1.SignedRosterR\x06roster\x12,\n" +
 	"\x06offers\x18\x03 \x03(\v2\x14.island.v1.PairOfferR\x06offers\x12\x1a\n" +
-	"\bearliest\x18\x04 \x01(\x04R\bearliest\"]\n" +
+	"\bearliest\x18\x04 \x01(\x04R\bearliest\x12-\n" +
+	"\x03hub\x18\x05 \x01(\v2\x1b.island.v1.WatchHubResponseR\x03hub\"]\n" +
 	"\rInviteRequest\x12\x10\n" +
 	"\x03pin\x18\x02 \x01(\bR\x03pin\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x12\n" +
@@ -4436,7 +5168,17 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"\x04host\x18\x03 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x04 \x01(\rR\x04port\x12\x1f\n" +
 	"\vallowed_ips\x18\x05 \x03(\tR\n" +
-	"allowedIps2\x8e\t\n" +
+	"allowedIps\"L\n" +
+	"\vShipRequest\x12%\n" +
+	"\x0ekem_ciphertext\x18\x01 \x01(\fR\rkemCiphertext\x12\x16\n" +
+	"\x06sealed\x18\x02 \x01(\fR\x06sealed\"\x0e\n" +
+	"\fShipResponse\" \n" +
+	"\bLogBatch\x12\x14\n" +
+	"\x05lines\x18\x01 \x03(\tR\x05lines*i\n" +
+	"\x0fCertificateKind\x12 \n" +
+	"\x1cCERTIFICATE_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15CERTIFICATE_KIND_USER\x10\x01\x12\x19\n" +
+	"\x15CERTIFICATE_KIND_HOST\x10\x022\x8e\t\n" +
 	"\x06Island\x12E\n" +
 	"\bWatchHub\x12\x1a.island.v1.WatchHubRequest\x1a\x1b.island.v1.WatchHubResponse0\x01\x12K\n" +
 	"\n" +
@@ -4455,18 +5197,24 @@ const file_island_v1_island_proto_rawDesc = "" +
 	"\fOfferNetwork\x12\x1e.island.v1.OfferNetworkRequest\x1a\x1f.island.v1.OfferNetworkResponse\x12@\n" +
 	"\aPublish\x12\x19.island.v1.PublishRequest\x1a\x1a.island.v1.PublishResponse\x12L\n" +
 	"\aHistory\x12\x1f.island.v1.IslandHistoryRequest\x1a .island.v1.IslandHistoryResponse\x127\n" +
-	"\x04Keep\x12\x16.island.v1.KeepRequest\x1a\x17.island.v1.KeepResponse2\xd8\x02\n" +
+	"\x04Keep\x12\x16.island.v1.KeepRequest\x1a\x17.island.v1.KeepResponse2\xb5\x04\n" +
 	"\x03Hub\x12@\n" +
 	"\aDeliver\x12\x19.island.v1.DeliverRequest\x1a\x1a.island.v1.DeliverResponse\x12@\n" +
 	"\aCurrent\x12\x19.island.v1.CurrentRequest\x1a\x1a.island.v1.CurrentResponse\x12@\n" +
 	"\aHistory\x12\x19.island.v1.HistoryRequest\x1a\x1a.island.v1.HistoryResponse\x12=\n" +
 	"\x04Pair\x12\x19.island.v1.HubPairRequest\x1a\x1a.island.v1.HubPairResponse\x12L\n" +
-	"\tDirectory\x12\x1e.island.v1.HubDirectoryRequest\x1a\x1f.island.v1.HubDirectoryResponse2P\n" +
+	"\tDirectory\x12\x1e.island.v1.HubDirectoryRequest\x1a\x1f.island.v1.HubDirectoryResponse\x12W\n" +
+	"\x0eWatchDirectory\x12 .island.v1.WatchDirectoryRequest\x1a!.island.v1.WatchDirectoryResponse0\x01\x12@\n" +
+	"\aCertify\x12\x19.island.v1.CertifyRequest\x1a\x1a.island.v1.CertifyResponse\x12@\n" +
+	"\aRevoked\x12\x19.island.v1.RevokedRequest\x1a\x1a.island.v1.RevokedResponse2P\n" +
 	"\aMachine\x12E\n" +
-	"\x04Pair\x12\x1d.island.v1.MachinePairRequest\x1a\x1e.island.v1.MachinePairResponse2\x89\x01\n" +
+	"\x04Pair\x12\x1d.island.v1.MachinePairRequest\x1a\x1e.island.v1.MachinePairResponse2\xc8\x01\n" +
 	"\tEnrolment\x12:\n" +
 	"\x05Enrol\x12\x17.island.v1.EnrolRequest\x1a\x18.island.v1.EnrolResponse\x12@\n" +
-	"\aNetwork\x12\x19.island.v1.NetworkRequest\x1a\x1a.island.v1.NetworkResponseb\x06proto3"
+	"\aNetwork\x12\x19.island.v1.NetworkRequest\x1a\x1a.island.v1.NetworkResponse\x12=\n" +
+	"\x06Rejoin\x12\x18.island.v1.RejoinRequest\x1a\x19.island.v1.RejoinResponse2?\n" +
+	"\x04Logs\x127\n" +
+	"\x04Ship\x12\x16.island.v1.ShipRequest\x1a\x17.island.v1.ShipResponseb\x06proto3"
 
 var (
 	file_island_v1_island_proto_rawDescOnce sync.Once
@@ -4480,174 +5228,203 @@ func file_island_v1_island_proto_rawDescGZIP() []byte {
 	return file_island_v1_island_proto_rawDescData
 }
 
-var file_island_v1_island_proto_msgTypes = make([]protoimpl.MessageInfo, 71)
+var file_island_v1_island_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_island_v1_island_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
 var file_island_v1_island_proto_goTypes = []any{
-	(*IslandHistoryRequest)(nil),  // 0: island.v1.IslandHistoryRequest
-	(*IslandHistoryResponse)(nil), // 1: island.v1.IslandHistoryResponse
-	(*KeepRequest)(nil),           // 2: island.v1.KeepRequest
-	(*KeepResponse)(nil),          // 3: island.v1.KeepResponse
-	(*MachinePairRequest)(nil),    // 4: island.v1.MachinePairRequest
-	(*MachinePairResponse)(nil),   // 5: island.v1.MachinePairResponse
-	(*HubDirectoryRequest)(nil),   // 6: island.v1.HubDirectoryRequest
-	(*HubDirectoryResponse)(nil),  // 7: island.v1.HubDirectoryResponse
-	(*Candidate)(nil),             // 8: island.v1.Candidate
-	(*HubPairRequest)(nil),        // 9: island.v1.HubPairRequest
-	(*HubPairResponse)(nil),       // 10: island.v1.HubPairResponse
-	(*HistoryRequest)(nil),        // 11: island.v1.HistoryRequest
-	(*HistoryResponse)(nil),       // 12: island.v1.HistoryResponse
-	(*CurrentRequest)(nil),        // 13: island.v1.CurrentRequest
-	(*CurrentResponse)(nil),       // 14: island.v1.CurrentResponse
-	(*DeliverRequest)(nil),        // 15: island.v1.DeliverRequest
-	(*DeliverResponse)(nil),       // 16: island.v1.DeliverResponse
-	(*NetworkRequest)(nil),        // 17: island.v1.NetworkRequest
-	(*NetworkResponse)(nil),       // 18: island.v1.NetworkResponse
-	(*Network)(nil),               // 19: island.v1.Network
-	(*NetworkMachine)(nil),        // 20: island.v1.NetworkMachine
-	(*LockKey)(nil),               // 21: island.v1.LockKey
-	(*Admitted)(nil),              // 22: island.v1.Admitted
-	(*Roster)(nil),                // 23: island.v1.Roster
-	(*SignedRoster)(nil),          // 24: island.v1.SignedRoster
-	(*Countersignature)(nil),      // 25: island.v1.Countersignature
-	(*Directory)(nil),             // 26: island.v1.Directory
-	(*Service)(nil),               // 27: island.v1.Service
-	(*Heard)(nil),                 // 28: island.v1.Heard
-	(*Seen)(nil),                  // 29: island.v1.Seen
-	(*SignedDirectory)(nil),       // 30: island.v1.SignedDirectory
-	(*PairOffer)(nil),             // 31: island.v1.PairOffer
-	(*WatchHubRequest)(nil),       // 32: island.v1.WatchHubRequest
-	(*WatchHubResponse)(nil),      // 33: island.v1.WatchHubResponse
-	(*WatchPeersRequest)(nil),     // 34: island.v1.WatchPeersRequest
-	(*Peer)(nil),                  // 35: island.v1.Peer
-	(*WatchPeersResponse)(nil),    // 36: island.v1.WatchPeersResponse
-	(*InviteRequest)(nil),         // 37: island.v1.InviteRequest
-	(*LimitedSlot)(nil),           // 38: island.v1.LimitedSlot
-	(*InviteResponse)(nil),        // 39: island.v1.InviteResponse
-	(*MembersRequest)(nil),        // 40: island.v1.MembersRequest
-	(*Member)(nil),                // 41: island.v1.Member
-	(*MembersResponse)(nil),       // 42: island.v1.MembersResponse
-	(*WatchMembersRequest)(nil),   // 43: island.v1.WatchMembersRequest
-	(*Neighbour)(nil),             // 44: island.v1.Neighbour
-	(*WatchMembersResponse)(nil),  // 45: island.v1.WatchMembersResponse
-	(*RevokeRequest)(nil),         // 46: island.v1.RevokeRequest
-	(*RevokeResponse)(nil),        // 47: island.v1.RevokeResponse
-	(*RotateRequest)(nil),         // 48: island.v1.RotateRequest
-	(*RotateResponse)(nil),        // 49: island.v1.RotateResponse
-	(*ConfirmRequest)(nil),        // 50: island.v1.ConfirmRequest
-	(*ConfirmResponse)(nil),       // 51: island.v1.ConfirmResponse
-	(*SignRequest)(nil),           // 52: island.v1.SignRequest
-	(*SignResponse)(nil),          // 53: island.v1.SignResponse
-	(*DismissRequest)(nil),        // 54: island.v1.DismissRequest
-	(*DismissResponse)(nil),       // 55: island.v1.DismissResponse
-	(*OfferLockKeyRequest)(nil),   // 56: island.v1.OfferLockKeyRequest
-	(*OfferLockKeyResponse)(nil),  // 57: island.v1.OfferLockKeyResponse
-	(*PairRequest)(nil),           // 58: island.v1.PairRequest
-	(*PairResponse)(nil),          // 59: island.v1.PairResponse
-	(*AnswerRequest)(nil),         // 60: island.v1.AnswerRequest
-	(*AnswerResponse)(nil),        // 61: island.v1.AnswerResponse
-	(*OfferNetworkRequest)(nil),   // 62: island.v1.OfferNetworkRequest
-	(*OfferNetworkResponse)(nil),  // 63: island.v1.OfferNetworkResponse
-	(*PublishRequest)(nil),        // 64: island.v1.PublishRequest
-	(*PublishResponse)(nil),       // 65: island.v1.PublishResponse
-	(*EnrolRequest)(nil),          // 66: island.v1.EnrolRequest
-	(*EnrolSecrets)(nil),          // 67: island.v1.EnrolSecrets
-	(*EnrolResponse)(nil),         // 68: island.v1.EnrolResponse
-	(*Membership)(nil),            // 69: island.v1.Membership
-	(*Endpoint)(nil),              // 70: island.v1.Endpoint
+	(CertificateKind)(0),           // 0: island.v1.CertificateKind
+	(*IslandHistoryRequest)(nil),   // 1: island.v1.IslandHistoryRequest
+	(*IslandHistoryResponse)(nil),  // 2: island.v1.IslandHistoryResponse
+	(*KeepRequest)(nil),            // 3: island.v1.KeepRequest
+	(*KeepResponse)(nil),           // 4: island.v1.KeepResponse
+	(*CertifyRequest)(nil),         // 5: island.v1.CertifyRequest
+	(*CertifyResponse)(nil),        // 6: island.v1.CertifyResponse
+	(*RevokedRequest)(nil),         // 7: island.v1.RevokedRequest
+	(*RevokedResponse)(nil),        // 8: island.v1.RevokedResponse
+	(*MachinePairRequest)(nil),     // 9: island.v1.MachinePairRequest
+	(*MachinePairResponse)(nil),    // 10: island.v1.MachinePairResponse
+	(*HubDirectoryRequest)(nil),    // 11: island.v1.HubDirectoryRequest
+	(*HubDirectoryResponse)(nil),   // 12: island.v1.HubDirectoryResponse
+	(*WatchDirectoryRequest)(nil),  // 13: island.v1.WatchDirectoryRequest
+	(*WatchDirectoryResponse)(nil), // 14: island.v1.WatchDirectoryResponse
+	(*Candidate)(nil),              // 15: island.v1.Candidate
+	(*HubPairRequest)(nil),         // 16: island.v1.HubPairRequest
+	(*HubPairResponse)(nil),        // 17: island.v1.HubPairResponse
+	(*HistoryRequest)(nil),         // 18: island.v1.HistoryRequest
+	(*HistoryResponse)(nil),        // 19: island.v1.HistoryResponse
+	(*CurrentRequest)(nil),         // 20: island.v1.CurrentRequest
+	(*CurrentResponse)(nil),        // 21: island.v1.CurrentResponse
+	(*DeliverRequest)(nil),         // 22: island.v1.DeliverRequest
+	(*DeliverResponse)(nil),        // 23: island.v1.DeliverResponse
+	(*RejoinRequest)(nil),          // 24: island.v1.RejoinRequest
+	(*RejoinResponse)(nil),         // 25: island.v1.RejoinResponse
+	(*NetworkRequest)(nil),         // 26: island.v1.NetworkRequest
+	(*NetworkResponse)(nil),        // 27: island.v1.NetworkResponse
+	(*Network)(nil),                // 28: island.v1.Network
+	(*NetworkMachine)(nil),         // 29: island.v1.NetworkMachine
+	(*LockKey)(nil),                // 30: island.v1.LockKey
+	(*Admitted)(nil),               // 31: island.v1.Admitted
+	(*Roster)(nil),                 // 32: island.v1.Roster
+	(*SignedRoster)(nil),           // 33: island.v1.SignedRoster
+	(*Countersignature)(nil),       // 34: island.v1.Countersignature
+	(*Directory)(nil),              // 35: island.v1.Directory
+	(*LogDrain)(nil),               // 36: island.v1.LogDrain
+	(*Service)(nil),                // 37: island.v1.Service
+	(*Heard)(nil),                  // 38: island.v1.Heard
+	(*Seen)(nil),                   // 39: island.v1.Seen
+	(*SignedDirectory)(nil),        // 40: island.v1.SignedDirectory
+	(*PairOffer)(nil),              // 41: island.v1.PairOffer
+	(*WatchHubRequest)(nil),        // 42: island.v1.WatchHubRequest
+	(*WatchHubResponse)(nil),       // 43: island.v1.WatchHubResponse
+	(*WatchPeersRequest)(nil),      // 44: island.v1.WatchPeersRequest
+	(*Peer)(nil),                   // 45: island.v1.Peer
+	(*WatchPeersResponse)(nil),     // 46: island.v1.WatchPeersResponse
+	(*InviteRequest)(nil),          // 47: island.v1.InviteRequest
+	(*LimitedSlot)(nil),            // 48: island.v1.LimitedSlot
+	(*InviteResponse)(nil),         // 49: island.v1.InviteResponse
+	(*MembersRequest)(nil),         // 50: island.v1.MembersRequest
+	(*Member)(nil),                 // 51: island.v1.Member
+	(*MembersResponse)(nil),        // 52: island.v1.MembersResponse
+	(*WatchMembersRequest)(nil),    // 53: island.v1.WatchMembersRequest
+	(*Neighbour)(nil),              // 54: island.v1.Neighbour
+	(*WatchMembersResponse)(nil),   // 55: island.v1.WatchMembersResponse
+	(*RevokeRequest)(nil),          // 56: island.v1.RevokeRequest
+	(*RevokeResponse)(nil),         // 57: island.v1.RevokeResponse
+	(*RotateRequest)(nil),          // 58: island.v1.RotateRequest
+	(*RotateResponse)(nil),         // 59: island.v1.RotateResponse
+	(*ConfirmRequest)(nil),         // 60: island.v1.ConfirmRequest
+	(*ConfirmResponse)(nil),        // 61: island.v1.ConfirmResponse
+	(*SignRequest)(nil),            // 62: island.v1.SignRequest
+	(*SignResponse)(nil),           // 63: island.v1.SignResponse
+	(*DismissRequest)(nil),         // 64: island.v1.DismissRequest
+	(*DismissResponse)(nil),        // 65: island.v1.DismissResponse
+	(*OfferLockKeyRequest)(nil),    // 66: island.v1.OfferLockKeyRequest
+	(*OfferLockKeyResponse)(nil),   // 67: island.v1.OfferLockKeyResponse
+	(*PairRequest)(nil),            // 68: island.v1.PairRequest
+	(*PairResponse)(nil),           // 69: island.v1.PairResponse
+	(*AnswerRequest)(nil),          // 70: island.v1.AnswerRequest
+	(*AnswerResponse)(nil),         // 71: island.v1.AnswerResponse
+	(*OfferNetworkRequest)(nil),    // 72: island.v1.OfferNetworkRequest
+	(*OfferNetworkResponse)(nil),   // 73: island.v1.OfferNetworkResponse
+	(*PublishRequest)(nil),         // 74: island.v1.PublishRequest
+	(*PublishResponse)(nil),        // 75: island.v1.PublishResponse
+	(*EnrolRequest)(nil),           // 76: island.v1.EnrolRequest
+	(*EnrolSecrets)(nil),           // 77: island.v1.EnrolSecrets
+	(*EnrolResponse)(nil),          // 78: island.v1.EnrolResponse
+	(*Membership)(nil),             // 79: island.v1.Membership
+	(*Endpoint)(nil),               // 80: island.v1.Endpoint
+	(*ShipRequest)(nil),            // 81: island.v1.ShipRequest
+	(*ShipResponse)(nil),           // 82: island.v1.ShipResponse
+	(*LogBatch)(nil),               // 83: island.v1.LogBatch
 }
 var file_island_v1_island_proto_depIdxs = []int32{
-	24, // 0: island.v1.IslandHistoryResponse.rosters:type_name -> island.v1.SignedRoster
-	24, // 1: island.v1.KeepRequest.roster:type_name -> island.v1.SignedRoster
-	58, // 2: island.v1.MachinePairRequest.offer:type_name -> island.v1.PairRequest
-	59, // 3: island.v1.MachinePairResponse.answer:type_name -> island.v1.PairResponse
-	8,  // 4: island.v1.HubDirectoryRequest.candidates:type_name -> island.v1.Candidate
-	30, // 5: island.v1.HubDirectoryResponse.directory:type_name -> island.v1.SignedDirectory
-	58, // 6: island.v1.HubPairRequest.offer:type_name -> island.v1.PairRequest
-	59, // 7: island.v1.HubPairResponse.answer:type_name -> island.v1.PairResponse
-	24, // 8: island.v1.HistoryResponse.rosters:type_name -> island.v1.SignedRoster
-	24, // 9: island.v1.CurrentResponse.roster:type_name -> island.v1.SignedRoster
-	24, // 10: island.v1.DeliverRequest.roster:type_name -> island.v1.SignedRoster
-	20, // 11: island.v1.Network.machines:type_name -> island.v1.NetworkMachine
-	21, // 12: island.v1.Network.lock_keys:type_name -> island.v1.LockKey
-	22, // 13: island.v1.Roster.members:type_name -> island.v1.Admitted
-	21, // 14: island.v1.Roster.lock_keys:type_name -> island.v1.LockKey
-	25, // 15: island.v1.SignedRoster.countersignatures:type_name -> island.v1.Countersignature
-	29, // 16: island.v1.Directory.seen:type_name -> island.v1.Seen
-	28, // 17: island.v1.Directory.heard:type_name -> island.v1.Heard
-	8,  // 18: island.v1.Directory.hub_candidates:type_name -> island.v1.Candidate
-	27, // 19: island.v1.Directory.services:type_name -> island.v1.Service
-	8,  // 20: island.v1.Seen.candidates:type_name -> island.v1.Candidate
-	35, // 21: island.v1.WatchPeersResponse.peers:type_name -> island.v1.Peer
-	24, // 22: island.v1.WatchPeersResponse.roster:type_name -> island.v1.SignedRoster
-	31, // 23: island.v1.WatchPeersResponse.offers:type_name -> island.v1.PairOffer
-	41, // 24: island.v1.MembersResponse.members:type_name -> island.v1.Member
-	24, // 25: island.v1.MembersResponse.roster:type_name -> island.v1.SignedRoster
-	21, // 26: island.v1.MembersResponse.offered_lock_keys:type_name -> island.v1.LockKey
-	24, // 27: island.v1.MembersResponse.proposal:type_name -> island.v1.SignedRoster
-	38, // 28: island.v1.MembersResponse.limited_slots:type_name -> island.v1.LimitedSlot
-	44, // 29: island.v1.WatchMembersResponse.neighbours:type_name -> island.v1.Neighbour
-	24, // 30: island.v1.WatchMembersResponse.roster:type_name -> island.v1.SignedRoster
-	31, // 31: island.v1.WatchMembersResponse.offers:type_name -> island.v1.PairOffer
-	30, // 32: island.v1.WatchMembersResponse.directory:type_name -> island.v1.SignedDirectory
-	24, // 33: island.v1.SignRequest.roster:type_name -> island.v1.SignedRoster
-	21, // 34: island.v1.OfferLockKeyRequest.key:type_name -> island.v1.LockKey
-	30, // 35: island.v1.PublishRequest.directory:type_name -> island.v1.SignedDirectory
-	70, // 36: island.v1.Membership.hub:type_name -> island.v1.Endpoint
-	70, // 37: island.v1.Membership.edge:type_name -> island.v1.Endpoint
-	32, // 38: island.v1.Island.WatchHub:input_type -> island.v1.WatchHubRequest
-	34, // 39: island.v1.Island.WatchPeers:input_type -> island.v1.WatchPeersRequest
-	37, // 40: island.v1.Island.Invite:input_type -> island.v1.InviteRequest
-	40, // 41: island.v1.Island.Members:input_type -> island.v1.MembersRequest
-	46, // 42: island.v1.Island.Revoke:input_type -> island.v1.RevokeRequest
-	43, // 43: island.v1.Island.WatchMembers:input_type -> island.v1.WatchMembersRequest
-	48, // 44: island.v1.Island.Rotate:input_type -> island.v1.RotateRequest
-	50, // 45: island.v1.Island.Confirm:input_type -> island.v1.ConfirmRequest
-	52, // 46: island.v1.Island.Sign:input_type -> island.v1.SignRequest
-	54, // 47: island.v1.Island.Dismiss:input_type -> island.v1.DismissRequest
-	56, // 48: island.v1.Island.OfferLockKey:input_type -> island.v1.OfferLockKeyRequest
-	58, // 49: island.v1.Island.Pair:input_type -> island.v1.PairRequest
-	60, // 50: island.v1.Island.Answer:input_type -> island.v1.AnswerRequest
-	62, // 51: island.v1.Island.OfferNetwork:input_type -> island.v1.OfferNetworkRequest
-	64, // 52: island.v1.Island.Publish:input_type -> island.v1.PublishRequest
-	0,  // 53: island.v1.Island.History:input_type -> island.v1.IslandHistoryRequest
-	2,  // 54: island.v1.Island.Keep:input_type -> island.v1.KeepRequest
-	15, // 55: island.v1.Hub.Deliver:input_type -> island.v1.DeliverRequest
-	13, // 56: island.v1.Hub.Current:input_type -> island.v1.CurrentRequest
-	11, // 57: island.v1.Hub.History:input_type -> island.v1.HistoryRequest
-	9,  // 58: island.v1.Hub.Pair:input_type -> island.v1.HubPairRequest
-	6,  // 59: island.v1.Hub.Directory:input_type -> island.v1.HubDirectoryRequest
-	4,  // 60: island.v1.Machine.Pair:input_type -> island.v1.MachinePairRequest
-	66, // 61: island.v1.Enrolment.Enrol:input_type -> island.v1.EnrolRequest
-	17, // 62: island.v1.Enrolment.Network:input_type -> island.v1.NetworkRequest
-	33, // 63: island.v1.Island.WatchHub:output_type -> island.v1.WatchHubResponse
-	36, // 64: island.v1.Island.WatchPeers:output_type -> island.v1.WatchPeersResponse
-	39, // 65: island.v1.Island.Invite:output_type -> island.v1.InviteResponse
-	42, // 66: island.v1.Island.Members:output_type -> island.v1.MembersResponse
-	47, // 67: island.v1.Island.Revoke:output_type -> island.v1.RevokeResponse
-	45, // 68: island.v1.Island.WatchMembers:output_type -> island.v1.WatchMembersResponse
-	49, // 69: island.v1.Island.Rotate:output_type -> island.v1.RotateResponse
-	51, // 70: island.v1.Island.Confirm:output_type -> island.v1.ConfirmResponse
-	53, // 71: island.v1.Island.Sign:output_type -> island.v1.SignResponse
-	55, // 72: island.v1.Island.Dismiss:output_type -> island.v1.DismissResponse
-	57, // 73: island.v1.Island.OfferLockKey:output_type -> island.v1.OfferLockKeyResponse
-	59, // 74: island.v1.Island.Pair:output_type -> island.v1.PairResponse
-	61, // 75: island.v1.Island.Answer:output_type -> island.v1.AnswerResponse
-	63, // 76: island.v1.Island.OfferNetwork:output_type -> island.v1.OfferNetworkResponse
-	65, // 77: island.v1.Island.Publish:output_type -> island.v1.PublishResponse
-	1,  // 78: island.v1.Island.History:output_type -> island.v1.IslandHistoryResponse
-	3,  // 79: island.v1.Island.Keep:output_type -> island.v1.KeepResponse
-	16, // 80: island.v1.Hub.Deliver:output_type -> island.v1.DeliverResponse
-	14, // 81: island.v1.Hub.Current:output_type -> island.v1.CurrentResponse
-	12, // 82: island.v1.Hub.History:output_type -> island.v1.HistoryResponse
-	10, // 83: island.v1.Hub.Pair:output_type -> island.v1.HubPairResponse
-	7,  // 84: island.v1.Hub.Directory:output_type -> island.v1.HubDirectoryResponse
-	5,  // 85: island.v1.Machine.Pair:output_type -> island.v1.MachinePairResponse
-	68, // 86: island.v1.Enrolment.Enrol:output_type -> island.v1.EnrolResponse
-	18, // 87: island.v1.Enrolment.Network:output_type -> island.v1.NetworkResponse
-	63, // [63:88] is the sub-list for method output_type
-	38, // [38:63] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	33, // 0: island.v1.IslandHistoryResponse.rosters:type_name -> island.v1.SignedRoster
+	33, // 1: island.v1.KeepRequest.roster:type_name -> island.v1.SignedRoster
+	0,  // 2: island.v1.CertifyRequest.kind:type_name -> island.v1.CertificateKind
+	68, // 3: island.v1.MachinePairRequest.offer:type_name -> island.v1.PairRequest
+	69, // 4: island.v1.MachinePairResponse.answer:type_name -> island.v1.PairResponse
+	15, // 5: island.v1.HubDirectoryRequest.candidates:type_name -> island.v1.Candidate
+	40, // 6: island.v1.HubDirectoryResponse.directory:type_name -> island.v1.SignedDirectory
+	15, // 7: island.v1.WatchDirectoryRequest.candidates:type_name -> island.v1.Candidate
+	40, // 8: island.v1.WatchDirectoryResponse.directory:type_name -> island.v1.SignedDirectory
+	68, // 9: island.v1.HubPairRequest.offer:type_name -> island.v1.PairRequest
+	69, // 10: island.v1.HubPairResponse.answer:type_name -> island.v1.PairResponse
+	33, // 11: island.v1.HistoryResponse.rosters:type_name -> island.v1.SignedRoster
+	33, // 12: island.v1.CurrentResponse.roster:type_name -> island.v1.SignedRoster
+	33, // 13: island.v1.DeliverRequest.roster:type_name -> island.v1.SignedRoster
+	29, // 14: island.v1.Network.machines:type_name -> island.v1.NetworkMachine
+	30, // 15: island.v1.Network.lock_keys:type_name -> island.v1.LockKey
+	31, // 16: island.v1.Roster.members:type_name -> island.v1.Admitted
+	30, // 17: island.v1.Roster.lock_keys:type_name -> island.v1.LockKey
+	34, // 18: island.v1.SignedRoster.countersignatures:type_name -> island.v1.Countersignature
+	39, // 19: island.v1.Directory.seen:type_name -> island.v1.Seen
+	38, // 20: island.v1.Directory.heard:type_name -> island.v1.Heard
+	15, // 21: island.v1.Directory.hub_candidates:type_name -> island.v1.Candidate
+	37, // 22: island.v1.Directory.services:type_name -> island.v1.Service
+	36, // 23: island.v1.Directory.log_drain:type_name -> island.v1.LogDrain
+	15, // 24: island.v1.Seen.candidates:type_name -> island.v1.Candidate
+	45, // 25: island.v1.WatchPeersResponse.peers:type_name -> island.v1.Peer
+	33, // 26: island.v1.WatchPeersResponse.roster:type_name -> island.v1.SignedRoster
+	41, // 27: island.v1.WatchPeersResponse.offers:type_name -> island.v1.PairOffer
+	43, // 28: island.v1.WatchPeersResponse.hub:type_name -> island.v1.WatchHubResponse
+	51, // 29: island.v1.MembersResponse.members:type_name -> island.v1.Member
+	33, // 30: island.v1.MembersResponse.roster:type_name -> island.v1.SignedRoster
+	30, // 31: island.v1.MembersResponse.offered_lock_keys:type_name -> island.v1.LockKey
+	33, // 32: island.v1.MembersResponse.proposal:type_name -> island.v1.SignedRoster
+	48, // 33: island.v1.MembersResponse.limited_slots:type_name -> island.v1.LimitedSlot
+	54, // 34: island.v1.WatchMembersResponse.neighbours:type_name -> island.v1.Neighbour
+	33, // 35: island.v1.WatchMembersResponse.roster:type_name -> island.v1.SignedRoster
+	41, // 36: island.v1.WatchMembersResponse.offers:type_name -> island.v1.PairOffer
+	40, // 37: island.v1.WatchMembersResponse.directory:type_name -> island.v1.SignedDirectory
+	33, // 38: island.v1.SignRequest.roster:type_name -> island.v1.SignedRoster
+	30, // 39: island.v1.OfferLockKeyRequest.key:type_name -> island.v1.LockKey
+	40, // 40: island.v1.PublishRequest.directory:type_name -> island.v1.SignedDirectory
+	80, // 41: island.v1.Membership.hub:type_name -> island.v1.Endpoint
+	80, // 42: island.v1.Membership.edge:type_name -> island.v1.Endpoint
+	42, // 43: island.v1.Island.WatchHub:input_type -> island.v1.WatchHubRequest
+	44, // 44: island.v1.Island.WatchPeers:input_type -> island.v1.WatchPeersRequest
+	47, // 45: island.v1.Island.Invite:input_type -> island.v1.InviteRequest
+	50, // 46: island.v1.Island.Members:input_type -> island.v1.MembersRequest
+	56, // 47: island.v1.Island.Revoke:input_type -> island.v1.RevokeRequest
+	53, // 48: island.v1.Island.WatchMembers:input_type -> island.v1.WatchMembersRequest
+	58, // 49: island.v1.Island.Rotate:input_type -> island.v1.RotateRequest
+	60, // 50: island.v1.Island.Confirm:input_type -> island.v1.ConfirmRequest
+	62, // 51: island.v1.Island.Sign:input_type -> island.v1.SignRequest
+	64, // 52: island.v1.Island.Dismiss:input_type -> island.v1.DismissRequest
+	66, // 53: island.v1.Island.OfferLockKey:input_type -> island.v1.OfferLockKeyRequest
+	68, // 54: island.v1.Island.Pair:input_type -> island.v1.PairRequest
+	70, // 55: island.v1.Island.Answer:input_type -> island.v1.AnswerRequest
+	72, // 56: island.v1.Island.OfferNetwork:input_type -> island.v1.OfferNetworkRequest
+	74, // 57: island.v1.Island.Publish:input_type -> island.v1.PublishRequest
+	1,  // 58: island.v1.Island.History:input_type -> island.v1.IslandHistoryRequest
+	3,  // 59: island.v1.Island.Keep:input_type -> island.v1.KeepRequest
+	22, // 60: island.v1.Hub.Deliver:input_type -> island.v1.DeliverRequest
+	20, // 61: island.v1.Hub.Current:input_type -> island.v1.CurrentRequest
+	18, // 62: island.v1.Hub.History:input_type -> island.v1.HistoryRequest
+	16, // 63: island.v1.Hub.Pair:input_type -> island.v1.HubPairRequest
+	11, // 64: island.v1.Hub.Directory:input_type -> island.v1.HubDirectoryRequest
+	13, // 65: island.v1.Hub.WatchDirectory:input_type -> island.v1.WatchDirectoryRequest
+	5,  // 66: island.v1.Hub.Certify:input_type -> island.v1.CertifyRequest
+	7,  // 67: island.v1.Hub.Revoked:input_type -> island.v1.RevokedRequest
+	9,  // 68: island.v1.Machine.Pair:input_type -> island.v1.MachinePairRequest
+	76, // 69: island.v1.Enrolment.Enrol:input_type -> island.v1.EnrolRequest
+	26, // 70: island.v1.Enrolment.Network:input_type -> island.v1.NetworkRequest
+	24, // 71: island.v1.Enrolment.Rejoin:input_type -> island.v1.RejoinRequest
+	81, // 72: island.v1.Logs.Ship:input_type -> island.v1.ShipRequest
+	43, // 73: island.v1.Island.WatchHub:output_type -> island.v1.WatchHubResponse
+	46, // 74: island.v1.Island.WatchPeers:output_type -> island.v1.WatchPeersResponse
+	49, // 75: island.v1.Island.Invite:output_type -> island.v1.InviteResponse
+	52, // 76: island.v1.Island.Members:output_type -> island.v1.MembersResponse
+	57, // 77: island.v1.Island.Revoke:output_type -> island.v1.RevokeResponse
+	55, // 78: island.v1.Island.WatchMembers:output_type -> island.v1.WatchMembersResponse
+	59, // 79: island.v1.Island.Rotate:output_type -> island.v1.RotateResponse
+	61, // 80: island.v1.Island.Confirm:output_type -> island.v1.ConfirmResponse
+	63, // 81: island.v1.Island.Sign:output_type -> island.v1.SignResponse
+	65, // 82: island.v1.Island.Dismiss:output_type -> island.v1.DismissResponse
+	67, // 83: island.v1.Island.OfferLockKey:output_type -> island.v1.OfferLockKeyResponse
+	69, // 84: island.v1.Island.Pair:output_type -> island.v1.PairResponse
+	71, // 85: island.v1.Island.Answer:output_type -> island.v1.AnswerResponse
+	73, // 86: island.v1.Island.OfferNetwork:output_type -> island.v1.OfferNetworkResponse
+	75, // 87: island.v1.Island.Publish:output_type -> island.v1.PublishResponse
+	2,  // 88: island.v1.Island.History:output_type -> island.v1.IslandHistoryResponse
+	4,  // 89: island.v1.Island.Keep:output_type -> island.v1.KeepResponse
+	23, // 90: island.v1.Hub.Deliver:output_type -> island.v1.DeliverResponse
+	21, // 91: island.v1.Hub.Current:output_type -> island.v1.CurrentResponse
+	19, // 92: island.v1.Hub.History:output_type -> island.v1.HistoryResponse
+	17, // 93: island.v1.Hub.Pair:output_type -> island.v1.HubPairResponse
+	12, // 94: island.v1.Hub.Directory:output_type -> island.v1.HubDirectoryResponse
+	14, // 95: island.v1.Hub.WatchDirectory:output_type -> island.v1.WatchDirectoryResponse
+	6,  // 96: island.v1.Hub.Certify:output_type -> island.v1.CertifyResponse
+	8,  // 97: island.v1.Hub.Revoked:output_type -> island.v1.RevokedResponse
+	10, // 98: island.v1.Machine.Pair:output_type -> island.v1.MachinePairResponse
+	78, // 99: island.v1.Enrolment.Enrol:output_type -> island.v1.EnrolResponse
+	27, // 100: island.v1.Enrolment.Network:output_type -> island.v1.NetworkResponse
+	25, // 101: island.v1.Enrolment.Rejoin:output_type -> island.v1.RejoinResponse
+	82, // 102: island.v1.Logs.Ship:output_type -> island.v1.ShipResponse
+	73, // [73:103] is the sub-list for method output_type
+	43, // [43:73] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_island_v1_island_proto_init() }
@@ -4655,7 +5432,7 @@ func file_island_v1_island_proto_init() {
 	if File_island_v1_island_proto != nil {
 		return
 	}
-	file_island_v1_island_proto_msgTypes[67].OneofWrappers = []any{
+	file_island_v1_island_proto_msgTypes[76].OneofWrappers = []any{
 		(*EnrolSecrets_Code)(nil),
 		(*EnrolSecrets_Pin)(nil),
 	}
@@ -4664,13 +5441,14 @@ func file_island_v1_island_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_island_v1_island_proto_rawDesc), len(file_island_v1_island_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   71,
+			NumEnums:      1,
+			NumMessages:   83,
 			NumExtensions: 0,
-			NumServices:   4,
+			NumServices:   5,
 		},
 		GoTypes:           file_island_v1_island_proto_goTypes,
 		DependencyIndexes: file_island_v1_island_proto_depIdxs,
+		EnumInfos:         file_island_v1_island_proto_enumTypes,
 		MessageInfos:      file_island_v1_island_proto_msgTypes,
 	}.Build()
 	File_island_v1_island_proto = out.File

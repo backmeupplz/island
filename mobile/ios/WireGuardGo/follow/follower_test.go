@@ -96,6 +96,18 @@ func (h *followerHost) keptValue(key string) (value *string, present bool) {
 	return value, present
 }
 
+func (h *followerHost) logged(text string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	count := 0
+	for _, line := range h.logs {
+		if strings.Contains(line, text) {
+			count++
+		}
+	}
+	return count
+}
+
 func (h *followerHost) lastApply() (config, edge string, count int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -121,6 +133,65 @@ type followerEdge struct {
 	confirms []uint64
 	open     int
 	watched  int
+	pairs    int
+}
+
+// Pair refuses every offer, as the edge does for a member it does not list.
+func (e *followerEdge) Pair(context.Context, *pb.PairRequest) (*pb.PairResponse, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.pairs++
+	return nil, status.Error(codes.PermissionDenied, "not a neighbour")
+}
+
+// followerEnrolment is the edge's public Enrolment service: it takes a rejoin
+// as the edge does, a valid proof issued later than the last one it took.
+type followerEnrolment struct {
+	pb.UnimplementedEnrolmentServer
+	base, device string
+
+	mu       sync.Mutex
+	rejoins  []int64
+	refusals []string
+	// hold, when set, stops the next rejoin until the test lets it go: the
+	// rejoin sends on it once it arrives, then waits to receive.
+	hold chan struct{}
+}
+
+func (e *followerEnrolment) Rejoin(_ context.Context, request *pb.RejoinRequest) (*pb.RejoinResponse, error) {
+	e.mu.Lock()
+	hold := e.hold
+	e.hold = nil
+	e.mu.Unlock()
+	if hold != nil {
+		hold <- struct{}{}
+		<-hold
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	issued := request.GetIssuedUnix()
+	var last int64
+	if len(e.rejoins) > 0 {
+		last = e.rejoins[len(e.rejoins)-1]
+	}
+	switch {
+	case request.GetPublicKey() != e.device || !bytes.Equal(request.GetProof(), RejoinProof(e.base, e.device, issued)):
+		e.refusals = append(e.refusals, "bad proof")
+	case time.Since(time.Unix(issued, 0)).Abs() > time.Minute:
+		e.refusals = append(e.refusals, "stale")
+	case issued <= last:
+		e.refusals = append(e.refusals, "replayed")
+	default:
+		e.rejoins = append(e.rejoins, issued)
+		return &pb.RejoinResponse{}, nil
+	}
+	return nil, status.Error(codes.PermissionDenied, "enrolment refused")
+}
+
+func (e *followerEnrolment) taken() (int, []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.rejoins), append([]string(nil), e.refusals...)
 }
 
 const followerRotation = 7
@@ -355,7 +426,11 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 	devicePrivate, device := followerX25519(t)
 	hubPrivate, hubKey := followerX25519(t)
 	_, edgeKey := followerX25519(t)
+	// This device offers the laptop its pairs only when its key sorts first.
 	_, laptopKey := followerX25519(t)
+	for laptopKey <= device {
+		_, laptopKey = followerX25519(t)
+	}
 	_, edgeKem, err := MlKemKeyPair()
 	if err != nil {
 		t.Fatal(err)
@@ -426,9 +501,20 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 	hub := &followerHub{private: hubPrivate, public: hubKey, device: device, signing: hubSigning}
 	hubServer := grpc.NewServer()
 	pb.RegisterHubServer(hubServer, hub)
+	enrolment := &followerEnrolment{base: edgeBase, device: device}
+	publicServer := grpc.NewServer(grpc.Creds(credentials.NewServerTLSFromCert(&certificate)))
+	pb.RegisterEnrolmentServer(publicServer, enrolment)
 	routes := map[string]string{
 		target(at.EdgeAddress, at.CoordinatorPort): followerServe(t, edgeServer),
 		target(at.HubAddress, at.DeliverPort):      followerServe(t, hubServer),
+	}
+	public := followerServe(t, publicServer)
+	publicDial = func(ctx context.Context, address string) (net.Conn, error) {
+		if address != target(at.Host, at.Port) {
+			return nil, fmt.Errorf("nothing public listens at %s", address)
+		}
+		var plain net.Dialer
+		return plain.DialContext(ctx, "tcp", public)
 	}
 	// Not restored: a follower goroutine winding down after Stop may still
 	// read it, and no other test in the package dials.
@@ -484,6 +570,16 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 		}
 	})
 
+	t.Run("start rejoins the edge on its base key", func(t *testing.T) {
+		followerEventually(t, "a rejoin", func() bool {
+			return host.logged("the tunnel started: rejoined the edge on the base key") == 1
+		})
+		taken, refusals := enrolment.taken()
+		if taken != 1 || len(refusals) > 0 {
+			t.Fatalf("the edge took %d rejoins, refused %v", taken, refusals)
+		}
+	})
+
 	t.Run("an edge roster approves the device", func(t *testing.T) {
 		f.syncWithHome()
 		edge.mu.Lock()
@@ -534,6 +630,29 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 		if err := proto.Unmarshal(decoded, held); err != nil || held.GetEdge().GetPresharedKey() != want {
 			t.Fatalf("membership kept with edge key %q: %v", held.GetEdge().GetPresharedKey(), err)
 		}
+	})
+
+	t.Run("a silent edge link rejoins on the base key", func(t *testing.T) {
+		now := time.Now()
+		f.Heard(map[string]int64{hubKey: now.UnixMilli(), edgeKey: now.UnixMilli()})
+		// Silent for longer than a fresh link, not yet long enough to cycle keys.
+		f.Heard(map[string]int64{hubKey: now.UnixMilli(), edgeKey: now.Add(-190 * time.Second).UnixMilli()})
+		followerEventually(t, "the rejoin", func() bool {
+			return host.logged("the edge link went silent: rejoined the edge on the base key") == 1
+		})
+		config, _, _ := host.lastApply()
+		wantEqual(t, followerPeerPsk(t, config, edgeKey), edgeBase)
+		if pending, present := host.keptValue(keptPendingEdge); !present || pending != nil {
+			t.Fatalf("pending edge key kept as %v", pending)
+		}
+		taken, refusals := enrolment.taken()
+		if taken != 2 || len(refusals) > 0 {
+			t.Fatalf("the edge took %d rejoins, refused %v", taken, refusals)
+		}
+		// Key cycling, still the backstop, keeps the link on base after a rejoin.
+		f.Heard(map[string]int64{hubKey: now.UnixMilli(), edgeKey: now.Add(-250 * time.Second).UnixMilli()})
+		config, _, _ = host.lastApply()
+		wantEqual(t, followerPeerPsk(t, config, edgeKey), edgeBase)
 	})
 
 	t.Run("pairing with home", func(t *testing.T) {
@@ -604,6 +723,91 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 		wantEqual(t, followerStatus(t, f)["hub"], "198.51.100.1:51820")
 	})
 
+	t.Run("a neighbour the edge refuses is not offered again until it is listed", func(t *testing.T) {
+		f.mu.Lock()
+		made := f.pairer()
+		laptop, found := f.neighbour(laptopKey)
+		f.mu.Unlock()
+		if made == nil || !found {
+			t.Fatal("no pairer or no laptop")
+		}
+		f.pairWith(made, laptop)
+		f.pairWith(made, laptop)
+		f.mu.Lock()
+		refused, retry := f.refused[laptopKey], f.retries[laptopKey]
+		f.mu.Unlock()
+		if !refused || retry != nil {
+			t.Fatalf("refused %v, retry %v", refused, retry)
+		}
+		wantEqual(t, host.logged("the edge refuses pairing with laptop: not a neighbour; not offering again until it lists it"), 1)
+		f.pairFellow(laptopKey)
+		f.pairHome()
+		edge.mu.Lock()
+		pairs := edge.pairs
+		edge.mu.Unlock()
+		wantEqual(t, pairs, 2)
+		edge.sends <- &pb.WatchMembersResponse{
+			Neighbours: []*pb.Neighbour{{Name: "laptop", Address: "10.66.0.7", PublicKey: laptopKey, Host: "198.51.100.9", Port: 51827}},
+		}
+		followerEventually(t, "the refusal to lift", func() bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return !f.refused[laptopKey]
+		})
+
+		// Nor is a neighbour offered while its retry is pending.
+		pending := time.AfterFunc(time.Hour, func() {})
+		f.mu.Lock()
+		f.retries[laptopKey] = pending
+		f.mu.Unlock()
+		f.pairHome()
+		pending.Stop()
+		f.mu.Lock()
+		delete(f.retries, laptopKey)
+		f.mu.Unlock()
+		edge.mu.Lock()
+		pairs = edge.pairs
+		edge.mu.Unlock()
+		wantEqual(t, pairs, 2)
+	})
+
+	t.Run("a neighbour's first start token from home offers it a pair", func(t *testing.T) {
+		home := func(start []byte) *pb.SignedDirectory {
+			directory, err := proto.Marshal(&pb.Directory{
+				IssuedUnix:    time.Now().Unix(),
+				Seen:          []*pb.Seen{{PublicKey: laptopKey, Host: "198.51.100.9", Port: 51827, Start: start}},
+				RosterVersion: 1,
+				RosterDigest:  RosterDigest(signedRoster.GetRoster()),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			message := append([]byte("island/v1 directory\x00"), directory...)
+			ml, err := hubSigning.ml.Sign(nil, message, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return &pb.SignedDirectory{Directory: directory, Ed25519Signature: ed25519.Sign(hubSigning.ed, message), MlDsaSignature: ml}
+		}
+		f.directoryHeard(home(nil), true)
+		f.directoryHeard(home([]byte("one")), true)
+		followerEventually(t, "a pair offered to the laptop", func() bool {
+			edge.mu.Lock()
+			defer edge.mu.Unlock()
+			return edge.pairs == 3
+		})
+	})
+
+	t.Run("rejoins in the same second are each issued later", func(t *testing.T) {
+		before, _ := enrolment.taken()
+		f.rejoin("the test asked")
+		f.rejoin("the test asked")
+		taken, refusals := enrolment.taken()
+		if taken != before+2 || len(refusals) > 0 {
+			t.Fatalf("the edge took %d rejoins, refused %v", taken-before, refusals)
+		}
+	})
+
 	t.Run("a configuration the tunnel did not take is handed over again", func(t *testing.T) {
 		config, _, before := host.lastApply()
 		f.ApplyFailed("the adapter is busy")
@@ -616,6 +820,35 @@ func TestFollowerAgainstEdgeAndHub(t *testing.T) {
 		})
 		if failure := followerStatus(t, f)["failure"]; failure != nil {
 			t.Fatalf("status failure %v after applying again", failure)
+		}
+	})
+
+	t.Run("a network change and a wake each rejoin the edge", func(t *testing.T) {
+		before, _ := enrolment.taken()
+		// The first report only records the addresses.
+		f.NetworkChanged([]string{"192.168.1.40 wlan0#1"})
+		hold := make(chan struct{})
+		enrolment.mu.Lock()
+		enrolment.hold = hold
+		enrolment.mu.Unlock()
+		f.NetworkChanged([]string{"10.0.0.5 wlan0#2"})
+		select {
+		case <-hold:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the network change sent no rejoin")
+		}
+		// A wake while that rejoin runs still rejoins itself before pairing.
+		f.Wake()
+		hold <- struct{}{}
+		followerEventually(t, "the network change's rejoin", func() bool {
+			return host.logged("the network changed: rejoined the edge on the base key") == 1
+		})
+		followerEventually(t, "the wake's rejoin", func() bool {
+			return host.logged("the device woke: rejoined the edge on the base key") == 1
+		})
+		taken, refusals := enrolment.taken()
+		if taken != before+2 || len(refusals) > 0 {
+			t.Fatalf("the edge took %d rejoins, refused %v", taken-before, refusals)
 		}
 	})
 

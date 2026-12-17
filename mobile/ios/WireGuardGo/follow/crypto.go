@@ -145,6 +145,16 @@ func CallValue(base, path string, unix int64) string {
 	return stamp + "." + hex.EncodeToString(hmacSHA256(callKey, pairBytes("island/v1 call", []byte(path), []byte(stamp))))
 }
 
+// RejoinProof is the proof a Rejoin carries (lib/island/model/keys.dart), nil
+// for a base that is not base64.
+func RejoinProof(base, publicKey string, issued int64) []byte {
+	decoded, err := dartBase64(base)
+	if err != nil {
+		return nil
+	}
+	return hmacSHA256(decoded, pairBytes("island/v1 rejoin", []byte(publicKey), []byte(strconv.FormatInt(issued, 10))))
+}
+
 func x25519Private(private string) (*ecdh.PrivateKey, error) {
 	decoded, err := dartBase64(private)
 	if err != nil {
