@@ -841,7 +841,7 @@ Pure core first, tested on its own:
     roster and directory following, the ladder and the watchdog) ported to
     Go and built into the extension's WireGuard library, without the
     changes since: it still reads the roster every two minutes, never calls
-    `Rejoin` (it cycles the edge's keys instead), and lacks 0.2.0's rules
+    `Rejoin` (it cycles the edge's keys instead), and lacks 0.2.1's rules
     for a neighbour's first start token and candidates.
     Go's own ML-KEM-768
     and ML-DSA-65 do the post-quantum work. The extension's own sockets
