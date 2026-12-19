@@ -1,6 +1,9 @@
 module Main (main) where
 
+import Control.Exception (evaluate)
+import Control.Monad (foldM)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Text qualified as T
 import Hedgehog
 import Hedgehog.Gen qualified as Gen
@@ -10,6 +13,8 @@ import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Hub (pairingHints)
 import Island.Core.Sampler
 import Island.Core.Streams (reopenAfter, reopensAtOnce)
+import System.Mem (performMajorGC)
+import System.Mem.Weak (deRefWeak, mkWeakPtr)
 
 main :: IO ()
 main = defaultMain [checkParallel $$discover]
@@ -133,3 +138,18 @@ prop_only_a_link_coming_alive_or_moving_revives_a_failed_publish = property do
   at <- forAll (Gen.integral (Range.linear 1 100_000))
   fmap revives [Moved "peer" endpoint, Alive "peer", Handshook "peer" at, Silent "peer", Forgotten "peer"] === [True, True, False, False, False]
   fmap (concerning "peer") [Forgotten "peer", Forgotten "other"] === [False, False]
+
+prop_an_hour_of_samples_of_live_peers_lets_every_earlier_sample_go :: Property
+prop_an_hour_of_samples_of_live_peers_lets_every_earlier_sample_go = withTests 10 $ property do
+  peers <- forAll (Gen.filter (not . null) genPeers)
+  start <- forAll (Gen.integral (Range.linear 100_000 100_500))
+  let at now = [PeerState peer.publicKey peer.endpoint (now - 1) | peer <- peers]
+      next before now = let (after, transitions) = sample now (at now) before in after <$ evaluate (length transitions)
+  released <- evalIO do
+    first <- next Map.empty start
+    earliest <- mkWeakPtr first Nothing
+    latest <- foldM next first [start + 1 .. start + 3600]
+    performMajorGC
+    gone <- isNothing <$> deRefWeak earliest
+    gone <$ evaluate (Map.size latest)
+  released === True
