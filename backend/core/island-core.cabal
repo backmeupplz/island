@@ -190,7 +190,7 @@ test-suite island-core-sampler-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Sampler.hs
-    ghc-options:      -threaded -O0
+    ghc-options:      -threaded
     build-depends:
         base,
         containers,
