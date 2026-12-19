@@ -15,11 +15,11 @@ import Data.Text qualified as T
 import Island.Core.Dump (Endpoint, PeerState (..))
 
 data Seen = Seen
-  { endpoint :: Maybe Endpoint
-  , handshake :: Integer
-  , since :: Integer
-  , alive :: Bool
-  , silent :: Bool
+  { endpoint :: !(Maybe Endpoint)
+  , handshake :: !Integer
+  , since :: !Integer
+  , alive :: !Bool
+  , silent :: !Bool
   }
   deriving stock (Eq, Show)
 
