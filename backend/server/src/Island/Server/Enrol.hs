@@ -13,7 +13,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.ProtoLens (decodeMessage, defMessage, encodeMessage)
 import Data.ProtoLens.Labels ()
-import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Address (Address, allocateOrdinary, fixedAt, parseAddress, renderAddress)
 import Island.Core.Invite (Attempt (..), Invitation (..), redeem)
@@ -27,6 +26,7 @@ import Island.Server.Edge (Edge (..), reconcileEdge)
 import Island.Server.Env (Clock (..), Journal (..))
 import Island.Server.Kem (Encapsulated (..), decapsulate)
 import Island.Server.Messages (validKey)
+import Island.Server.Random (Random (..))
 import Island.Server.Roster (Trust (..))
 import Island.Server.Rotation (encapsulateOrFail)
 import Island.Server.Store (Store (..), Stored (..))
@@ -57,7 +57,7 @@ enrolWith edge context request = do
     pure result
   invitation <- either (const refuse) pure redeemed
   everyone <- edge.store.everyone
-  when (Set.member key edge.trust.policy.reservedKeys || any (\stored -> stored.publicKey == key || label stored.name == Just labelled) everyone) refuse
+  when (key `elem` edge.trust.policy.reservedKeys || any (\stored -> stored.publicKey == key || label stored.name == Just labelled) everyone) refuse
   address <- maybe (Rpc.throwRpc Rpc.ResourceExhausted "the island has no free address") pure (allocateFor edge everyone invitation.address)
   let stored = Stored{publicKey = key, name, address = renderAddress address, hubKey = "", edgeKey = keys.edge, edgeBase = keys.edge, joined = now, rejoined = 0}
   withMVar edge.writing \_ -> edge.store.admit stored
@@ -65,8 +65,8 @@ enrolWith edge context request = do
   atomically (modifyTVar' edge.generation (+ 1) >> modifyTVar' edge.neighbourhood (+ 1))
   edge.journal.write ("enrolled " <> labelled <> " at " <> stored.address)
   let response = membership edge stored & #kemCiphertext .~ encapsulated.ciphertext
-  sealed <- seal shared "island/v1 enrol reply" (encodeMessage response)
-  pure (defMessage & #sealed .~ sealed)
+  nonce <- edge.random.nonce
+  pure (defMessage & #sealed .~ seal shared "island/v1 enrol reply" nonce (encodeMessage response))
 
 rejoinWith :: Edge -> Rpc.Context -> Wire.RejoinRequest -> IO Wire.RejoinResponse
 rejoinWith edge _ request = do

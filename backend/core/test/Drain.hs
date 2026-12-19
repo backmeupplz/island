@@ -1,3 +1,5 @@
+{-# LANGUAGE TemplateHaskell #-}
+
 module Main (main) where
 
 import Data.Map.Strict qualified as Map
@@ -7,14 +9,15 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
 import Island.Core.Drain
-import Island.Core.Keys (seal, unseal)
+import Island.Core.Keys (nonceOf, seal, unseal)
 
 prop_drain_opens_only_under_its_label :: Property
 prop_drain_opens_only_under_its_label = property do
   kem <- forAll (Gen.bytes (Range.singleton 32))
   agreement <- forAll (Gen.bytes (Range.singleton 32))
+  nonce <- evalEither . nonceOf =<< forAll (Gen.bytes (Range.singleton 12))
   plain <- forAll (Gen.bytes (Range.linear 0 512))
-  sealed <- evalIO (seal (drainSecret kem agreement) (drainLabel "ours") plain)
+  let sealed = seal (drainSecret kem agreement) (drainLabel "ours") nonce plain
   unseal (drainSecret kem agreement) (drainLabel "ours") sealed === Just plain
   unseal (drainSecret kem agreement) (drainLabel "theirs") sealed === Nothing
   unseal (drainSecret agreement kem) (drainLabel "ours") sealed === Nothing
