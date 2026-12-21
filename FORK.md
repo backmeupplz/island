@@ -24,7 +24,7 @@ cut from it): Forgejo then runs upstream's `.github/workflows` on our runners.
 Two kinds of change:
 
 1. **Upstreamable** (fixes, simplification, speed, iOS, anything generic):
-   branch from `upstream`, follow CONTRIBUTING.md (small PR, SPEC.md updated
+   branch from `upstream`, follow CONTRIBUTING.md (small PR, DESIGN.md updated
    in the same PR, `nix run .#fmt`, `nix flake check` green), push to Forgejo,
    then open the upstream PR with
    `gh pr create --repo purplenoodlesoop/island --base main --head backmeupplz:<branch>`.
