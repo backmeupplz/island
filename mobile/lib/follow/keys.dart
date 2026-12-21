@@ -246,6 +246,8 @@ final pairing = Store<String?>.accum((ctx) {
   }
 
   Future<String?> attemptHome(Pairer made, Side hub, Deployment at) async {
+    // A call's deadline (docs/reactive.md, clock 6): an attempt with no answer
+    // in 60 s counts as failed, so it holds no retry back.
     try {
       adopted(
         hub.publicKey,
@@ -266,6 +268,9 @@ final pairing = Store<String?>.accum((ctx) {
       final failed = ++homeFailures;
       final wait = Rotation.homeRetryAfter(failed);
       homeRetry?.cancel();
+      // Home's pairing ladder (docs/reactive.md, clock 7): no event announces
+      // that a restarting coordinator is back, and without home's key the
+      // device is cut off until it pairs.
       homeRetry = ctx.read(active)
           ? Timer(wait, () => homePairingDue(ctx))
           : null;
