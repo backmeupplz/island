@@ -174,4 +174,4 @@ prop_a_peer_the_hub_sees_at_another_address_is_named = withTests 1 $ property do
 
 prop_home_is_tried_again_after_5_10_20_40_then_every_60_s :: Property
 prop_home_is_tried_again_after_5_10_20_40_then_every_60_s = withTests 1 $ property do
-  map Candidate.homeRetryAfter [1 .. 8] === [5, 10, 20, 40, 60, 60, 60, 60]
+  (Candidate.homeRetryAfter <$> [1 .. 8]) === [5, 10, 20, 40, 60, 60, 60, 60]
