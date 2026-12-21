@@ -10,6 +10,7 @@ import Data.ByteString.Base64 qualified as Base64
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word64)
+import Island.Core.Keys (Nonce, nonceOf)
 import System.Entropy (getEntropy)
 import Text.Printf (printf)
 
@@ -18,6 +19,7 @@ data Random = Random
   , pin :: IO T.Text
   , rotation :: IO Word64
   , throwaway :: IO T.Text
+  , nonce :: IO Nonce
   }
 
 systemRandom :: Random
@@ -27,6 +29,7 @@ systemRandom =
     , pin = draw
     , rotation = ByteString.foldl' (\total byte -> shift total 8 .|. fromIntegral byte) 0 <$> getEntropy 8
     , throwaway = TE.decodeUtf8 . Base64.encode <$> getEntropy 32
+    , nonce = either (fail . show) pure . nonceOf =<< getEntropy 12
     }
  where
   draw = do

@@ -41,6 +41,7 @@ let
       src = coreSource;
       doHaddock = false;
       enableLibraryProfiling = false;
+      enableSharedLibraries = false;
       libraryHaskellDepends = [
         aeson
         base
@@ -89,6 +90,7 @@ let
       src = protoSource;
       doHaddock = false;
       enableLibraryProfiling = false;
+      enableSharedLibraries = false;
       libraryHaskellDepends = [
         base
         proto-lens-runtime
@@ -153,6 +155,7 @@ let
       src = serverSource;
       doHaddock = false;
       enableLibraryProfiling = false;
+      enableSharedLibraries = false;
       isLibrary = true;
       isExecutable = true;
       libraryHaskellDepends = [

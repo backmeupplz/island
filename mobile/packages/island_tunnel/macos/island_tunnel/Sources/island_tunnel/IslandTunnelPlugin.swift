@@ -7,7 +7,9 @@ import NetworkExtension
 import Security
 
 public class IslandTunnelPlugin: NSObject, FlutterPlugin {
-    static let extensionIdentifier = "org.purplenoodlesoop.island.tunnel.system"
+    static let appIdentifier = Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island"
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "island"
+    static let extensionIdentifier = "\(appIdentifier).tunnel.system"
     static let kemLifetime: TimeInterval = 120
     static let lockQueue = DispatchQueue(label: "org.purplenoodlesoop.island.lock", qos: .userInitiated)
     static let wantedKey = "island.wanted"
@@ -74,13 +76,21 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                 result(false)
                 return
             }
-            result(Lock.verify(
-                ed25519Public: bytes("ed25519Public"),
-                mlDsaPublic: bytes("mlDsaPublic"),
-                message: bytes("message"),
-                ed25519Signature: bytes("ed25519Signature"),
-                mlDsaSignature: bytes("mlDsaSignature")
-            ))
+            let ed25519Public = bytes("ed25519Public")
+            let mlDsaPublic = bytes("mlDsaPublic")
+            let message = bytes("message")
+            let ed25519Signature = bytes("ed25519Signature")
+            let mlDsaSignature = bytes("mlDsaSignature")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let answer = Lock.verify(
+                    ed25519Public: ed25519Public,
+                    mlDsaPublic: mlDsaPublic,
+                    message: message,
+                    ed25519Signature: ed25519Signature,
+                    mlDsaSignature: mlDsaSignature
+                )
+                DispatchQueue.main.async { result(answer) }
+            }
         case "lockPublicFromSeeds":
             let seeds = (call.arguments as? FlutterStandardTypedData)?.data
             guard #available(macOS 26.0, *) else {
@@ -410,10 +420,10 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     private func saved(_ manager: NETunnelProviderManager) async -> NETunnelProviderManager? {
         let configured = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         configured.providerBundleIdentifier = Self.extensionIdentifier
-        configured.serverAddress = "island"
+        configured.serverAddress = Self.appName
         configured.providerConfiguration = configured.providerConfiguration?.filter { $0.key != "config" }
         manager.protocolConfiguration = configured
-        manager.localizedDescription = "island"
+        manager.localizedDescription = Self.appName
         manager.isEnabled = true
         do {
             try await manager.saveToPreferences()
@@ -779,7 +789,7 @@ enum Entitled {
 
 enum TunnelKeychain {
     static func store(_ text: String?, account: String = "config") -> OSStatus {
-        guard let group = Entitled.group(".org.purplenoodlesoop.island.shared") else {
+        guard let group = Entitled.group(".\(IslandTunnelPlugin.appIdentifier).shared") else {
             return errSecMissingEntitlement
         }
         let item: [CFString: Any] = [
@@ -834,7 +844,7 @@ struct Lock {
     static let legacyAccount = "lock"
     static let securedAccount = "lock-v2"
     static let publicAccount = "lock-public"
-    static let recoveryReason = "read the island lock key"
+    static let recoveryReason = "read the \(IslandTunnelPlugin.appName) lock key"
 
     let ed25519: Curve25519.Signing.PrivateKey
     let mlDsa: MLDSA65.PrivateKey
@@ -885,7 +895,7 @@ struct Lock {
             kSecAttrAccount: account,
             kSecAttrSynchronizable: false,
         ]
-        if let group = Entitled.group(".org.purplenoodlesoop.island") {
+        if let group = Entitled.group(".\(IslandTunnelPlugin.appIdentifier)") {
             item[kSecAttrAccessGroup] = group
         }
         return item

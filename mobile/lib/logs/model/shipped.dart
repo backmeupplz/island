@@ -1,3 +1,5 @@
+import "dart:isolate";
+
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
 
@@ -6,7 +8,7 @@ part "shipped.g.dart";
 
 typedef Stamped = ({DateTime? at, String line});
 
-typedef Filling = ({IList<IList<String>> done, IList<String> open, int size});
+typedef Filling = ({List<IList<String>> done, List<String> open, int size});
 
 @freezed
 abstract class Shipped with _$Shipped {
@@ -33,12 +35,17 @@ abstract class Shipped with _$Shipped {
       .split("\n")
       .where((line) => line.trim().isNotEmpty)
       .fold(
-        const IListConst<Stamped>([]),
-        (kept, line) => kept.add((
-          at: stampOf(line) ?? (kept.isEmpty ? null : kept.last.at),
-          line: line,
-        )),
-      );
+        <Stamped>[],
+        (kept, line) => kept
+          ..add((
+            at: stampOf(line) ?? (kept.isEmpty ? null : kept.last.at),
+            line: line,
+          )),
+      )
+      .lock;
+
+  static Future<IList<IList<String>>> pending(String log, Shipped? shipped) =>
+      Isolate.run(() => batches(unsent(log, shipped)));
 
   static IList<String> unsent(String log, Shipped? shipped) => [
     for (final entry in stamped(log))
@@ -55,25 +62,21 @@ abstract class Shipped with _$Shipped {
 
   static IList<IList<String>> batches(IList<String> lines) {
     final filled = lines.fold<Filling>(
-      (
-        done: const IListConst<IList<String>>([]),
-        open: const IListConst<String>([]),
-        size: 0,
-      ),
+      (done: <IList<String>>[], open: <String>[], size: 0),
       (held, line) =>
           held.open.isNotEmpty && held.size + line.length > batchBytes
           ? (
-              done: held.done.add(held.open),
-              open: IList([line]),
+              done: held.done..add(held.open.lock),
+              open: [line],
               size: line.length,
             )
           : (
               done: held.done,
-              open: held.open.add(line),
+              open: held.open..add(line),
               size: held.size + line.length,
             ),
     );
-    return filled.open.isEmpty ? filled.done : filled.done.add(filled.open);
+    return [...filled.done, if (filled.open.isNotEmpty) filled.open.lock].lock;
   }
 
   static Shipped? through(IList<String> sent, Shipped? previous) {

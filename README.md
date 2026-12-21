@@ -1,6 +1,6 @@
 <p align="center"><img src="mobile/linux/island.png" width="128" alt="The island icon: a pixel palm on an island over green waves"></p>
 
-<h1 align="center">island</h1>
+<h1 align="center">private island</h1>
 
 <p align="center">A small, private WireGuard network that you run entirely yourself.</p>
 
@@ -59,7 +59,10 @@ replaced every two minutes, so traffic recorded today cannot be decrypted
 later with a quantum computer. Rosters and the directory are signed with both
 Ed25519 and ML-DSA-65.
 
-The full design is in [SPEC.md](SPEC.md).
+private island implements the [island protocol](https://github.com/island-protocol/island):
+its [SPEC.md](https://github.com/island-protocol/island/blob/main/SPEC.md) says
+what every party does and may trust, and [DESIGN.md](DESIGN.md) says how this
+implementation does it.
 
 ## Security model
 
@@ -102,7 +105,7 @@ Add the flake and import its module:
 
 ```nix
 {
-  inputs.island.url = "github:purplenoodlesoop/island";
+  inputs.island.url = "github:island-protocol/private-island";
 
   outputs = { nixpkgs, island, ... }: {
     nixosConfigurations.edge = nixpkgs.lib.nixosSystem {
@@ -255,6 +258,16 @@ it holds none, so a public build installed over it later, with the same
 signing key, keeps the island. After that, a rebuilt file that differs is
 offered for approval rather than taken.
 
+To publish your own build under another name, set `ISLAND_APP_ID` (the
+Android application id and the Mac bundle identifier, by default
+`org.purplenoodlesoop.island`; the Mac's network extension is that with
+`.tunnel.system`) and `ISLAND_APP_NAME` (the name it shows, by default
+`island`; letters, digits and spaces) for any of the tasks below. The APK
+reads the id during evaluation, so run `apk` and `release-apk` with
+`nix run --impure`. The Mac tasks write both into
+`mobile/macos/Flutter/ephemeral/Identity.xcconfig`, which a later plain Xcode
+build keeps using until `flutter clean`.
+
 - **Android:** `nix run .#apk` builds a release APK with everything it needs
   from Nix. Set `ISLAND_KEYSTORE`, `ISLAND_KEYSTORE_PASSWORD`,
   `ISLAND_KEY_ALIAS` and `ISLAND_KEY_PASSWORD` to sign with your own key;
@@ -266,10 +279,7 @@ offered for approval rather than taken.
   from `/Applications`, and Xcode makes its development profiles (it needs
   your Apple account in Xcode's settings). `nix run .#macos-release` makes
   `mobile/build/macos/island-macos.dmg` that runs on any Mac; see
-  [Releasing the Mac app](#releasing-the-mac-app). The bundle identifiers
-  are `org.purplenoodlesoop.island` and
-  `org.purplenoodlesoop.island.tunnel.system`; change them in `mobile/macos`,
-  `nix/macos-release.sh` and `mobile/android` if you publish your own build.
+  [Releasing the Mac app](#releasing-the-mac-app).
 
   On first start, macOS asks once to allow island's network extension: in
   System Settings, General, Login Items & Extensions, Network Extensions
@@ -311,10 +321,12 @@ single-file bundles work on a machine without Nix.
 `nix run .#macos-release` signs and notarizes through the Apple account
 Xcode is signed in to (Xcode, Settings, Accounts), so there are no profiles
 or passwords to keep by hand. Once, in Certificates, Identifiers & Profiles,
-Identifiers, give `org.purplenoodlesoop.island` the **Network Extensions** and
-**System Extension** capabilities and `org.purplenoodlesoop.island.tunnel.system`
-the **Network Extensions** one. Xcode makes the Developer ID profiles itself
-and sends the app to Apple's notary service with the same account:
+Identifiers, give `org.purplenoodlesoop.island` (or your `ISLAND_APP_ID`) the
+**Network Extensions** and **System Extension** capabilities and
+`org.purplenoodlesoop.island.tunnel.system` (your id with `.tunnel.system`) the
+**Network Extensions** one.
+Xcode makes the Developer ID profiles itself and sends the app to Apple's
+notary service with the same account:
 
 ```sh
 ISLAND_DEVELOPMENT_TEAM=<TEAM_ID> nix run .#macos-release
@@ -326,11 +338,10 @@ does, besides allowing the network extension once. An earlier development
 build is replaced in place: the app removes its old VPN configuration and
 makes the new one, and keeps its keys, membership and lock key.
 
-CI never compiles the patched Go behind the APK: after a Go bump, attach `nix-store --export` of the new `libwg-go` closure to a draft release and run the Seed cache workflow to push it to the island-vpn cache.
+CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, where it is pinned; after a Go bump the first run on `main` builds it on the GitHub runner, pushes it and pins it.
 
 | Path | What it is |
 | --- | --- |
-| `proto/` | The gRPC contract |
 | `backend/` | Haskell: the coordinator, the hub agent and the `island` CLI |
 | `mobile/` | Flutter: the app for Android, macOS and Linux |
 | `nix/` | Builds, checks and tasks, one file per concern |
