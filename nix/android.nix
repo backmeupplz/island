@@ -34,15 +34,20 @@ let
     }).androidsdk;
 
   sdk = "${androidSdk}/libexec/android-sdk";
+
+  given = builtins.getEnv "ISLAND_APP_ID";
+  appId = if given != "" then given else "org.purplenoodlesoop.island";
+
   jdk = pkgs.jdk17;
 
   libwgGo = pkgs.callPackage ./libwg-go.nix {
     ndk = "${sdk}/ndk/${ndkVersion}";
-    packageName = "org.purplenoodlesoop.island";
+    packageName = appId;
     minSdk = 26;
   };
 
   libwgGoPath = builtins.unsafeDiscardStringContext libwgGo.outPath;
+  libwgGoDrv = builtins.unsafeDiscardOutputDependency libwgGo.drvPath;
 in
 {
 
@@ -57,6 +62,10 @@ in
       export ANDROID_SDK_ROOT="$ANDROID_HOME"
       export JAVA_HOME='${jdk}'
       export ISLAND_LIBWG_GO='${libwgGo}'
+      if [ "''${ISLAND_APP_ID:-org.purplenoodlesoop.island}" != '${appId}' ]; then
+        echo "ISLAND_APP_ID is ''${ISLAND_APP_ID:-unset} but this evaluation built libwg-go for ${appId}: run with nix run --impure." >&2
+        exit 1
+      fi
       GRADLE_USER_HOME="''${XDG_CACHE_HOME:-$HOME/.cache}/island/gradle"
       export GRADLE_USER_HOME
       mkdir -p "$GRADLE_USER_HOME"
@@ -69,6 +78,27 @@ in
       org.gradle.daemon=false
       kotlin.compiler.execution.strategy=in-process
       EOF
+      mkdir -p "$GRADLE_USER_HOME/init.d"
+      cat > "$GRADLE_USER_HOME/init.d/maven-central-mirror.gradle" <<'EOF'
+      def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+      def mirrored = { repos ->
+        repos.all { repo ->
+          if (repo instanceof MavenArtifactRepository && repo.url.host == 'repo.maven.apache.org') {
+            repo.url = mirror
+          }
+        }
+      }
+      beforeSettings { settings ->
+        settings.pluginManagement.repositories.maven { url = mirror }
+        settings.pluginManagement.repositories.gradlePluginPortal()
+        mirrored(settings.pluginManagement.repositories)
+        mirrored(settings.dependencyResolutionManagement.repositories)
+      }
+      allprojects {
+        mirrored(buildscript.repositories)
+        mirrored(repositories)
+      }
+      EOF
       if [ -z "''${ISLAND_KEYSTORE:-}" ]; then
         echo "ISLAND_KEYSTORE is not set: signing with the debug key." >&2
       fi
@@ -79,7 +109,8 @@ in
       fi
 
       cd mobile
-      ${pkgs.flutter}/bin/flutter build apk --release --split-per-abi --target-platform android-arm64
+      ${pkgs.flutter}/bin/flutter build apk --release --split-per-abi --target-platform android-arm64 \
+        --dart-define=ISLAND_APP_NAME="''${ISLAND_APP_NAME:-island}"
 
       apk="$PWD/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
       test -f "$apk"
@@ -87,13 +118,14 @@ in
     '';
   };
 
-  tasks.apk-ready = {
-    description = "Fail unless a cache holds the patched-Go libwg-go the APK needs, so CI never compiles Go";
+  tasks.libwg-go = {
+    description = "Fetch the patched-Go libwg-go the APK needs, or build it when no cache holds it; with CACHIX_AUTH_TOKEN, push it to the island-vpn cache and pin it there so the cache's size limit never evicts it";
     body = ''
       set -euo pipefail
-      if ! ${pkgs.nix}/bin/nix-store --realise '${libwgGoPath}' >/dev/null; then
-        printf '%s\n' "The APK needs ${libwgGoPath}, built with a patched Go, and no cache holds it." "Push it to the island-vpn cache from a machine that has built it, then run this again." >&2
-        exit 1
+      ${pkgs.nix}/bin/nix-store --realise '${libwgGoDrv}' >/dev/null
+      if [ -n "''${CACHIX_AUTH_TOKEN:-}" ]; then
+        ${pkgs.cachix}/bin/cachix push island-vpn '${libwgGoPath}'
+        ${pkgs.cachix}/bin/cachix pin island-vpn libwg-go '${libwgGoPath}' --keep-revisions 1
       fi
     '';
   };

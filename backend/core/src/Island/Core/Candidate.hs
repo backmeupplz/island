@@ -17,6 +17,7 @@ module Island.Core.Candidate
   , restarted
   , introduced
   , retryBackstop
+  , homeRetryAfter
   , step
   , chosen
   , tryFor
@@ -180,6 +181,13 @@ directory, a link coming alive, a network change. This is the one backstop, logg
 -}
 retryBackstop :: Integer
 retryBackstop = 60
+
+{- | A failed pairing with home is tried again after 5, 10, 20, 40 and then every 60 s until one succeeds
+(docs/reactive.md, clock 7): no event announces that a restarting coordinator is back, and a device without home's key
+is cut off until it pairs. The argument counts the failures in a row, from 1.
+-}
+homeRetryAfter :: Int -> Integer
+homeRetryAfter failures = min 60 (5 * 2 ^ max 0 (min 4 (failures - 1)))
 
 step :: Integer -> Integer -> Maybe Ladder -> Maybe Trial -> Maybe Trial
 step now handshake wanted previous = case wanted of

@@ -1,3 +1,5 @@
+{-# LANGUAGE TemplateHaskell #-}
+
 module Main (main) where
 
 import Data.ByteString qualified as ByteString
@@ -169,3 +171,7 @@ prop_a_peer_the_hub_sees_at_another_address_is_named = withTests 1 $ property do
       after = Map.fromList [("laptop", Endpoint "198.51.100.9" 40001), ("phone", Endpoint "198.51.100.77" 40000), ("tablet", Endpoint "203.0.113.8" 51824), ("server", Endpoint "192.168.1.21" 51820), ("mac", Endpoint "192.168.1.47" 51842), ("pad", Endpoint "192.168.1.48" 51844)]
   Candidate.roamed before after === ["phone"]
   Candidate.roamed Map.empty after === []
+
+prop_home_is_tried_again_after_5_10_20_40_then_every_60_s :: Property
+prop_home_is_tried_again_after_5_10_20_40_then_every_60_s = withTests 1 $ property do
+  map Candidate.homeRetryAfter [1 .. 8] === [5, 10, 20, 40, 60, 60, 60, 60]

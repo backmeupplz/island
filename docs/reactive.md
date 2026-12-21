@@ -47,6 +47,10 @@ on time.
    no answer is given up, and the chain goes on at its next event) and a
    burst of events settling into one (the network's 0.3 s, the log's 2 s)
    are not ways to notice anything.
+7. **Home's pairing ladder.** A failed pairing with home is tried again after
+   5, 10, 20, 40 and then every 60 s until it succeeds: no event announces
+   that a restarting coordinator is back, and a device without home's key
+   is cut off until it pairs.
 
 Everything else in today's code that sleeps, polls or retries on a timer goes.
 
@@ -168,7 +172,8 @@ backstop retry after a minute. The per-minute timer goes.
 
 A failed call is retried when something that could make it succeed happens: a
 network event, a link coming alive, a directory naming the peer. The
-5/10/20/40/60 s ladders go, each with one backstop retry.
+5/10/20/40/60 s ladders go, each with one backstop retry; home's pairing keeps
+its ladder (clock 7).
 
 ## Tests
 
