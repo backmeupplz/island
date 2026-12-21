@@ -27,13 +27,16 @@ import Island.Server.Sampler (keepSampling, newSampler, untilKeyed)
 import Island.Server.Serve (limited, running, stopSignal)
 import Island.Server.Tagged (Edgeward (..), Remote (..))
 import Island.Server.Trust (hubTrust)
-import Island.Server.Wg (Wg (..))
+import Island.Server.Wg (Wg (..), serialized)
 import Peculiar.Rpc qualified as Rpc
 import System.Exit (exitFailure)
 import System.FilePath ((</>))
 
 runAgent :: Agent -> Journal -> Wg -> IO ()
-runAgent config journal wg = do
+runAgent config journal unserialized = do
+  -- Reconcile and the answers to offers change the same peers; one change at a time, so a restarted peer undoes no
+  -- removal or route reconcile made between its read and its write.
+  wg <- (`serialized` unserialized) <$> newMVar ()
   either (\problem -> journal.write problem >> exitFailure) pure (checkTrust config.lockKeys config.recoveryKey config.rosterDigest)
   stop <- stopSignal
   own <- untilKeyed journal wg config.interface
