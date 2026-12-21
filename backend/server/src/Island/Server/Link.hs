@@ -6,7 +6,7 @@ module Island.Server.Link
   , rejoinEdge
   ) where
 
-import Control.Concurrent (MVar, newMVar, threadDelay, withMVar)
+import Control.Concurrent (MVar, modifyMVar, newMVar, threadDelay, withMVar)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_)
 import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVarIO, writeTVar)
 import Control.Exception (IOException, fromException, throwIO, try)
@@ -20,12 +20,12 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Island.Core.Dump (PeerState (..))
 import Island.Core.Keys (rotated)
-import Island.Core.Rejoin (rejoinProof)
+import Island.Core.Rejoin (rejoinIssued, rejoinProof)
 import Island.Core.Sampler (aliveAt, silentAfter)
 import Island.Server.Env (Clock (..), Journal (..), systemClock, trySync)
 import Island.Server.IslandService (EnrolmentClient (..), IslandClient (..))
 import Island.Server.Kem (decapsulate, keyPair)
-import Island.Server.NetworkEvents (onNetworkEvents)
+import Island.Server.NetworkEvents (onNetworkEvents, onResume)
 import Island.Server.Pinned (withEdge)
 import Island.Server.Sampler (Listener, Sampler (..), awaitPeer, keepSampling, listen, newSampler)
 import Island.Server.Tagged (Edgeward, Remote (..), briefly, calling)
@@ -53,6 +53,8 @@ data Enrolling = Enrolling
   { host :: T.Text
   , port :: Int
   , own :: T.Text
+  , issued :: MVar Integer
+  -- ^ The second the last rejoin was issued at, taken before it is sent, as the edge may take it though its answer is lost.
   }
 
 data Rotating = Rotating
@@ -86,7 +88,10 @@ keepRotating clock journal wg sampler link = do
   turn <- newMVar ()
   listener <- listen sampler
   let context = Rotating{clock, journal, wg, sampler, link, guard, turn}
-  mapConcurrently_ id [rotating context, guarding context listener, for_ link.enrolment \_ -> onNetworkEvents journal (withMVar turn \_ -> rejoinEdge journal wg link)]
+      rejoin = withMVar turn \_ -> rejoinEdge journal wg link
+  -- A network change or a wake from sleep rejoins the edge at once: the edge sets the base key, so the link handshakes
+  -- whatever was rotated, or reset by the edge's backstop, while this side could not answer.
+  mapConcurrently_ id [rotating context, guarding context listener, for_ link.enrolment \_ -> concurrently_ (onNetworkEvents journal rejoin) (onResume journal rejoin)]
 
 keepLinked :: Clock -> Journal -> Wg -> Link -> IO ()
 keepLinked clock journal wg link = do
@@ -190,10 +195,14 @@ rejoinEdge :: Journal -> Wg -> Link -> IO ()
 rejoinEdge journal wg link = for_ link.enrolment \enrolling -> do
   outcome <- trySync do
     now <- systemClock.now
-    proof <- either (throwIO . userError . show) pure (rejoinProof link.base enrolling.own now)
+    issued <- modifyMVar enrolling.issued \taken -> let next = rejoinIssued now taken in pure (next, next)
+    proof <- either (throwIO . userError . show) pure (rejoinProof link.base enrolling.own issued)
+    -- A call deadline (docs/reactive.md, clock 6): a connection that never completes is given up, not waited on;
+    -- the next network or wake event rejoins again.
     answered <- timeout 15_000_000 $ withEdge link.edgeward enrolling.host enrolling.port \transport -> do
       let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 10)} transport :: EnrolmentClient
-      void (remote.rejoin (defMessage & #publicKey .~ enrolling.own & #issuedUnix .~ fromIntegral now & #proof .~ proof))
+      void (remote.rejoin (defMessage & #publicKey .~ enrolling.own & #issuedUnix .~ fromIntegral issued & #proof .~ proof))
     maybe (throwIO (userError "the edge did not answer")) pure answered
-    wg.setKey link.interface link.edgeKey link.base >>= either (throwIO . userError . T.unpack . describeWgError) pure
+    -- Restarted, not set in place, so the link handshakes on the base key at once, whatever it sent before.
+    wg.restartPeer link.interface link.edgeKey link.base >>= either (throwIO . userError . T.unpack . describeWgError) pure
   journal.write (either (("the edge was not rejoined: " <>) . T.pack . show) (const "rejoined the edge on the base key") outcome)

@@ -16,7 +16,8 @@ module Island.Core.Candidate
   , roamed
   , restarted
   , introduced
-  , retryAfter
+  , retryBackstop
+  , homeRetryAfter
   , step
   , chosen
   , tryFor
@@ -176,8 +177,18 @@ restarted before after = Map.keys (Map.filter id (Map.intersectionWith (\old new
 introduced :: Map.Map T.Text ByteString.ByteString -> Map.Map T.Text ByteString.ByteString -> [T.Text]
 introduced before after = Map.keys (Map.filter id (Map.intersectionWith (\old new -> ByteString.null old && not (ByteString.null new)) before after))
 
-retryAfter :: Int -> Integer
-retryAfter failures = fromMaybe 60 (listToMaybe (drop (max 0 (failures - 1)) [5, 10, 20, 40, 60]))
+{- | A failed pairing with a neighbour is tried again on the next event that could make it succeed: news in home's
+directory, a link coming alive, a network change. This is the one backstop, logged, if none comes.
+-}
+retryBackstop :: Integer
+retryBackstop = 60
+
+{- | A failed pairing with home is tried again after 5, 10, 20, 40 and then every 60 s until one succeeds
+(docs/reactive.md, clock 7): no event announces that a restarting coordinator is back, and a device without home's key
+is cut off until it pairs. The argument counts the failures in a row, from 1.
+-}
+homeRetryAfter :: Int -> Integer
+homeRetryAfter failures = min 60 (5 * 2 ^ max 0 (min 4 (failures - 1)))
 
 step :: Integer -> Integer -> Maybe Ladder -> Maybe Trial -> Maybe Trial
 step now handshake wanted previous = case wanted of

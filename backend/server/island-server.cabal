@@ -86,6 +86,7 @@ library
         Island.Server.MachinePairs
         Island.Server.MachineService
         Island.Server.Member
+        Island.Server.MemberEvents
         Island.Server.Messages
         Island.Server.Neighbours
         Island.Server.Network
@@ -169,6 +170,11 @@ library
         time,
         tls,
         unix
+
+    -- inotify is Linux's: elsewhere the drain's key files are read once, at start.
+    if os(linux)
+        build-depends: hinotify
+        cpp-options:   -DINOTIFY
 
 test-suite island-server-test
     import:           lang

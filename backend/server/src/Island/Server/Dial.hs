@@ -20,17 +20,18 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text qualified as T
 import Island.Core.Candidate (near, parseIp, restFor, tryFor)
-import Island.Core.Dump (Endpoint (..), PeerState (..), renderEndpoint)
+import Island.Core.Dump (Endpoint (..), renderEndpoint)
 import Island.Core.Mesh (fresh)
 import Island.Core.Roster (Admitted (..), admissible)
+import Island.Core.Sampler (Seen (..))
 import Island.Core.WireGuard (IpAddress)
 import Island.Server.Config (Agent (..))
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
-import Island.Server.Hub (Hub (..), sampledPeers)
+import Island.Server.Hub (Hub (..))
 import Island.Server.Kernel (localAddresses)
 import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Roster (Trust (..))
-import Island.Server.Sampler (heard, listen)
+import Island.Server.Sampler (Sampler (..), heard, listen)
 import Island.Server.Wg (Wg (..), describeWgError)
 
 data Round = Round
@@ -64,24 +65,26 @@ dialable own = filter \candidate -> case parseIp candidate.host of
 trying :: Round -> Maybe Endpoint
 trying pass = listToMaybe (drop pass.index pass.tries)
 
-advance :: Home -> Integer -> Maybe ([Endpoint], Integer) -> Maybe Round -> (Maybe Round, [Event])
-advance Home{now, changed, own} handshake reported previous
-  | fresh now handshake = (Nothing, [Answered at | Just at <- [previous >>= trying]])
+advance :: Home -> Seen -> Maybe ([Endpoint], Integer) -> Maybe Round -> (Maybe Round, [Event])
+advance Home{now, changed, own} seen reported previous
+  | fresh now seen.handshake = (Nothing, [Answered at | Just at <- [previous >>= trying]])
   | otherwise = case tries of
-      first : _ | now - max handshake reportedAt < giveUpAfter -> case previous of
+      first : _ | now - max quiet reportedAt < giveUpAfter -> case previous of
         Just pass
           | not changed && pass.tries == tries && isJust (trying pass) ->
               if now - pass.since >= tryFor then onward pass else (previous, [])
           | not changed && isNothing (trying pass) && now - pass.since < restFor -> (previous, [])
-        _ -> (Just Round{tries, index = 0, since = now}, [dialling first])
+        _ | seen.silent -> (Just Round{tries, index = 0, since = now}, [dialling first])
+        _ -> (Nothing, [])
       _ -> (Nothing, [])
  where
   tries = foldMap (dialable own . fst) reported
   reportedAt = maybe 0 snd reported
+  quiet = max seen.since seen.handshake
   onward pass =
     let next = pass{index = pass.index + 1, since = now}
      in (Just next, maybe [Unanswered] (pure . dialling) (trying next))
-  dialling at = Dialling at (if handshake > 0 then Just (now - handshake) else Nothing)
+  dialling at = Dialling at (if quiet > 0 then Just (now - quiet) else Nothing)
 
 wakeIn :: Integer -> [Round] -> Integer
 wakeIn now passes = max 1 (foldr min tryFor [pass.since + (if isJust (trying pass) then tryFor else restFor) - now | pass <- passes])
@@ -102,12 +105,11 @@ keepDialling hub = do
         now <- systemClock.now
         members <- readTVarIO hub.members
         reports <- readTVarIO hub.reports
-        peers <- sampledPeers hub
-        let handshakes = Map.fromList [(peer.publicKey, peer.latestHandshake) | peer <- peers]
-            stepped =
-              [ (member, advance Home{now, changed = moved, own = addresses} (Map.findWithDefault 0 member.publicKey handshakes) (Map.lookup member.publicKey reports) (Map.lookup member.publicKey passes))
+        links <- readTVarIO hub.sampler.sampled
+        let stepped =
+              [ (member, advance Home{now, changed = moved, own = addresses} seen (Map.lookup member.publicKey reports) (Map.lookup member.publicKey passes))
               | member <- members
-              , Map.member member.publicKey handshakes
+              , Just seen <- [Map.lookup member.publicKey links]
               ]
         for_ stepped \(member, (_, events)) -> for_ events (act member)
         let after = Map.fromList [(member.publicKey, pass) | (member, (Just pass, _)) <- stepped]
