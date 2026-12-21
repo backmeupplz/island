@@ -12,10 +12,12 @@ import NetworkExtension
 import Security
 
 public class IslandTunnelPlugin: NSObject, FlutterPlugin {
+    static let appIdentifier = Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island"
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "island"
     #if os(macOS)
-    static let extensionIdentifier = "org.purplenoodlesoop.island.tunnel.system"
+    static let extensionIdentifier = "\(appIdentifier).tunnel.system"
     #else
-    static let extensionIdentifier = (Bundle.main.bundleIdentifier ?? "") + ".tunnel"
+    static let extensionIdentifier = "\(appIdentifier).tunnel"
     #endif
     static let kemLifetime: TimeInterval = 120
     static let lockQueue = DispatchQueue(label: "org.purplenoodlesoop.island.lock", qos: .userInitiated)
@@ -464,10 +466,10 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     private func saved(_ manager: NETunnelProviderManager) async -> NETunnelProviderManager? {
         let configured = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         configured.providerBundleIdentifier = Self.extensionIdentifier
-        configured.serverAddress = "island"
+        configured.serverAddress = Self.appName
         configured.providerConfiguration = configured.providerConfiguration?.filter { $0.key != "config" }
         manager.protocolConfiguration = configured
-        manager.localizedDescription = "island"
+        manager.localizedDescription = Self.appName
         manager.isEnabled = true
         do {
             try await manager.saveToPreferences()
@@ -844,7 +846,7 @@ enum Entitled {
 
 enum TunnelKeychain {
     static func store(_ text: String?, account: String = "config") -> OSStatus {
-        guard let group = Entitled.group(".org.purplenoodlesoop.island.shared") else {
+        guard let group = Entitled.group(".\(IslandTunnelPlugin.appIdentifier).shared") else {
             return errSecMissingEntitlement
         }
         let item: [CFString: Any] = [
@@ -899,7 +901,7 @@ struct Lock {
     static let legacyAccount = "lock"
     static let securedAccount = "lock-v2"
     static let publicAccount = "lock-public"
-    static let recoveryReason = "read the island lock key"
+    static let recoveryReason = "read the \(IslandTunnelPlugin.appName) lock key"
 
     let ed25519: Curve25519.Signing.PrivateKey
     let mlDsa: MLDSA65.PrivateKey
@@ -950,7 +952,7 @@ struct Lock {
             kSecAttrAccount: account,
             kSecAttrSynchronizable: false,
         ]
-        if let group = Entitled.group(".org.purplenoodlesoop.island") {
+        if let group = Entitled.group(".\(IslandTunnelPlugin.appIdentifier)") {
             item[kSecAttrAccessGroup] = group
         }
         return item

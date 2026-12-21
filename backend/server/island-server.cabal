@@ -174,9 +174,8 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    other-modules:    Approval, Candidates, Descriptor, Drained, Watching
-    ghc-options:      -threaded
-    default-extensions: TemplateHaskell
+    other-modules:    Candidates, Descriptor, Drained, Server, Watching
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         base16-bytestring,
@@ -204,8 +203,7 @@ test-suite island-server-tunneld-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Tunneld.hs
-    ghc-options:      -threaded
-    default-extensions: TemplateHaskell
+    ghc-options:      -threaded -O0
     build-depends:
         base,
         bytestring,
