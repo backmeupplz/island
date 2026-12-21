@@ -66,13 +66,19 @@ extension ProposalSteps on StoreAcc<Listing> {
       return;
     }
     final mine = read(ownLock);
-    final decided = waiting == null || mine == null
+    final checked = await checking(waiting);
+    final decided = mine == null
         ? NetworkTrust.signNew
-        : waiting.trusting(network, held: read(trusted)?.roster, mine: mine);
+        : checked.trusting(network, held: read(trusted)?.roster, mine: mine);
     if (decided == NetworkTrust.countersign && waiting != null) {
       yield* countersigned(waiting);
     } else if (decided == NetworkTrust.alreadySigned) {
       yield* listed(listingSaved);
+    } else if (decided == NetworkTrust.review) {
+      yield* listed(
+        "A change waiting for approval already carries this network along "
+        "with other changes. Read it on its card and confirm it there.",
+      );
     } else {
       yield* signing(
         "Change your island's network",

@@ -329,40 +329,38 @@ extension RosterRules on Roster {
   }
 }
 
-enum NetworkTrust { signNew, countersign, alreadySigned }
+typedef Proposed = ({
+  Roster roster,
+  LockKey by,
+  IList<LockKey> valid,
+  Deployment? network,
+});
 
-extension WaitingProposal on SignedRoster {
-  Deployment? waitingNetwork(Roster? held) {
-    final Roster candidate;
-    try {
-      candidate = Roster.fromBuffer(roster);
-    } on Object {
-      return null;
-    }
-    final before = held?.network ?? const <int>[];
-    final nextVersion = held == null
-        ? candidate.version.unsigned >= BigInt.one
-        : candidate.version.unsigned == held.version.unsigned + BigInt.one;
-    final carried = DeploymentNetwork.decoded(network);
-    return nextVersion &&
-            carried != null &&
-            candidate.network.isNotEmpty &&
-            !const ListEquality<int>().equals(candidate.network, before) &&
-            const ListEquality<int>().equals(
-              network.networkDigest,
-              candidate.network,
-            )
-        ? carried
-        : null;
+enum NetworkTrust { signNew, countersign, alreadySigned, review }
+
+extension WaitingProposal on Proposed? {
+  bool hides(Deployment offered, Roster? held) {
+    final checked = this;
+    final carried = checked?.network;
+    return checked != null &&
+        carried != null &&
+        carried.sameContent(offered) &&
+        (held == null
+            ? checked.roster.version.unsigned >= BigInt.one
+            : checked.roster.version.unsigned ==
+                  held.version.unsigned + BigInt.one);
   }
 
-  bool hides(Deployment offered, Roster? held) =>
-      waitingNetwork(held)?.sameContent(offered) ?? false;
-
-  bool signedBy(LockKey key) => [
-    signer,
-    ...countersignatures.map((each) => each.signer),
-  ].any((each) => const ListEquality<int>().equals(each, key.fingerprint));
+  bool onlyMoves(Roster? held) {
+    final checked = this;
+    Roster rest(Roster roster) => roster.deepCopy()
+      ..clearVersion()
+      ..clearPrevious()
+      ..clearNetwork();
+    return checked != null &&
+        held != null &&
+        rest(checked.roster) == rest(held);
+  }
 
   NetworkTrust trusting(
     Deployment offered, {
@@ -370,7 +368,14 @@ extension WaitingProposal on SignedRoster {
     required LockKey mine,
   }) => !hides(offered, held)
       ? NetworkTrust.signNew
-      : signedBy(mine)
+      : this!.valid.any(
+          (key) => const ListEquality<int>().equals(
+            key.fingerprint,
+            mine.fingerprint,
+          ),
+        )
       ? NetworkTrust.alreadySigned
-      : NetworkTrust.countersign;
+      : onlyMoves(held)
+      ? NetworkTrust.countersign
+      : NetworkTrust.review;
 }

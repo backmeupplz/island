@@ -45,21 +45,16 @@ extension ListingSteps on StoreAcc<Listing> {
       }
       final proposal = response.hasProposal() ? response.proposal : null;
       final roster = read(trusted)?.roster;
+      final checked = await checking(proposal);
       yield Listing.listed(
         members: response.members.toIList(),
         offered: response.offeredLockKeys.toIList(),
-        networks:
-            [
-                  if (built != null)
-                    NetworkOffer(network: built, fromBuild: true),
-                  for (final each in offered)
-                    if (built == null || !each.sameContent(built))
-                      NetworkOffer(network: each, fromBuild: false),
-                ]
-                .where(
-                  (offer) => !(proposal?.hides(offer.network, roster) ?? false),
-                )
-                .toIList(),
+        networks: [
+          if (built != null) NetworkOffer(network: built, fromBuild: true),
+          for (final each in offered)
+            if (built == null || !each.sameContent(built))
+              NetworkOffer(network: each, fromBuild: false),
+        ].where((offer) => !checked.hides(offer.network, roster)).toIList(),
         slots: response.limitedSlots.toIList(),
         proposal: proposal,
         problem: problem,
@@ -69,6 +64,22 @@ extension ListingSteps on StoreAcc<Listing> {
       yield Listing.failed(error.message ?? error.codeName);
     } on Object catch (error) {
       yield Listing.failed("$error");
+    }
+  }
+
+  Future<Proposed?> checking(SignedRoster? proposal) async {
+    final at = read(deployment);
+    if (proposal == null || at == null) {
+      return null;
+    }
+    try {
+      return await proposal.proposed(
+        current: read(trusted)?.signed,
+        deployment: at,
+        tunnel: tunnel(this),
+      );
+    } on Object {
+      return null;
     }
   }
 
