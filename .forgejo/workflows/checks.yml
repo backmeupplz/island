@@ -12,6 +12,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: checks-${{ github.ref }}
@@ -22,9 +23,14 @@ jobs:
     name: core tests, server tests, fmt, lint, vectors
     # Host-mode Mac runners (user forgejo-ci) with the system Nix and its
     # persistent store, so anything unchanged since main is already there.
-    # Outsiders' PRs (bridged by the `github` bot) skip it. Not a security
-    # boundary: a PR can edit this file.
-    if: github.event_name != 'pull_request' || contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login)
+    # Outsiders' PRs (bridged by the `github` bot) skip it, and so does the
+    # upstream-sync PR: it is upstream's code, and a host-mode job runs as the
+    # runner's own user, who can read its config.yaml with both owners' runner
+    # tokens. Not a security boundary against our own PRs: a PR can edit this
+    # file. Once merged, main's push run builds it here anyway, so reading the
+    # sync PR's diff is the real gate; a writer can run this workflow on
+    # upstream-sync by hand (workflow_dispatch) after reading it.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'upstream-sync' && contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login))
     runs-on: macos-latest
     # The Mac's /etc/nix already has flakes and the island-vpn substituter.
     env:
@@ -42,10 +48,10 @@ jobs:
             .#island-core .#island $c.fmt-check $c.lint-check $c.vectors-check
 
   linux:
-    name: fmt, lint, vectors, scanner, pubspec lock (outsiders)
-    # Outsiders' PRs skip the Mac job, so they get every check hetzner can run.
-    # Same steps as linux-checks.yml.
-    if: github.event_name == 'pull_request' && !contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login)
+    name: fmt, lint, vectors, scanner, pubspec lock (outsiders, upstream sync)
+    # Outsiders' PRs and the upstream-sync PR skip the Mac job, so they get
+    # every check hetzner can run. Same steps as linux-checks.yml.
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'upstream-sync' || !contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login))
     # hetzner-main: no GHC compiles there, so this job only substitutes from
     # cache.nixos.org and island-vpn and builds the check derivations themselves.
     runs-on: ubuntu-24.04

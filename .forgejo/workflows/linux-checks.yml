@@ -33,10 +33,11 @@ jobs:
   linux:
     name: scanner, pubspec lock
     # Our own PRs and pushes run on linux-fast (borodutch-pc first, see
-    # backmeupplz/ci-fleet); outsiders' and renovate's PRs stay on Hetzner.
-    # Either way no GHC compiles here: the job only substitutes from
-    # cache.nixos.org and island-vpn and builds the check derivations.
-    runs-on: ${{ (github.event_name != 'pull_request' || contains(fromJSON('["backmeupplz","radiant"]'), github.event.pull_request.user.login)) && 'linux-fast' || 'ubuntu-24.04' }}
+    # backmeupplz/ci-fleet); outsiders', renovate's and the upstream-sync PR
+    # (upstream's code) stay on Hetzner. Either way no GHC compiles here: the
+    # job only substitutes from cache.nixos.org and island-vpn and builds the
+    # check derivations.
+    runs-on: ${{ (github.event_name != 'pull_request' || (github.event.pull_request.head.ref != 'upstream-sync' && contains(fromJSON('["backmeupplz","radiant"]'), github.event.pull_request.user.login))) && 'linux-fast' || 'ubuntu-24.04' }}
     container: nixos/nix:2.24.10
     env:
       NIX_CONFIG: |

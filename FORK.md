@@ -16,9 +16,28 @@ Branches:
   PR with a merge commit, never squash, so the next sync starts from it. On a
   conflict the job fails: `git switch -c upstream-sync origin/upstream-sync`
   (or `origin/main` if the branch is gone), `git merge origin/main`,
-  `git merge origin/upstream`, resolve, push. It also fails when upstream
-  changes `.forgejo/`, since that push would run upstream's workflows with our
-  secrets: review the change, then merge by hand the same way.
+  `git merge origin/upstream`, resolve, push (to `upstream-sync` only).
+  - Workflow changes: the job also stops, before it moves `upstream`, when
+    upstream changes `.forgejo/`, `.gitea/workflows/` or `.github/workflows/`
+    (they would run their own workflows on our runners, with our secrets).
+    Review them and merge by hand the same way, with upstream's `main` taken
+    from GitHub, then open the `upstream-sync` → `main` PR yourself if none is
+    open: the job keeps failing every hour, and `upstream` stays behind, until
+    `main` has that commit. Decide what stays of upstream's `.forgejo/` before
+    you push, since a push runs that commit's workflows at once. Once `main`
+    has it, `upstream` moves to upstream's tree as is, whatever `main`
+    dropped, and every branch cut from `upstream` runs those workflows: accept
+    them only if they are safe on our runners unchanged.
+  - The sync PR is upstream's code, so it never runs on the host-mode Mac
+    runners (their jobs can read the runner tokens): it gets the Hetzner
+    checks only, and no Dart or Go check. Read its diff, check that the
+    branch head is still the commit you read, then run `Checks` and
+    `App checks` on `upstream-sync` by hand (workflow_dispatch) and check
+    that each run used that commit before merging; main's push CI runs them
+    anyway. The same goes for any other branch that carries upstream commits
+    main doesn't have yet, such as a `fork/<branch>` cut from `upstream`
+    while `upstream` is ahead of `main`: our PRs run on the Macs, so merge the
+    sync PR first.
 
 Never open a Forgejo PR whose head lacks `.forgejo/` (`upstream` or a branch
 cut from it): Forgejo then runs upstream's `.github/workflows` on our runners.
@@ -61,7 +80,7 @@ plus fork-only commits, so the pin is just a `main` commit.
   include it (any `main` from its merge on), and attaches the signed APK, the
   Linux app and `SHA256SUMS` to the Forgejo release of that tag. That workflow
   gets the keystore, so a protected-tag rule lets only `backmeupplz` push
-  `pi-v*`, the upstream sync refuses upstream changes to `.forgejo/` (see
+  `pi-v*`, the upstream sync refuses upstream workflow changes (see
   Branches), and the keystore secrets have fork-only names that upstream's
   `.github/workflows` never read. Forgejo has no per-branch secrets, though:
   any writer (`renovate` included) can push a branch whose workflow reads them.
