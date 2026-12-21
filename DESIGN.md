@@ -3,7 +3,7 @@
 private island implements the [island
 protocol](https://github.com/island-protocol/island): the coordinator, the
 hub's agent and the command line in Haskell, the app in Flutter for Android,
-macOS and Linux, and NixOS modules for the edge, the hub and the machines.
+iOS, macOS and Linux, and NixOS modules for the edge, the hub and the machines.
 What every party does and may trust is the protocol's
 [SPEC.md](https://github.com/island-protocol/island/blob/main/SPEC.md); this
 document says how private island does it, and what it adds on top.

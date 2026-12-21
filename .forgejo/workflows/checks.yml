@@ -2,7 +2,7 @@
 # runner for now; upstream's GitHub CI runs them on everything we send there)
 # and minus "linux app": it bundles the Haskell server for x86_64-linux, which
 # the Mac can't build and hetzner must not compile. The Mac job builds the
-# Haskell packages (their test suites run in the build) plus fmt, lint, proto;
+# Haskell packages (their test suites run in the build) plus fmt, lint, vectors;
 # linux-checks.yml has the two x86_64-linux-only checks.
 # Not named ci.yml: upstream's ci.yml is disabled by filename in the repo's
 # Actions settings, and that would hit this file too.
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   mac:
-    name: core tests, server tests, fmt, lint, proto
+    name: core tests, server tests, fmt, lint, vectors
     # Host-mode Mac runners (user forgejo-ci) with the system Nix and its
     # persistent store, so anything unchanged since main is already there.
     # Outsiders' PRs (bridged by the `github` bot) skip it. Not a security
@@ -39,10 +39,10 @@ jobs:
         run: |
           c=.#checks.aarch64-darwin
           /nix/var/nix/profiles/default/bin/nix build -L --no-link \
-            .#island-core .#island $c.fmt-check $c.lint-check $c.proto-check
+            .#island-core .#island $c.fmt-check $c.lint-check $c.vectors-check
 
   linux:
-    name: fmt, lint, proto, scanner, pubspec lock (outsiders)
+    name: fmt, lint, vectors, scanner, pubspec lock (outsiders)
     # Outsiders' PRs skip the Mac job, so they get every check hetzner can run.
     # Same steps as linux-checks.yml.
     if: github.event_name == 'pull_request' && !contains(fromJSON('["backmeupplz","renovate","claude"]'), github.event.pull_request.user.login)
@@ -57,7 +57,7 @@ jobs:
         extra-trusted-public-keys = island-vpn.cachix.org-1:95AtTS0sfmAGoQaQLqrbPvq4NuV6roCu0z1d8jbZ24Q=
         max-jobs = auto
         allow-import-from-derivation = false
-      CHECKS: fmt-check lint-check proto-check scanner-check pubspec-lock-check
+      CHECKS: fmt-check lint-check vectors-check scanner-check pubspec-lock-check
     timeout-minutes: 5
     steps:
       - name: Check out
