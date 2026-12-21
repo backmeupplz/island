@@ -49,12 +49,16 @@ offer it makes on its own Your devices screen.
   recovery phrase does. Both devices check every rule of the protocol's
   "New versions of the descriptor" before they sign. A waiting proposal is countersigned, never replaced: while the
   members list carries a proposal one version past the roster the device
-  holds, whose carried version has an offer's content, that offer is not
-  shown, so the proposal's Confirm is the only way to sign that version on
-  the screen; and Trust on an offer first asks the edge again and, when a
-  proposal like that is waiting, confirms it instead of signing a second
-  one (or, when this device already signed it, signs nothing and says it
-  waits for a second device).
+  holds, that passes every check above and whose carried version has an
+  offer's content, that offer is not shown, so the proposal's Confirm is
+  the only way to sign that version on the screen; and Trust on an offer
+  first asks the edge again and, when a proposal like that is waiting,
+  confirms it instead of signing a second one when it changes nothing but
+  the network (when this device already signed it, it signs nothing and
+  says it waits for a second device; when it changes anything else, such
+  as who can approve or who is a member, it signs nothing and points to
+  the proposal's card, which lists every change). A proposal that fails a
+  check hides no offer, and Trust then signs a new version as before.
 - **Approving from the command line.** `island network --trust <file>
   (--lock <dir>)... [--phrase] [--from <descriptor>] [--out <file>]
   show | propose --network <file> | approve --proposal <file>` reads the
