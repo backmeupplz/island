@@ -40,6 +40,12 @@ jobs:
             echo "main already has upstream $theirs"
             exit 0
           fi
+          # A push with TOKEN runs the merged tree's workflows with our secrets (the
+          # Android keystore among them), so upstream workflow changes come in by hand.
+          if ! git diff --quiet "$(git merge-base origin/main "$theirs")" "$theirs" -- .forgejo; then
+            echo "::error::upstream ${theirs:0:7} touches .forgejo/; review it and merge it into main by hand (FORK.md)"
+            exit 1
+          fi
           if git ls-remote --exit-code -q origin refs/heads/upstream-sync > /dev/null; then
             git fetch -q --no-tags origin upstream-sync
             git checkout -q -B upstream-sync FETCH_HEAD
