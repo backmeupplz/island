@@ -58,6 +58,7 @@ data Hub = Hub
   , pairLock :: MVar ()
   , started :: Integer
   , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
+  , reports :: TVar (Map.Map T.Text ([Endpoint], Integer))
   , authority :: Authority
   , drainKeys :: TVar (Maybe (ByteString.ByteString, ByteString.ByteString))
   , sampler :: Sampler

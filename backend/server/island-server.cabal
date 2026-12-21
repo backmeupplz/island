@@ -59,6 +59,7 @@ library
         Island.Server.Cli.Tunneld
         Island.Server.Config
         Island.Server.Delivery
+        Island.Server.Dial
         Island.Server.Directory
         Island.Server.Drain
         Island.Server.DrainFiles
@@ -174,7 +175,7 @@ test-suite island-server-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
-    other-modules:    Candidates, Descriptor, Drained, Server, Watching
+    other-modules:    Candidates, Descriptor, Dial, Drained, Server, Watching
     ghc-options:      -threaded -O0
     build-depends:
         base,

@@ -31,7 +31,7 @@ import Data.ProtoLens (defMessage)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Candidate (Trial, chosen, observed, retryAfter)
+import Island.Core.Candidate (Trial, chosen, observed, rehomes, retryAfter)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
 import Island.Core.Keys (answerBytes, answerProof, identityProof, offerDigest, offerProof, paired)
 import Island.Core.Roster (Admitted (..), Roster (..))
@@ -85,6 +85,7 @@ data Tables = Tables
   , observed :: TVar (Map.Map T.Text Endpoint)
   , starts :: TVar (Map.Map T.Text ByteString.ByteString)
   , restarts :: TVar (Set.Set T.Text)
+  , hubAt :: TVar (Maybe Endpoint)
   }
 
 newTables :: IO Tables
@@ -107,6 +108,7 @@ newTables =
     <*> newTVarIO Map.empty
     <*> newTVarIO Map.empty
     <*> newTVarIO Set.empty
+    <*> newTVarIO Nothing
 
 neighbours :: Mesh -> IO (Map.Map T.Text T.Text)
 neighbours mesh = do
@@ -173,7 +175,12 @@ meet mesh message = do
   for_ seen \directory -> do
     atomically (writeTVar mesh.tables.endpoints (Map.fromList [(entry ^. #publicKey, Endpoint{host = entry ^. #host, port = fromIntegral (entry ^. #port)}) | entry <- directory ^. #seen, entry ^. #publicKey /= mesh.own]))
     unless (T.null (directory ^. #hubHost)) do
-      report mesh (mesh.wg.setEndpoint mesh.interface mesh.hubKey Endpoint{host = directory ^. #hubHost, port = fromIntegral (directory ^. #hubPort)} Nothing)
+      let public = Endpoint{host = directory ^. #hubHost, port = fromIntegral (directory ^. #hubPort)}
+      handshake <- handshakeOf mesh mesh.hubKey
+      before <- readTVarIO mesh.tables.hubAt
+      when (rehomes now handshake before public) do
+        atomically (writeTVar mesh.tables.hubAt (Just public))
+        report mesh (mesh.wg.setEndpoint mesh.interface mesh.hubKey public Nothing)
   prune mesh
   wanted <- neighbours mesh
   for_ (take 16 (message ^. #offers)) \offer -> do

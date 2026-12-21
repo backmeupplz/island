@@ -22,6 +22,7 @@ module Island.Core.Candidate
   , tryFor
   , restFor
   , most
+  , rehomes
   ) where
 
 import Control.Applicative ((<|>))
@@ -194,3 +195,6 @@ step now handshake wanted previous = case wanted of
 
 chosen :: Trial -> Endpoint
 chosen trial = fromMaybe trial.ladder.rest (listToMaybe (drop trial.index trial.ladder.tries))
+
+rehomes :: Integer -> Integer -> Maybe Endpoint -> Endpoint -> Bool
+rehomes now handshake applied public = applied /= Just public || not (fresh now handshake)

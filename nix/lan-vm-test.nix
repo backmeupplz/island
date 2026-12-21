@@ -122,9 +122,21 @@ let
     hub = {
       imports = [
         common
-        (wan [ 1 ])
+        (wan [
+          1
+          2
+        ])
         (placed "eth1" "203.0.113.1" null)
       ];
+      networking.interfaces.eth2 = {
+        ipv4.addresses = lib.mkForce [
+          {
+            address = "192.168.7.5";
+            prefixLength = 24;
+          }
+        ];
+        ipv6.addresses = lib.mkForce [ ];
+      };
       networking.wireguard.interfaces.island = {
         ips = [ "10.20.0.1/24" ];
         listenPort = 51820;
@@ -467,6 +479,28 @@ let
         gamma.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
   '';
 
+  dialled = ''
+    import time
+
+    with subtest("a member that cannot reach home's public endpoint is dialled by home on the LAN"):
+        hub.succeed("ip route replace 192.168.7.0/24 dev eth2 src 192.168.7.5")
+        blocks = ["OUTPUT -d 203.0.113.1 -p udp", "INPUT -s 203.0.113.1 -p udp"]
+        since = hub.succeed("date +%s").strip()
+        for rule in blocks:
+            alpha.succeed(f"iptables -I {rule} -j DROP")
+        blocked = time.monotonic()
+        hub.wait_until_succeeds(f"journalctl -u island-agent --since @{since} | grep -q 'dialling alpha on 192.168.7.21:'", timeout=240)
+        hub.wait_until_succeeds(f"journalctl -u island-agent --since @{since} | grep -q 'alpha answered on 192.168.7.21:'", timeout=max(1, int(240 - (time.monotonic() - blocked))))
+        alpha.wait_until_succeeds("wg show island endpoints | grep -F '${hubKey}' | grep -q '192.168.7.5:51820'", timeout=max(1, int(240 - (time.monotonic() - blocked))))
+        alpha.wait_until_succeeds("ping -c1 -W2 10.20.0.1", timeout=max(1, int(240 - (time.monotonic() - blocked))))
+        assert time.monotonic() - blocked < 240, time.monotonic() - blocked
+        for rule in blocks:
+            alpha.succeed(f"iptables -D {rule} -j DROP")
+        alpha.succeed("ping -c3 -W2 10.20.0.1")
+        alpha.sleep(30)
+        alpha.succeed("ping -c3 -W2 10.20.0.1")
+  '';
+
   machineLeaves = ''
     with subtest("a machine that stops taking part leaves its neighbours, and home still reaches it"):
         server.succeed("systemctl stop island-machine")
@@ -492,6 +526,7 @@ in
         fallback
         startedAgain
         chain
+        dialled
       ];
     };
 
