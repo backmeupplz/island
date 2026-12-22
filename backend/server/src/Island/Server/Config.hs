@@ -9,6 +9,7 @@ module Island.Server.Config
   , Agent (..)
   , AgentDrain (..)
   , Service (..)
+  , Exit (..)
   , Trusting (..)
   , Tunnel (..)
   , TunnelPeer (..)
@@ -113,6 +114,15 @@ data Service = Service
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Service
 
+data Exit = Exit
+  { address :: T.Text
+  , name :: T.Text
+  , resolver :: Maybe T.Text
+  , limited :: Maybe [T.Text]
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving (FromJSON, ToJSON) via Generically Exit
+
 data Agent = Agent
   { interface :: T.Text
   , coordinator :: T.Text
@@ -141,6 +151,7 @@ data Agent = Agent
   , limited :: Maybe (Map.Map T.Text T.Text)
   , name :: Maybe T.Text
   , drain :: Maybe AgentDrain
+  , exits :: Maybe [Exit]
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Agent

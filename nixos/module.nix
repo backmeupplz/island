@@ -85,6 +85,31 @@ let
     };
   };
 
+  exit = types.submodule {
+    options = {
+      address = mkOption {
+        type = types.str;
+        description = "The island address of the exit: the hub's own or one of `services.island.agent.machines`, never the edge's.";
+      };
+      name = mkOption {
+        type = types.str;
+        example = "home";
+        description = "The name the apps show and `island follow --exit` takes.";
+      };
+      resolver = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "192.168.1.5";
+        description = "The IPv4 address of the resolver a device uses while this exit is on, as the exit reaches it: its own island address, or one on its network, which a machine then also names in `services.island.machine.exit.resolver`. Without one the device uses the hub's resolver.";
+      };
+      limited = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "The limited members, by their names in `limited`, that may use this exit and so are told of it; every other limited member is not.";
+      };
+    };
+  };
+
   lockKey = types.submodule {
     options = {
       name = mkOption {
@@ -182,6 +207,7 @@ let
         directoryKey
         prefix
         services
+        exits
         limited
         name
         ;
@@ -510,13 +536,24 @@ in
         ];
         description = "Services on the island, in the order the apps list them. The agent signs them into the directory it serves members itself, never the one the edge relays, and the apps show each under the row of the member or machine at its address; a tap opens its URL and a long press copies it.";
       };
+      exits = mkOption {
+        type = types.listOf exit;
+        default = [ ];
+        example = [
+          {
+            address = "10.20.0.2";
+            name = "home";
+          }
+        ];
+        description = "Where members may send their internet traffic out, in the order the apps list them. The agent signs them into the directory it serves members itself, never the one the edge relays. The hub forwards to one of them for members with no direct link to it: its own exit when it lists one, otherwise the first; any other is reached only over a direct link.";
+      };
       limited = mkOption {
         type = types.attrsOf types.str;
         default = { };
         example = {
           guest-laptop = "10.20.0.40";
         };
-        description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services that name it, and the directory the agent serves shows it no other member or machine and shows it to no one, since it pairs only with the hub.";
+        description = "The limited members the coordinator declares (`services.island.coordinator.limited`), by name with each one's island address. A limited member is told only of the services and exits that name it, and the directory the agent serves shows it no other member or machine and shows it to no one, since it pairs only with the hub.";
       };
       directoryKey = mkOption {
         type = types.nullOr types.str;

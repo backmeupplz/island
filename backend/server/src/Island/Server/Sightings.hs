@@ -35,9 +35,10 @@ import Island.Core.Mesh (partners)
 import Island.Core.Roster (Admitted (..), Roster (..), directoryBytes, rosterDigest)
 import Island.Core.WireGuard (Allowed)
 import Island.Server.Caller (addressOf)
-import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..), Service (..))
+import Island.Server.Config (Agent (..), AgentDrain (..), Exit (..), Machine (..), Service (..))
 import Island.Server.DrainFiles (drainPublic)
 import Island.Server.Env (Clock (..), systemClock)
+import Island.Server.Exits (carriedExit)
 import Island.Server.Hub (Hub (..), sampledPeers)
 import Island.Server.Kernel (localAddresses)
 import Island.Server.Lock (LockPrivate, LockPublic, Signature (..), sign, verify)
@@ -66,6 +67,8 @@ data View = View
   , services :: [Service]
   , hubName :: T.Text
   , drain :: Maybe Drained
+  , exits :: [(Exit, Bool)]
+  -- ^ Each exit offered, and whether the hub forwards to it.
   }
   deriving stock (Eq, Show)
 
@@ -92,6 +95,7 @@ signView private view = do
               & #services .~ [defMessage & #address .~ service.address & #name .~ service.name & #url .~ service.url | service <- view.services]
               & #hubName .~ view.hubName
               & #maybe'logDrain .~ fmap (\drained -> defMessage & #url .~ drained.url & #x25519PublicKey .~ drained.agreement & #kemPublicKey .~ drained.kem) view.drain
+              & #exits .~ [defMessage & #address .~ exit.address & #name .~ exit.name & #resolver .~ fromMaybe "" exit.resolver & #throughHub .~ through | (exit, through) <- view.exits]
               :: Wire.Directory
           )
   fmap (\signature -> defMessage & #directory .~ directory & #ed25519Signature .~ signature.ed25519 & #mlDsaSignature .~ signature.mlDsa) <$> sign private (directoryBytes directory)
@@ -146,7 +150,7 @@ viewOf hub held local services = do
         ]
       (version, digest) = maybe (0, mempty) (\verified -> (verified.roster.version, rosterDigest (verified.signed ^. #roster))) held
       near = foldMap (\at -> candidatesOf (islandOf hub.config) (fromIntegral at) addresses) port
-  pure View{issued = now, seen, version, digest, hub = endpoint, heard, near, services, hubName = fromMaybe "" hub.config.name, drain}
+  pure View{issued = now, seen, version, digest, hub = endpoint, heard, near, services, hubName = fromMaybe "" hub.config.name, drain, exits = []}
 
 drainedOf :: AgentDrain -> IO (Maybe Drained)
 drainedOf configured = fmap (\(agreement, kem) -> Drained{url = configured.url, agreement, kem}) <$> drainPublic configured.keys
@@ -181,17 +185,23 @@ reportedBy hub context offers start = do
 shownView :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> T.Text -> IO View
 shownView hub current context reporter = do
   members <- readTVarIO hub.members
-  view <- readTVarIO current >>= \held -> viewOf hub held True (reachable (fromMaybe [] hub.config.services) (fromMaybe Map.empty hub.config.limited) (addressOf context))
-  pure view{seen = shownTo hub.own (fromMaybe Map.empty hub.config.limited) members reporter view.seen}
+  let limited = fromMaybe Map.empty hub.config.limited
+      offered = fromMaybe [] hub.config.exits
+      told :: (offer -> Maybe [T.Text]) -> [offer] -> [offer]
+      told named offers = reachable named offers limited (addressOf context)
+      exits = [(exit, Just exit == carriedExit hub.config.hubAddress offered) | exit <- told (.limited) offered]
+  view <- readTVarIO current >>= \held -> viewOf hub held True (told (.limited) (fromMaybe [] hub.config.services))
+  pure view{seen = shownTo hub.own limited members reporter view.seen, exits}
 
 signedFor :: Hub -> View -> IO Wire.SignedDirectory
 signedFor hub shown = signView hub.signing shown >>= maybe (Rpc.throwRpc Rpc.Internal "the directory could not be signed") pure
 
-reachable :: [Service] -> Map.Map T.Text T.Text -> Maybe T.Text -> [Service]
-reachable services limited caller =
-  [ service
-  | service <- services
-  , null limits || any (`elem` fromMaybe [] service.limited) limits
+-- | What a caller is told of, services or exits: a limited member only of what names it, anyone else of everything.
+reachable :: (offer -> Maybe [T.Text]) -> [offer] -> Map.Map T.Text T.Text -> Maybe T.Text -> [offer]
+reachable named offers limited caller =
+  [ offer
+  | offer <- offers
+  , null limits || any (`elem` fromMaybe [] (named offer)) limits
   ]
  where
   limits = [name | (name, address) <- Map.toList limited, Just address == caller]

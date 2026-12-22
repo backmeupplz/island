@@ -129,6 +129,7 @@ install flags = do
           , limited = Nothing
           , name = Nothing
           , drain = Nothing
+          , exits = Nothing
           }
   installUnit
     flags.placement
