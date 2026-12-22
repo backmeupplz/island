@@ -764,7 +764,8 @@ let
     with subtest("with local access its own network answers, and the exit's resolver stays inside"):
         choose("--exit 10.20.0.2 --lan")
         assert delta.wait_until_succeeds(seen_as, timeout=60) == "203.0.113.9"
-        delta.succeed(here)
+        # The hold of the run before lets nothing out here until this one's is in its place.
+        delta.wait_until_succeeds(here, timeout=30)
         delta.fail(six)
         delta.wait_until_succeeds("ping -c1 -W2 192.168.7.22", timeout=60)
         # Nor do names go to the network, which is otherwise reachable.
