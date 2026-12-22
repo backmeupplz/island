@@ -274,6 +274,60 @@ let
     ];
   };
 
+  # The internet: the hub and the routers reach it on their default route alone, as they would the real one, and it
+  # answers with the address a request came from.
+  world = {
+    imports = [
+      common
+      (wan [ 1 ])
+      (placed "eth1" "203.0.113.80" null)
+    ];
+    networking.interfaces.lo.ipv4.addresses = [
+      {
+        address = "198.51.100.80";
+        prefixLength = 32;
+      }
+    ];
+    services.nginx = {
+      enable = true;
+      virtualHosts.default.locations."/".return = "200 $remote_addr";
+    };
+  };
+
+  onInternet = node: {
+    imports = [ node ];
+    networking.defaultGateway = {
+      address = "203.0.113.80";
+      interface = "eth1";
+    };
+  };
+
+  exitNodes = nodes // {
+    inherit world;
+    far = onInternet farRouter;
+    delta = farMember;
+    router = onInternet nodes.router;
+    hub = {
+      imports = [ (onInternet nodes.hub) ];
+      services.island.agent = {
+        limited.guest = "10.20.0.18";
+        exits = [
+          {
+            address = "10.20.0.2";
+            name = "home";
+          }
+        ];
+      };
+    };
+    server = {
+      imports = [ nodes.server ];
+      services.island.machine.exit = {
+        enable = true;
+        resolver = "192.168.7.22";
+      };
+    };
+  };
+
   setup = ''
     import json
     import shlex
@@ -564,6 +618,40 @@ let
         alpha.succeed(f"ping -c3 -W2 {delta_address}")
   '';
 
+  exitForwards = ''
+    edge.succeed(f"echo {described} > /var/lib/island/network.json")
+    world.wait_for_unit("nginx.service")
+    far.wait_until_succeeds("iptables -t nat -S | grep -q MASQUERADE", timeout=120)
+    seen_as = "curl -s --max-time 5 http://198.51.100.80/"
+    delta_key, delta_address = enrol(delta, "delta")
+    delta.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
+    server.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
+
+    with subtest("a member's internet traffic goes through the hub to the exit and leaves there"):
+        assert delta.succeed(seen_as) == "203.0.113.10"
+        delta.succeed("wg set island peer '${hubKey}' allowed-ips 10.20.0.0/24,198.51.100.0/24,192.168.7.0/24")
+        delta.succeed("ip route add 198.51.100.0/24 dev island && ip route add 192.168.7.0/24 dev island")
+        assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.9"
+
+    with subtest("the hub's own traffic never goes to the exit, and the exit cannot speak for an island address"):
+        assert hub.succeed(seen_as) == "203.0.113.1"
+        hub.succeed("wg show island allowed-ips | grep -F '${machineKey}' | grep -q '10.20.0.2/32'")
+        hub.fail("wg show island allowed-ips | grep -F '${machineKey}' | grep -q ' 10.20.0.0/2[0-9]'")
+
+    with subtest("the exit opens the internet and its resolver, not the network it stands on"):
+        delta.fail("ping -c2 -W1 192.168.7.21")
+        delta.succeed("ping -c2 -W2 192.168.7.22")
+
+    with subtest("the hub refuses a limited member the exit does not name"):
+        hub.succeed("${pkgs.nftables}/bin/nft list table ip island-exit | grep 'ip saddr 10.20.0.18 ' | grep -q drop")
+
+    with subtest("an exit that stops forwards nothing, and the hub that no longer offers it takes its routes back"):
+        server.succeed("systemctl stop island-machine")
+        delta.fail(seen_as)
+        server.succeed("systemctl start island-machine")
+        assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.9"
+  '';
+
   machineLeaves = ''
     with subtest("a machine that stops taking part leaves its neighbours, and home still reaches it"):
         server.succeed("systemctl stop island-machine")
@@ -607,6 +695,15 @@ in
         setup
         enrolled
         natLinked
+      ];
+    };
+
+    island-exit-vm = pkgs.testers.runNixOSTest {
+      name = "island-exit";
+      nodes = exitNodes;
+      testScript = lib.concatStringsSep "\n" [
+        setup
+        exitForwards
       ];
     };
 

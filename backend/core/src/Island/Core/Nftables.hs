@@ -1,0 +1,159 @@
+-- | The few nftables expressions island's own tables are written in, as the netlink messages that install a table whole.
+module Island.Core.Nftables
+  ( Chain (..)
+  , tableBatch
+  , prerouting
+  , forward
+  , postrouting
+  , inputInterface
+  , outputInterface
+  , source
+  , destination
+  , translation
+  , payload
+  , network
+  , transport
+  , equal
+  , unequal
+  , atLeast
+  , atMost
+  , masked
+  , drop'
+  , masquerade
+  , interfaceName
+  , be16
+  , be32
+  ) where
+
+import Data.Bits (shift, (.&.), (.|.))
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Builder qualified as Builder
+import Data.ByteString.Lazy qualified as Lazy
+import Data.Int (Int32)
+import Data.List.Extra (zipWithFrom)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Word (Word16, Word32, Word8)
+import Island.Core.Netlink (Attribute, Message (..), ackFlag, bytesAttribute, createFlag, nestedAttribute, requestFlag, stringAttribute)
+import Island.Core.Netlink qualified as Netlink
+
+-- | A base chain whose policy is to accept: its kind (filter or nat), its hook and priority, and its rules in order.
+data Chain = Chain
+  { name :: T.Text
+  , kind :: T.Text
+  , hook :: Word32
+  , level :: Int32
+  , rules :: [[Attribute]]
+  }
+  deriving stock (Eq, Show)
+
+prerouting, forward, postrouting :: Word32
+prerouting = 0
+forward = 2
+postrouting = 4
+
+build :: Builder.Builder -> ByteString.ByteString
+build = Lazy.toStrict . Builder.toLazyByteString
+
+be32 :: Word32 -> ByteString.ByteString
+be32 = build . Builder.word32BE
+
+be16 :: Word16 -> ByteString.ByteString
+be16 = build . Builder.word16BE
+
+word32 :: Word16 -> Word32 -> Attribute
+word32 kind = bytesAttribute kind . be32
+
+subsystem :: Word16
+subsystem = 10
+
+ipv4 :: Word8
+ipv4 = 2
+
+header :: Word8 -> Word16 -> ByteString.ByteString
+header family resource = build (Builder.word8 family <> Builder.word8 0 <> Builder.word16BE resource)
+
+message :: Word16 -> Word16 -> [Attribute] -> (Word16, Word16, ByteString.ByteString)
+message command flags attributes = (shift subsystem 8 .|. command, flags, header ipv4 0 <> Netlink.encodeAttributes attributes)
+
+expression :: T.Text -> [Attribute] -> Attribute
+expression name attributes = nestedAttribute 1 [stringAttribute 1 name, nestedAttribute 2 attributes]
+
+register :: Word32
+register = 1
+
+meta :: Word32 -> Attribute
+meta key = expression "meta" [word32 1 register, word32 2 key]
+
+inputInterface, outputInterface :: Attribute
+inputInterface = meta 6
+outputInterface = meta 7
+
+source, destination :: Attribute
+source = payload network 12 4
+destination = payload network 16 4
+
+-- | Loads whether address translation, either way, has a hand in the packet's connection (IPS_NAT_MASK): zero when not.
+translation :: [Attribute]
+translation = [expression "ct" [word32 1 register, word32 2 2], masked (build (Builder.word32LE 0x30))]
+
+payload :: Word32 -> Word32 -> Word32 -> Attribute
+payload base offset size = expression "payload" [word32 1 register, word32 2 base, word32 3 offset, word32 4 size]
+
+compare' :: Word32 -> ByteString.ByteString -> Attribute
+compare' operation bytes = expression "cmp" [word32 1 register, word32 2 operation, nestedAttribute 3 [bytesAttribute 1 bytes]]
+
+equal, unequal, atMost, atLeast :: ByteString.ByteString -> Attribute
+equal = compare' 0
+unequal = compare' 1
+atMost = compare' 3
+atLeast = compare' 5
+
+masked :: ByteString.ByteString -> Attribute
+masked mask =
+  expression "bitwise" [word32 1 register, word32 2 register, word32 3 (fromIntegral (ByteString.length mask)), nestedAttribute 4 [bytesAttribute 1 mask], nestedAttribute 5 [bytesAttribute 1 (ByteString.map (const 0) mask)]]
+
+drop' :: Attribute
+drop' = expression "immediate" [word32 1 0, nestedAttribute 2 [nestedAttribute 2 [word32 1 0]]]
+
+masquerade :: Attribute
+masquerade = expression "masq" []
+
+network, transport :: Word32
+network = 1
+transport = 2
+
+interfaceName :: T.Text -> ByteString.ByteString
+interfaceName name = let bytes = ByteString.take 15 (TE.encodeUtf8 name) in bytes <> ByteString.replicate (16 - ByteString.length bytes) 0
+
+-- | One transaction that leaves the table with exactly these chains, or gone when there are none.
+tableBatch :: Word32 -> T.Text -> [Chain] -> [Message]
+tableBatch first table chains =
+  zipWithFrom numbered first $
+    [(0x10, 0, header 0 subsystem)]
+      <> [ message 0 createFlag [stringAttribute 1 table]
+         , message 2 0 [stringAttribute 1 table]
+         ]
+      <> [message 0 createFlag [stringAttribute 1 table] | not (null chains)]
+      <> fmap based chains
+      <> [message 6 (createFlag .|. 0x800) [stringAttribute 1 table, stringAttribute 2 chain.name, nestedAttribute 4 expressions] | chain <- chains, expressions <- chain.rules]
+      <> [(0x11, 0, header 0 subsystem)]
+ where
+  based chain =
+    message
+      3
+      createFlag
+      [ stringAttribute 1 table
+      , stringAttribute 3 chain.name
+      , nestedAttribute 4 [word32 1 chain.hook, word32 2 (fromIntegral chain.level)]
+      , word32 5 1
+      , stringAttribute 7 chain.kind
+      ]
+  numbered number (kind, flags, body) =
+    Message
+      { kind
+      , flags = requestFlag .|. (if kind .&. 0xff00 == 0 then 0 else ackFlag) .|. flags
+      , sequence = number
+      , port = 0
+      , payload = body
+      }

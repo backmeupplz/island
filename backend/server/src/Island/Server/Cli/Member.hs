@@ -88,6 +88,8 @@ commands =
       <*> strOption (long "interface" <> help "The machine's own WireGuard interface, set up by the host")
       <*> many (strOption (long "keep" <> help "A peer the host configures, which is never removed; the hub, the edge and the network's machines always are kept"))
       <*> many (strOption (long "limited" <> help "The island address of a limited member, which pairs only with the hub: never a neighbour here, and its pair offers are refused"))
+      <*> switch (long "exit" <> help "Be an exit: forward members' internet traffic and masquerade it as this machine's. The hub's configuration offers it to them, and the host has to allow IPv4 forwarding")
+      <*> optional (strOption (long "exit-resolver" <> help "The one private address the exit opens besides the internet: the resolver the hub's configuration names for it"))
   following =
     fmap Follow $
       Following

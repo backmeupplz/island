@@ -56,6 +56,8 @@ jobs:
             target: .#checks.x86_64-linux.island-lan-machine-vm
           - name: vm nat direct
             target: .#checks.x86_64-linux.island-nat-direct-vm
+          - name: vm exit
+            target: .#checks.x86_64-linux.island-exit-vm
           - name: vm bundle
             target: .#checks.x86_64-linux.island-bundle-vm
           - name: vm tunneld

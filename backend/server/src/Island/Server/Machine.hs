@@ -15,8 +15,9 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Candidate (islandWith)
 import Island.Server.Catchup (movedFrom)
-import Island.Server.Config (Trusting (..))
+import Island.Server.Config (Range (..), Trusting (..))
 import Island.Server.Env (Journal (..), systemClock)
+import Island.Server.Exits (forwarding, keepForwarding)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.MachineEvents (keepRouting, watchDirectory)
 import Island.Server.MachinePairs (machineServer)
@@ -35,6 +36,8 @@ data Serving = Serving
   , interface :: T.Text
   , keep :: [T.Text]
   , limited :: [T.Text]
+  , exit :: Bool
+  , resolver :: Maybe T.Text
   }
 
 serveMachine :: Journal -> Serving -> IO ()
@@ -78,6 +81,8 @@ takePart journal serving stop network = do
           , tables
           }
   forget mesh
+  standing <- if serving.exit then Just <$> either (throwIO . userError . T.unpack) pure (forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) [] serving.resolver True) else pure Nothing
+  keepForwarding journal standing
   journal.write ("taking part in direct links as " <> address <> ", always reachable through the hub")
   local <- newEmptyMVar
   moved <- newIORef Nothing
@@ -97,5 +102,6 @@ takePart journal serving stop network = do
     , movedFrom tables.roster (encodeNetwork network) >>= \bytes -> writeIORef moved (Just bytes) >> void (tryPutMVar local ())
     ]
   forget mesh
+  keepForwarding journal Nothing
   journal.write "left direct links: every neighbour goes through the hub again"
   readIORef moved

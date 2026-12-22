@@ -424,6 +424,15 @@ in
         example = [ "10.20.0.18" ];
         description = "The island addresses of the limited members (`services.island.coordinator.limited`). A limited member pairs only with the hub: the machine never takes one as a neighbour, so never sends it anything straight, and refuses its pair offers; it reaches the machine through the hub alone.";
       };
+      exit = {
+        enable = mkEnableOption "this machine as an exit: it forwards the internet traffic members send it and masquerades it as its own. Members are told of it by the hub (`services.island.agent.exits`). It forwards nothing to a private, shared or link-local address but the resolver below. The module allows IPv4 forwarding; a firewall that filters forwarded packets has to let members' through";
+        resolver = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "192.168.1.5";
+          description = "The resolver `services.island.agent.exits` names for this exit, when it is another host on this machine's network.";
+        };
+      };
     };
 
     ssh = {
@@ -687,6 +696,10 @@ in
             ]
             ++ map (key: "--keep ${key}") cfg.machine.keep
             ++ map (address: "--limited ${address}") cfg.machine.limited
+            ++ lib.optional cfg.machine.exit.enable "--exit"
+            ++ lib.optional (
+              cfg.machine.exit.enable && cfg.machine.exit.resolver != null
+            ) "--exit-resolver ${cfg.machine.exit.resolver}"
           );
           MemoryMax = "256M";
           AmbientCapabilities = [
@@ -702,6 +715,7 @@ in
         };
       };
       networking.firewall.interfaces.${cfg.machine.interface}.allowedTCPPorts = [ cfg.machine.port ];
+      boot.kernel.sysctl = mkIf cfg.machine.exit.enable { "net.ipv4.ip_forward" = lib.mkDefault 1; };
     })
 
     (mkIf cfg.ssh.enable {
@@ -798,6 +812,15 @@ in
           ExecStart = "${config.systemd.package}/bin/systemctl try-reload-or-restart sshd.service";
         };
       };
+    })
+
+    (mkIf (cfg.agent.enable && cfg.agent.exits != [ ]) {
+      boot.kernel.sysctl."net.ipv4.ip_forward" = lib.mkDefault 1;
+      # What a machine's exit sends back comes from the internet on the island's interface, which the hub's own routes
+      # would not send there, so the firewall's strict check would drop it.
+      networking.firewall.checkReversePath = mkIf (
+        !lib.any (exit: exit.address == cfg.agent.hubAddress) cfg.agent.exits
+      ) (lib.mkDefault "loose");
     })
 
     (mkIf cfg.agent.enable {

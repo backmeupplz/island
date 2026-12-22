@@ -1,0 +1,88 @@
+-- | What an exit forwards, and the prefixes that carry the internet without what stays outside.
+module Island.Core.Exit
+  ( Forwarding (..)
+  , forwardingBatch
+  , without
+  , internetBut
+  , sharedRanges
+  ) where
+
+import Data.Bits (setBit, shift)
+import Data.ByteString qualified as ByteString
+import Data.Text qualified as T
+import Data.Word (Word32)
+import Island.Core.Address (Address (..), Pool (..))
+import Island.Core.Candidate (within)
+import Island.Core.Netlink (Attribute, Message)
+import Island.Core.Nftables
+import Island.Core.WireGuard (Allowed (..), IpAddress (..), ipBytes, subnetOf)
+
+{- | What a host does with the internet traffic members send it: nothing here applies to a packet for the island itself,
+from anything but a member, or of a connection the host translates already, such as a published port's.
+-}
+data Forwarding = Forwarding
+  { interface :: T.Text
+  , island :: Allowed
+  , members :: Pool
+  , refused :: [Address]
+  -- ^ Limited members the exit does not name.
+  , resolver :: Maybe Address
+  -- ^ The one private address the exit opens.
+  , masquerades :: Bool
+  -- ^ Whether the traffic leaves here, rather than at a machine the hub forwards it to.
+  }
+  deriving stock (Eq, Show)
+
+forwardingBatch :: Word32 -> Maybe Forwarding -> [Message]
+forwardingBatch first = tableBatch first "island-exit" . foldMap installed
+ where
+  installed host =
+    [ Chain{name = "forward", kind = "filter", hook = forward, level = 0, rules = fmap ((arriving host <> outward host) <>) (refusals host)}
+    ]
+      <> [ Chain{name = "leaving", kind = "nat", hook = postrouting, level = 100, rules = [[outputInterface, unequal (interfaceName host.interface)] <> outward host <> [masquerade]]}
+         | host.masquerades
+         ]
+  arriving host = [inputInterface, equal (interfaceName host.interface)]
+  outward host =
+    [source, atLeast (bytesOf host.members.first), source, atMost (bytesOf host.members.last), destination]
+      <> inside unequal host.island
+      <> translation
+      <> [equal (ByteString.replicate 4 0)]
+  refusals host =
+    [[source, equal (bytesOf address), drop'] | address <- host.refused]
+      <> [foldMap (\address -> [destination, unequal (bytesOf address)]) host.resolver <> [destination] <> inside equal range <> [drop'] | range <- sharedRanges]
+
+bytesOf :: Address -> ByteString.ByteString
+bytesOf (Address word) = be32 word
+
+inside :: (ByteString.ByteString -> Attribute) -> Allowed -> [Attribute]
+inside compared network' = [masked (be32 (if network'.prefix == 0 then 0 else shift maxBound (32 - fromIntegral network'.prefix))), compared (ipBytes (subnetOf network').address)]
+
+-- | The ranges no exit opens: private (RFC 1918), shared (RFC 6598) and link-local.
+sharedRanges :: [Allowed]
+sharedRanges = [v4 [10, 0, 0, 0] 8, v4 [100, 64, 0, 0] 10, v4 [169, 254, 0, 0] 16, v4 [172, 16, 0, 0] 12, v4 [192, 168, 0, 0] 16]
+ where
+  v4 bytes prefix = Allowed{address = V4 (ByteString.pack bytes), prefix}
+
+-- | The fewest prefixes that cover the whole of IPv4 but these.
+internetBut :: [Allowed] -> [Allowed]
+internetBut = without Allowed{address = V4 (ByteString.replicate 4 0), prefix = 0}
+
+-- | The fewest prefixes that cover a network but these.
+without :: Allowed -> [Allowed] -> [Allowed]
+without network' holes
+  | any (`covers` network') holes = []
+  | not (any (network' `covers`) holes) = [network']
+  | otherwise = foldMap (`without` holes) (halves network')
+ where
+  covers wide narrow = wide.prefix <= narrow.prefix && within wide narrow.address
+
+halves :: Allowed -> [Allowed]
+halves network' = [Allowed{address, prefix = network'.prefix + 1} | address <- [low, high]]
+ where
+  low = (subnetOf network').address
+  high = case low of
+    V4 bytes -> V4 (raised bytes)
+    V6 bytes -> V6 (raised bytes)
+  (index, bit) = fromIntegral network'.prefix `divMod` 8
+  raised bytes = ByteString.pack [if at == index then setBit byte (7 - bit) else byte | (at, byte) <- zip [0 ..] (ByteString.unpack bytes)]

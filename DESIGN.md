@@ -159,6 +159,37 @@ free port from 1023 down to 512 before it connects; the hub's agent signs SSH
 certificates with OpenSSH's `ssh-keygen`, since no Haskell library for those
 formats is maintained and audited as OpenSSH is.
 
+## Exits here
+
+The operator lists the exits the hub offers in `services.island.agent.exits`,
+and a machine that is one sets `services.island.machine.exit` (`island
+machine --exit`). The hub forwards to one exit, since WireGuard gives a
+prefix to one peer of an interface: itself when it is listed, otherwise the
+first machine in the list. It signs that into the offer (`through_hub`); a
+member reaches any other machine's exit on a direct link alone.
+
+For a machine's exit the hub allows its peer every address but the island's,
+so an exit never speaks for an island address, and adds two routing rules at
+priority 7410 for what arrives on the island's interface: the main table
+without its default route, then table 7410, which holds one default route
+back out of that interface. The hub's own traffic meets neither. An exit that
+does not answer leaves members without internet, and never sends them out of
+the hub instead.
+
+The host that forwards keeps one nftables table, `island-exit`, written whole
+over netlink in one transaction. It looks only at packets that arrive from a
+member's address (the pool) for somewhere outside the island on a connection
+the host does not translate already, so ports the host publishes and what a
+container answers stay as they were. It drops what is bound for a private,
+shared or link-local address, except the exit's resolver, and on the hub
+everything from a limited member the exit does not name; a machine's own
+exit masquerades the rest. The NixOS module allows IPv4 forwarding, and
+loosens the reverse-path check on a hub that forwards to a machine, where
+answers from the internet arrive on the island's interface. On another
+system the host has to allow both, and a firewall that drops forwarded
+packets, such as Docker's or ufw's, has to let the island's interface
+through.
+
 ## Coordinator (`backend/`, Haskell)
 
 - **One WireGuard sampler per machine.** WireGuard announces nothing about
@@ -827,6 +858,14 @@ apps not allowed, or OpenSSH not installed.
   second router maps every destination to a port of its own, the endpoint
   the hub saw leads nowhere for the other member, and the two fall back
   through home.
+- **The NixOS VM test of an exit** (`island-exit-vm`): the two NATs above
+  plus a host that stands for the internet and answers with the address it
+  was asked from. A member behind one router asks it through the hub and is
+  seen at the other router's address, where the machine that is the exit
+  stands, while the hub's own request leaves from the hub. The exit opens
+  its resolver and nothing else on its network, the hub drops a limited
+  member the exit does not name, and with the exit stopped the member's
+  request gets no answer instead of another way out.
 - **Dart, the chain:** a fresh device whose pins predate a change to the
   lock keys refuses the roster that admits it when heard alone, and is
   approved once it hears the chain from its pins.

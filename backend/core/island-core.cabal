@@ -53,6 +53,7 @@ library
         Island.Core.Dump
         Island.Core.EdgeFilter
         Island.Core.Enum
+        Island.Core.Exit
         Island.Core.Hub
         Island.Core.Invite
         Island.Core.Keys
@@ -60,6 +61,7 @@ library
         Island.Core.Mesh
         Island.Core.Netlink
         Island.Core.News
+        Island.Core.Nftables
         Island.Core.Offers
         Island.Core.Peers
         Island.Core.Phrase
@@ -127,6 +129,18 @@ test-suite island-core-candidate-test
         base,
         bytestring,
         containers,
+        hedgehog,
+        island-core
+
+test-suite island-core-exit-test
+    import:           lang
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          Exit.hs
+    ghc-options:      -threaded -O0
+    build-depends:
+        base,
+        bytestring,
         hedgehog,
         island-core
 

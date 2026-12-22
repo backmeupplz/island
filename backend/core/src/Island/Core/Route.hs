@@ -4,6 +4,9 @@ module Island.Core.Route
   , newAddress
   , replaceRoute
   , deleteLink
+  , Rule (..)
+  , rule
+  , tableRoute
   , dumpRequest
   , decodeAddress
   , decodeRoute
@@ -16,6 +19,8 @@ module Island.Core.Route
   , dumpAddressKind
   , deleteRouteKind
   , dumpRouteKind
+  , ruleKind
+  , deleteRuleKind
   ) where
 
 import Control.Applicative ((<|>))
@@ -28,7 +33,7 @@ import Data.Word (Word16, Word32, Word8)
 import Island.Core.Netlink (Attribute (..), asWord32, bytesAttribute, decodeAttributes, encodeAttributes, lookupAttribute, nestedAttribute, stringAttribute, word32Attribute)
 import Island.Core.WireGuard (Allowed (..), IpAddress (..), ipBytes, ipFromBytes, subnetOf)
 
-linkKind, addressKind, routeKind, deleteLinkKind, deleteAddressKind, dumpAddressKind, deleteRouteKind, dumpRouteKind :: Word16
+linkKind, addressKind, routeKind, deleteLinkKind, deleteAddressKind, dumpAddressKind, deleteRouteKind, dumpRouteKind, ruleKind, deleteRuleKind :: Word16
 linkKind = 16
 deleteLinkKind = 17
 addressKind = 20
@@ -37,6 +42,8 @@ dumpAddressKind = 22
 routeKind = 24
 deleteRouteKind = 25
 dumpRouteKind = 26
+ruleKind = 32
+deleteRuleKind = 33
 
 data RouteEntry = RouteEntry
   { index :: Word32
@@ -73,6 +80,27 @@ replaceRoute :: Word32 -> Allowed -> ByteString.ByteString
 replaceRoute index entry =
   build (family entry.address <> Builder.word8 entry.prefix <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 254 <> Builder.word8 3 <> Builder.word8 253 <> Builder.word8 1 <> Builder.word32LE 0)
     <> encodeAttributes [bytesAttribute 1 (ipBytes (subnetOf entry).address), word32Attribute 4 index]
+
+-- | A rule for packets that arrive on an interface: which table routes them, and before which other rules.
+data Rule = Rule
+  { priority :: Word32
+  , arriving :: T.Text
+  , from :: Word32
+  , suppressed :: Maybe Word32
+  -- ^ Ignores the table's routes with a prefix this long or shorter: 0 leaves its default route out.
+  }
+  deriving stock (Eq, Show)
+
+rule :: Rule -> ByteString.ByteString
+rule each =
+  build (Builder.word8 2 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 1 <> Builder.word32LE 0)
+    <> encodeAttributes ([stringAttribute 3 each.arriving, word32Attribute 6 each.priority, word32Attribute 15 each.from] <> foldMap (pure . word32Attribute 14) each.suppressed)
+
+-- | An IPv4 default route out of an interface, in a table of its own.
+tableRoute :: Word32 -> Word32 -> ByteString.ByteString
+tableRoute table index =
+  build (Builder.word8 2 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 3 <> Builder.word8 253 <> Builder.word8 1 <> Builder.word32LE 0)
+    <> encodeAttributes [word32Attribute 15 table, word32Attribute 4 index]
 
 deleteLink :: Word32 -> ByteString.ByteString
 deleteLink index = linkHeader index 0 0

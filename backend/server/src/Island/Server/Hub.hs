@@ -28,6 +28,7 @@ import Island.Core.Roster (Admitted (..), Roster (..), admissible)
 import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..))
 import Island.Server.DrainFiles (drainPublic, watchDrain)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
+import Island.Server.Exits (carryExit)
 import Island.Server.Lock (LockPrivate)
 import Island.Server.Pairs (publicFile, updatePairs)
 import Island.Server.Random (Random (..), systemRandom)
@@ -108,6 +109,8 @@ reconcile hub members = do
             hub.wg.setPeer interface Wanted{publicKey = member.publicKey, address = member.address, presharedKey = key} >>= report
       for_ [state.publicKey | state <- states, Set.notMember state.publicKey fixed, Set.notMember state.publicKey wanted] (hub.wg.removePeer interface >=> report)
       when (any (`Set.notMember` wanted) (Map.keys kept)) (updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.filterWithKey (\key _ -> Set.member key wanted)))
+  -- The host may have set the exit's peer afresh, without the routes the agent gave it.
+  carryExit hub.journal hub.config
   publicFile hub.config.names (T.unlines [member.address <> " " <> name <> "." <> hub.config.domain | member <- members, name <- rights [admissible hub.trust.policy member]])
   for_ hub.config.drain \drain -> publicFile drain.members (membersText [(member.publicKey, name) | member <- members, name <- rights [admissible hub.trust.policy member]])
   hub.journal.write ("the hub holds " <> T.pack (show (length members)) <> " members")
