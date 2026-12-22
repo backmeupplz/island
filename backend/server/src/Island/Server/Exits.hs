@@ -5,9 +5,9 @@ module Island.Server.Exits
   , keepCarrying
   ) where
 
-import Control.Monad (void, when)
+import Control.Monad (mfilter, void, when)
 import Data.Either.Extra (mapLeft)
-import Data.Foldable (fold, for_, traverse_)
+import Data.Foldable (find, fold, for_, traverse_)
 import Data.List.Extra (zipWithFrom)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
@@ -62,8 +62,8 @@ carryExit journal config =
   subnet = uncurry islandWith island
   internet = internetBut [subnet]
   carried = carriedExit config.hubAddress (fold config.exits)
-  own = any ((== config.hubAddress) . (.address)) carried
-  machine = carried >>= \exit -> Map.lookup exit.address (Map.fromList [(declared.address, declared) | declared <- config.machines, not own])
+  own = isJust carried && null machine
+  machine = mfilter ((/= config.hubAddress) . (.address)) carried >>= \exit -> find ((== exit.address) . (.address)) config.machines
   offered host = host{refused = mapMaybe parseAddress (Map.elems (Map.withoutKeys (fold config.limited) (Set.fromList (fold (carried >>= (.limited)))))), masquerades = own, sheltered = False}
   resolver = filter (not . within subnet . (.address)) [islandWith text 32 | text <- foldMap (foldMap pure . (.resolver)) carried]
   -- What the hub routes itself stays its own, but for the exit's resolver: only its default route gives way to the exit.
