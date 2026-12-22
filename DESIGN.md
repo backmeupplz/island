@@ -169,10 +169,11 @@ first machine in the list. It signs that into the offer (`through_hub`); a
 member reaches any other machine's exit on a direct link alone.
 
 For a machine's exit the hub allows its peer every address but the island's,
-so an exit never speaks for an island address, and adds two routing rules at
+so an exit never speaks for an island address, and adds three routing rules at
 priority 7400 for what arrives on the island's interface: the main table
 without its default route, then table 7400, which holds one default route
-back out of that interface. The hub's own traffic meets neither. An exit that
+back out of that interface. A third makes the rest unreachable, for when
+that route is gone. The hub's own traffic meets none of them. An exit that
 does not answer leaves members without internet, and never sends them out of
 the hub instead.
 
@@ -183,7 +184,8 @@ the host does not translate already, so ports the host publishes and what a
 container answers stay as they were. It drops what is bound for a private,
 shared or link-local address, except the exit's resolver, and on the hub
 everything from a limited member the exit does not name; a machine's own
-exit masquerades the rest. The NixOS module allows IPv4 forwarding, and
+exit masquerades the rest, and drops what others on its network send towards
+the island through it, which the hub would now take. The NixOS module allows IPv4 forwarding, and
 loosens the reverse-path check on a hub that forwards to a machine, where
 answers from the internet arrive on the island's interface. On another
 system the host has to allow both, and a firewall that drops forwarded

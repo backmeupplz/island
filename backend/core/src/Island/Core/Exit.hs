@@ -35,6 +35,8 @@ data Forwarding = Forwarding
   -- ^ The one private address the exit opens.
   , masquerades :: Bool
   -- ^ Whether the traffic leaves here, rather than at a machine the hub forwards it to.
+  , sheltered :: Bool
+  -- ^ Whether nobody else reaches members through here: from a machine's exit the hub takes any address but the island's.
   }
   deriving stock (Eq, Show)
 
@@ -42,7 +44,7 @@ forwardingBatch :: Word32 -> Maybe Forwarding -> [Message]
 forwardingBatch first = tableBatch first "island-exit" . foldMap installed
  where
   installed host =
-    [ Chain{name = "forward", kind = "filter", hook = forward, level = 0, rules = fmap ((arriving host <> outward host) <>) (refusals host)}
+    [ Chain{name = "forward", kind = "filter", hook = forward, level = 0, rules = fmap ((arriving host <> outward host) <>) (refusals host) <> [unasked host | host.sheltered]}
     ]
       <> [ Chain{name = "leaving", kind = "nat", hook = postrouting, level = 100, rules = [[outputInterface, unequal (interfaceName host.interface)] <> outward host <> [masquerade]]}
          | host.masquerades
@@ -53,6 +55,10 @@ forwardingBatch first = tableBatch first "island-exit" . foldMap installed
       <> inside unequal host.island
       <> translation
       <> [equal (ByteString.replicate 4 0)]
+  unasked host =
+    [inputInterface, unequal (interfaceName host.interface), outputInterface, equal (interfaceName host.interface)]
+      <> translation
+      <> [equal (ByteString.replicate 4 0), drop']
   refusals host =
     [[source, equal (bytesOf address), drop'] | address <- host.refused]
       <> [foldMap (\address -> [destination, unequal (bytesOf address)]) host.resolver <> [destination] <> inside equal range <> [drop'] | range <- sharedRanges]

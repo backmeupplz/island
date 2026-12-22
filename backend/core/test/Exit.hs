@@ -48,11 +48,13 @@ prop_what_an_exit_forwards_is_one_transaction = withTests 1 $ property do
           , refused = [Address 0x0a140012]
           , resolver = Just (Address 0xc0a80105)
           , masquerades
+          , sheltered = False
           }
       installed = forwardingBatch 1 (Just (host True))
   -- One limited member and the five ranges refused, then the masquerade in a chain of its own.
   fmap (.kind) installed === [0x10, 0xa00, 0xa02, 0xa00, 0xa03, 0xa03] <> replicate 7 0xa06 <> [0x11]
   fmap (.kind) (forwardingBatch 1 (Just (host False))) === [0x10, 0xa00, 0xa02, 0xa00, 0xa03] <> replicate 6 0xa06 <> [0x11]
+  length (forwardingBatch 1 (Just (host True){sheltered = True})) === length installed + 1
   fmap (.kind) (forwardingBatch 1 Nothing) === [0x10, 0xa00, 0xa02, 0x11]
   decodeMessages (foldMap encodeMessage installed) === Right installed
 
