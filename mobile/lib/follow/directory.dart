@@ -1,10 +1,12 @@
 import "dart:collection";
 import "dart:convert";
+import "dart:io";
 import "dart:typed_data";
 
 import "package:fixnum/fixnum.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/exit.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/model/served.dart";
@@ -118,6 +120,19 @@ extension SignedDirectoryCheck on SignedDirectory {
                 ),
             ]
           : null,
+      exits: fromHome
+          ? [
+              for (final exit in listed.exits)
+                if (exit.address != at.edgeAddress && at.inSubnet(exit.address))
+                  OfferedExit(
+                    address: exit.address,
+                    name: exit.name,
+                    resolver:
+                        InternetAddress.tryParse(exit.resolver)?.address ?? "",
+                    throughHome: exit.throughHub,
+                  ),
+            ]
+          : null,
       rosterVersion: listed.rosterVersion,
       rosterDigest: listed.rosterDigest,
       at: now,
@@ -135,6 +150,7 @@ typedef Located = ({
   DateTime? hubListedAt,
   Map<String, int>? homeHeard,
   List<Served>? services,
+  List<OfferedExit>? exits,
   Int64 rosterVersion,
   List<int> rosterDigest,
   DateTime at,

@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_foreground_task/flutter_foreground_task.dart";
 import "package:island/app/name.dart";
 import "package:island/follow/follower.dart";
@@ -9,6 +10,7 @@ import "package:island/follow/local.dart";
 import "package:island/follow/streams.dart";
 import "package:island/follow/task.dart";
 import "package:island/follow/wake.dart";
+import "package:island/island/model/exit.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/status.dart";
 import "package:island/island/store/sampler.dart";
@@ -19,6 +21,7 @@ import "package:island_tunnel/island_tunnel.dart";
 const followAsked = Event<void>(debugLabel: "followAsked");
 const followStopped = Event<void>(debugLabel: "followStopped");
 const leaveAsked = Event<void>(debugLabel: "leaveAsked");
+const exitChosen = Event<ChosenExit?>(debugLabel: "exitChosen");
 const statusReceived = Event<Object>(debugLabel: "statusReceived");
 const statusAsked = Event<void>(debugLabel: "statusAsked");
 const systemAsked = Event<void>(debugLabel: "systemAsked");
@@ -129,6 +132,19 @@ final following = Store<Status>.accum((ctx) {
         FlutterForegroundTask.sendDataToTask(Status.asked);
       }
     }, concurrency: Concurrency.drop)
+    ..on(exitChosen, (exit) async* {
+      final at = ctx.read(deployment);
+      // Asked before the names go to the exit, so the edge stays reachable.
+      final edge = exit == null || at == null
+          ? const IListConst<String>([])
+          : await edgeAddresses(at);
+      await keeper(ctx)
+          .keepExit(edge.isEmpty ? exit : exit?.copyWith(edge: edge));
+      exitAsked(ctx);
+      if (!inProcess) {
+        FlutterForegroundTask.sendDataToTask(Status.exitKept);
+      }
+    }, concurrency: Concurrency.queue)
     ..on(statusReceived, (data) async* {
       if (on) {
         yield Status.fromMessage(data);

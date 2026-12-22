@@ -2,6 +2,7 @@ import "dart:convert";
 
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
+import "package:island/island/model/exit.dart";
 import "package:island/island/model/heard.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/plan.dart";
@@ -84,6 +85,10 @@ sealed class Status with _$Status {
     @Default(IListConst<FellowStatus>([])) IList<FellowStatus> fellows,
     @Default(IMapConst<String, int>({})) IMap<String, int> homeHeard,
     @Default(IListConst<Served>([])) IList<Served> services,
+    @Default(IListConst<OfferedExit>([])) IList<OfferedExit> exits,
+    ChosenExit? exit,
+    @Default(false) bool exitDirect,
+    String? exitTrouble,
     String? hubName,
     String? failure,
     String? pairing,
@@ -97,6 +102,8 @@ sealed class Status with _$Status {
   static const savedAs = "status";
 
   static const asked = "status";
+
+  static const exitKept = "exit";
 
   factory Status.saved(String text) {
     final Object? decoded;
@@ -142,6 +149,22 @@ sealed class Status with _$Status {
             listed.map(Served.fromMessage).nonNulls.toIList(),
           _ => const IListConst<Served>([]),
         },
+        exits: switch (message["exits"]) {
+          final List<Object?> listed =>
+            listed
+                .whereType<Map<Object?, Object?>>()
+                .map((each) => OfferedExit.fromJson(each.cast()))
+                .toIList(),
+          _ => const IListConst<OfferedExit>([]),
+        },
+        exit: switch (message["exit"]) {
+          final String kept => ChosenExit.fromJson(
+            jsonDecode(kept) as Map<String, Object?>,
+          ),
+          _ => null,
+        },
+        exitDirect: message["exitDirect"] == true,
+        exitTrouble: message["exitTrouble"] as String?,
       ),
     _ => const Status.stopped(),
   };
@@ -168,6 +191,10 @@ extension PlanMessage on Plan {
     "retryAt": restart.retryAt,
     "homeHeard": homeHeard.unlock,
     "services": [for (final service in services) service.message],
+    "exits": [for (final each in exits ?? const <OfferedExit>[]) each.toJson()],
+    "exit": exit == null ? null : jsonEncode(exit),
+    "exitDirect": exit != null && exitCarrier != exitAlone,
+    "exitTrouble": exitTrouble,
     "fellows": [
       for (final fellow in neighbours)
         FellowStatus(

@@ -93,6 +93,7 @@ void main() {
     hubCandidates: null,
     hubListedAt: null,
     homeHeard: null,
+    exits: null,
     services: null,
     hubName: null,
     rosterVersion: Int64(2),

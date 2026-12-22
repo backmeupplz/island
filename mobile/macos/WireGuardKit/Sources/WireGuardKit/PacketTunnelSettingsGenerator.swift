@@ -142,6 +142,12 @@ class PacketTunnelSettingsGenerator {
                 ipv6Routes.append(NEIPv6Route(destinationAddress: "\(addressRange.address)", networkPrefixLength: NSNumber(value: min(120, addressRange.networkPrefixLength))))
             }
         }
+        /* The system takes no IPv6 route into a tunnel without an IPv6
+         * address, and what an exit's ::/0 does not take in goes around it.
+         */
+        if ipv6Routes.isEmpty, tunnelConfiguration.peers.contains(where: { $0.allowedIPs.contains { $0.address is IPv6Address } }) {
+            ipv6Routes.append(NEIPv6Route(destinationAddress: "fd69:736c:616e:64::1", networkPrefixLength: 120))
+        }
         return (ipv4Routes, ipv6Routes)
     }
 

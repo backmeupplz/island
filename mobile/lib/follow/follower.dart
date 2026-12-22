@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:convert";
+import "dart:io";
 import "dart:math";
 
 import "package:caffeine/caffeine.dart";
@@ -16,6 +17,7 @@ import "package:island/island/edge.dart";
 import "package:island/island/keeper.dart";
 import "package:island/island/model/applied.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/exit.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/kept_hub.dart";
 import "package:island/island/model/network.dart";
@@ -323,6 +325,72 @@ final savedHubCandidates = Store<KeptHub?>.accum((ctx) {
   return null;
 }, debugLabel: "savedHubCandidates");
 
+const exitAsked = Event<void>(debugLabel: "exitAsked");
+const edgeLooked = Event<void>(debugLabel: "edgeLooked");
+
+/// Where the edge answers in public, the version 4 addresses first; none when
+/// nobody answers for its name now.
+Future<IList<String>> edgeAddresses(Deployment at) async {
+  try {
+    final found = await InternetAddress.lookup(at.host)
+        .timeout(const Duration(seconds: 5));
+    return [
+      for (final type in [InternetAddressType.IPv4, InternetAddressType.IPv6])
+        for (final each in found)
+          if (each.type == type) each.address,
+    ].lock;
+  } on Exception {
+    return const IListConst([]);
+  }
+}
+
+/// The exit the owner chose. Until it is read there is no plan: a tunnel that
+/// came up before it would send the internet out of the network the device is
+/// on.
+final chosenExit = Store<({bool known, ChosenExit? exit})>.accum((ctx) {
+  ctx
+    ..on(exitAsked, (_) async* {
+      try {
+        yield (known: true, exit: await keeper(ctx).exit());
+      } on Object catch (error) {
+        note(
+          ctx,
+          "follow",
+          "the chosen exit cannot be read, so the tunnel stays as it is: "
+              "${described(error)}",
+          error: true,
+        );
+      }
+    }, concurrency: Concurrency.restart)
+    ..on(held, (_) async* {
+      exitAsked(ctx);
+    })
+    ..on(deployment, (_) async* {
+      edgeLooked(ctx);
+    })
+    ..on(tunnelStarted, (_) async* {
+      edgeLooked(ctx);
+    })
+    ..on(networkChanged, (_) async* {
+      edgeLooked(ctx);
+    })
+    ..on(edgeLooked, (_) async* {
+      final at = ctx.read(deployment);
+      if (at == null || ctx.current.exit == null) {
+        return;
+      }
+      final edge = await edgeAddresses(at);
+      if (ctx.current.exit case final ChosenExit exit
+          when edge.isNotEmpty && edge != exit.edge) {
+        final next = exit.copyWith(edge: edge);
+        await keeper(ctx).keepExit(next);
+        yield (known: true, exit: next);
+      }
+    }, concurrency: Concurrency.restart);
+  exitAsked(ctx);
+  return (known: false, exit: null);
+}, debugLabel: "chosenExit");
+
 const ownKeyAsked = Event<String>(debugLabel: "ownKeyAsked");
 
 final ownKey = Store<String?>.accum((ctx) {
@@ -351,27 +419,35 @@ final approved = Store<bool>.derive((ctx) {
 }, debugLabel: "approved");
 
 final plan = Store<Plan?>.accum((ctx) {
-  Plan? fresh() =>
-      (switch ((held(ctx), ctx.read(deployment))) {
-            (
-              HeldMember(:final privateKey, :final membership),
-              final Deployment at,
-            ) =>
-              switch ((membership.plan(privateKey, at), ctx.read(savedHub))) {
-                (final Plan planned, final String endpoint) => planned.movedHub(
-                  endpoint,
-                ),
-                (final planned, _) => planned,
-              },
-            _ => null,
-          })
-          ?.copyWith(start: startedAfresh())
-          .cameUp(DateTime.now())
-          .remembered(ctx.read(savedHubCandidates));
+  Plan? fresh() => !ctx.read(chosenExit).known
+      ? null
+      : (switch ((held(ctx), ctx.read(deployment))) {
+              (
+                HeldMember(:final privateKey, :final membership),
+                final Deployment at,
+              ) =>
+                switch ((membership.plan(privateKey, at), ctx.read(savedHub))) {
+                  (final Plan planned, final String endpoint) =>
+                    planned.movedHub(endpoint),
+                  (final planned, _) => planned,
+                },
+              _ => null,
+            })
+            ?.copyWith(start: startedAfresh(), exit: ctx.read(chosenExit).exit)
+            .cameUp(DateTime.now())
+            .remembered(ctx.read(savedHubCandidates));
   IList<String>? reported;
   ctx
     ..on(held, (_) async* {
       yield fresh();
+    })
+    ..on(chosenExit, (chosen) async* {
+      yield switch (ctx.current) {
+        final Plan current when chosen.known => current.copyWith(
+          exit: chosen.exit,
+        ),
+        _ => fresh(),
+      };
     })
     ..on(deployment, (at) async* {
       yield switch ((ctx.current, at)) {
@@ -751,7 +827,11 @@ final applied = Store<Applied>.accum((ctx) {
 
   Stream<Applied> restartNow(String reason) async* {
     note(ctx, "watchdog", "restarting the tunnel: $reason");
-    await tunnel(ctx).down();
+    // With an exit on, the tunnel is given its configuration again where it
+    // stands: taken down, it would let the internet out around the exit.
+    if (ctx.read(plan)?.exit == null) {
+      await tunnel(ctx).down();
+    }
     if (!ctx.read(active)) {
       note(ctx, "watchdog", "island was turned off meanwhile: not starting");
       yield const Applied();

@@ -1,10 +1,13 @@
-import "dart:io";
+import "dart:io" hide exit;
 
+import "package:collection/collection.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
 import "package:island/follow/directory.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/exit.dart";
+import "package:island/island/model/heard.dart";
 import "package:island/island/model/kept_hub.dart";
 import "package:island/island/model/ladder.dart";
 import "package:island/island/model/served.dart";
@@ -82,6 +85,8 @@ abstract class Plan with _$Plan {
     @Default(IMapConst<String, int>({})) IMap<String, int> heard,
     @Default(IMapConst<String, int>({})) IMap<String, int> homeHeard,
     @Default(IListConst<Served>([])) IList<Served> services,
+    IList<OfferedExit>? exits,
+    ChosenExit? exit,
     String? hubName,
     @Default(ISetConst<String>({})) ISet<String> listed,
     @Default(false) bool listedFresh,
@@ -245,6 +250,85 @@ abstract class Plan with _$Plan {
     _ => this,
   };
 
+  String get _edgeAddress => edge.allowedIps.first.split("/").first;
+
+  /// The chosen exit as home offers it now, or as it last did before this
+  /// device heard from home; null when home no longer offers it.
+  OfferedExit? get exitOffered => switch ((exit, exits)) {
+    (null, _) => null,
+    (ChosenExit(:final offered), null) => offered,
+    (ChosenExit(:final offered), final IList<OfferedExit> listed) =>
+      listed.firstWhereOrNull(
+        (each) =>
+            each.address == offered.address && each.address != _edgeAddress,
+      ),
+  };
+
+  /// The peer that carries the internet to the chosen exit: the exit itself
+  /// on a fresh direct link, home when it is the exit or forwards to it, and
+  /// otherwise the peer that leads nowhere.
+  String get exitCarrier =>
+      neighbours
+          .firstWhereOrNull(
+            (fellow) =>
+                fellow.machine &&
+                fellow.address == exitOffered?.address &&
+                direct.contains(fellow.publicKey) &&
+                paired.contains(fellow),
+          )
+          ?.publicKey ??
+      exitAlone;
+
+  /// The one that does with every direct link dropped.
+  String get exitAlone => switch (exitOffered) {
+    OfferedExit(:final address, :final throughHome)
+        when throughHome || address == dns =>
+      hub.publicKey,
+    _ => ChosenExit.nowhere,
+  };
+
+  String get resolver => switch (exitOffered ?? exit?.offered) {
+    OfferedExit(:final resolver) when resolver.isNotEmpty => resolver,
+    _ => dns,
+  };
+
+  /// Why nothing gets out to the internet, null while it does.
+  String? get exitTrouble {
+    final name = exit?.offered.name;
+    if (name == null) {
+      return null;
+    }
+    final offered = exitOffered;
+    if (offered == null) {
+      return "home no longer offers $name to this device.";
+    }
+    if (exitCarrier == ChosenExit.nowhere) {
+      return "$name is reached only on a direct link, and there is none now.";
+    }
+    if (exitCarrier != hub.publicKey) {
+      return null;
+    }
+    if (!hubFresh) {
+      return "home does not answer.";
+    }
+    final machine = neighbours.firstWhereOrNull(
+      (fellow) => fellow.address == offered.address,
+    );
+    return machine == null || (homeHeard[machine.publicKey] ?? 0).fresh
+        ? null
+        : "$name does not answer home.";
+  }
+
+  /// The edge by its address while an exit is on: its name would be asked of
+  /// a resolver inside the tunnel this peer helps bring up.
+  String? get _edgeReach => switch ((exit?.edge.firstOrNull, edge.endpoint)) {
+    (final String address, final String endpoint) => endpointOf(
+      address,
+      int.parse(endpoint.split(":").last),
+    ),
+    (_, final endpoint) => endpoint,
+  };
+
   int get listenPort => 51820 + (int.tryParse(address.split(".").last) ?? 0);
 
   ISet<String> startedAgain(Located seen) => {
@@ -361,6 +445,7 @@ abstract class Plan with _$Plan {
           locatedAt: seen.at,
           homeHeard: seen.homeHeard?.lock ?? homeHeard,
           services: seen.services?.lock ?? services,
+          exits: seen.exits?.lock ?? exits,
           hubName: seen.hubName ?? hubName,
           hubLocals: seen.hubCandidates?.toIList() ?? hubLocals,
           hubListedAt: seen.hubCandidates == null
@@ -576,31 +661,52 @@ abstract class Plan with _$Plan {
       millis > 0 &&
       now.difference(DateTime.fromMillisecondsSinceEpoch(millis)) < freshFor;
 
-  String get config => [
-    "[Interface]",
-    "PrivateKey = $privateKey",
-    "Address = $address/$prefix",
-    "ListenPort = $listenPort",
-    if (dns.isNotEmpty) "DNS = $dns",
-    ..._peer(hub.publicKey, hub.presharedKey, hub.allowedIps, hubReach, 25),
-    ..._peer(
-      edge.publicKey,
-      edge.presharedKey,
-      edge.allowedIps,
-      edge.endpoint,
-      25,
-    ),
-    for (final neighbour in paired)
+  String get config {
+    final internet =
+        exit
+            ?.internet(resolver)
+            .where((net) => !hub.allowedIps.any((own) => own.covers(net))) ??
+        const <String>[];
+    final carrier = exit == null ? null : exitCarrier;
+    IList<String> with_(String key, IList<String> own) =>
+        key == carrier ? own.addAll(internet) : own;
+    return [
+      "[Interface]",
+      "PrivateKey = $privateKey",
+      "Address = $address/$prefix",
+      "ListenPort = $listenPort",
+      if (resolver.isNotEmpty) "DNS = $resolver",
+      // A comment to every reader but the tunnel: who carries the internet,
+      // and who does once the tunnel drops its neighbours.
+      if (carrier != null) "# Exit = $carrier, $exitAlone",
       ..._peer(
-        neighbour.publicKey,
-        neighbour.presharedKey,
-        direct.contains(neighbour.publicKey)
-            ? IList(["${neighbour.address}/32"])
-            : const IListConst([]),
-        neighbour.reach,
+        hub.publicKey,
+        hub.presharedKey,
+        with_(hub.publicKey, hub.allowedIps),
+        hubReach,
         25,
       ),
-  ].join("\n");
+      ..._peer(
+        edge.publicKey,
+        edge.presharedKey,
+        edge.allowedIps,
+        _edgeReach,
+        25,
+      ),
+      for (final neighbour in paired)
+        ..._peer(
+          neighbour.publicKey,
+          neighbour.presharedKey,
+          direct.contains(neighbour.publicKey)
+              ? with_(neighbour.publicKey, IList(["${neighbour.address}/32"]))
+              : const IListConst([]),
+          neighbour.reach,
+          25,
+        ),
+      if (carrier == ChosenExit.nowhere)
+        ..._peer(ChosenExit.nowhere, "", internet.toIList(), null, 25),
+    ].join("\n");
+  }
 
   static List<String> _peer(
     String key,
@@ -688,6 +794,18 @@ extension PlanChanges on Plan {
     final said = [
       if (before.privateKey != privateKey) "own key changed",
       if (before.address != address) "address now $address",
+      if (before.exit != exit ||
+          (exit != null && before.exitCarrier != exitCarrier))
+        switch (exit) {
+          null => "the internet goes out of this device's own network",
+          ChosenExit(:final offered) =>
+            "the internet through the exit ${offered.name}, carried by "
+                "${exitCarrier == ChosenExit.nowhere
+                    ? "nobody"
+                    : exitCarrier == hub.publicKey
+                    ? "home"
+                    : "a direct link"}",
+        },
       if (before.hub.presharedKey != hub.presharedKey) "home's key changed",
       if (before.edge.presharedKey != edge.presharedKey)
         "the edge's key rotated",
@@ -758,5 +876,7 @@ extension NeighbourFellow on Neighbour {
 }
 
 extension on String {
+  bool covers(String net) => ChosenExit.holds(this, net);
+
   String? get nonEmpty => isEmpty ? null : this;
 }

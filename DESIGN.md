@@ -390,6 +390,13 @@ Pure core first, tested on its own:
   - opening the app shows the last status the tunnel's task saved and asks it
     for a fresh one, again whenever the app comes back to the foreground;
   - turn on and turn off;
+  - where the internet goes out, shown only when home offers this device an
+    exit or one is chosen: the network the device is on, or one of the exits
+    by name, and with one chosen a switch that keeps the local network
+    reachable. The chosen exit says `Direct` or `Via home`. When nothing
+    gets out the screen says "No internet" with the reason in plain words:
+    home no longer offers the exit, it is reached only on a direct link and
+    there is none, home does not answer, or the exit does not answer home;
   - **Add a device**, for full members: the QR code, its four digits and
     Copy invite;
   - **Join**: scan or paste an invitation, or four digits on a device that
@@ -442,6 +449,35 @@ Pure core first, tested on its own:
     holding a watching connection counts as speaking to the helper.
 
   Nothing of WireGuard is reimplemented.
+- **An exit** is one more thing the configuration says, so every platform
+  applies it with its peers at once. The peer that carries it (the exit on a
+  fresh direct link, otherwise home when it is the exit or forwards to it)
+  is allowed everything but the edge's public addresses and, with the local
+  network kept reachable, its private, link-local and multicast ranges; the
+  resolver is the exit's, or home's. The choice is kept with the membership
+  and read before there is a configuration at all, so no start sends
+  anything around it, and only the owner takes it back.
+  - An exit nobody can carry at the moment belongs to a peer that leads
+    nowhere: its public key is the SHA-256 of `island/v1 nowhere`, so nobody
+    has the private one, and it has no endpoint. The device has no internet
+    then, and never falls back to its own network.
+  - One comment in the `[Interface]` section, `# Exit = <key>, <key>`, tells
+    the tunnel who carries the internet, and who does once it drops its
+    neighbours because the app is silent: home, or nobody. With that line
+    names are never handed back to the network's resolvers, not even while
+    home is silent, and the watchdog sets the tunnel again without taking it
+    down.
+  - The edge is reached by its address, looked up when the exit is chosen
+    and again when the tunnel starts or the network changes: its name would
+    be asked of a resolver the tunnel has yet to reach.
+  - Android routes both families into the tunnel. A tunnel the system stops,
+    or one it sets up afresh because its routes changed, lets the internet
+    out meanwhile; "Block connections without VPN" in the system's settings
+    closes that. macOS enforces the tunnel's routes over any the network
+    hands out, which it reads only when a tunnel starts, so choosing an exit
+    or none starts it again, and an IPv6 address of the tunnel's own makes
+    it take IPv6 in. The Linux helper keeps the rules of the command-line
+    member until an exit is taken back or the tunnel is turned off.
 - **The push:**
   - While connected, the app holds the `WatchMembers` stream: in a foreground
     service on Android; in the app itself on macOS and Linux, so there
@@ -900,6 +936,11 @@ apps not allowed, or OpenSSH not installed.
   with `--lan`, and IPv6 never goes around. An exit that falls silent, a
   stopped command and an exit nobody offers each leave no internet, and
   starting without `--exit` gives back the device's own.
+- **Dart, an exit:** which peer a configuration lets carry the internet for
+  home, a direct link, and nobody; that nothing but the edge's address and,
+  when asked, the local network stays outside, in both families; that the
+  choice is kept and leaves with the island; and that the screen says why
+  there is no internet.
 - **Dart, the chain:** a fresh device whose pins predate a change to the
   lock keys refuses the roster that admits it when heard alone, and is
   approved once it hears the chain from its pins.

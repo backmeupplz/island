@@ -69,6 +69,8 @@ class FollowTask extends TaskHandler {
     if (data == Status.asked) {
       sampleAsked(_scope);
       unawaited(_report());
+    } else if (data == Status.exitKept) {
+      exitAsked(_scope);
     }
   }
 

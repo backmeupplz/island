@@ -417,10 +417,12 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         migrated = !left
     }
 
-    private func saved(_ manager: NETunnelProviderManager) async -> NETunnelProviderManager? {
+    private func saved(_ manager: NETunnelProviderManager, exit: Bool) async -> NETunnelProviderManager? {
         let configured = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         configured.providerBundleIdentifier = Self.extensionIdentifier
         configured.serverAddress = Self.appName
+        // With an exit on, its routes win over any the network hands out.
+        configured.enforceRoutes = exit
         configured.providerConfiguration = configured.providerConfiguration?.filter { $0.key != "config" }
         manager.protocolConfiguration = configured
         manager.localizedDescription = Self.appName
@@ -434,7 +436,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
-    private func manager(save: Bool) async -> NETunnelProviderManager? {
+    private func manager(save: Bool, exit: Bool = false) async -> NETunnelProviderManager? {
         guard await Activation.shared.ready() else {
             return nil
         }
@@ -442,18 +444,27 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         if let found = await existing(), !save {
             return found
         }
-        return await saved(await existing() ?? NETunnelProviderManager())
+        return await saved(await existing() ?? NETunnelProviderManager(), exit: exit)
     }
 
     private func apply(_ text: String, edge: String?) async -> Any? {
         let edgeStored = TunnelKeychain.store(edge, account: "edge")
         let configStored = TunnelKeychain.store(text)
+        let exit = text.contains("\n# Exit = ")
         let stored = configStored == errSecSuccess ? edgeStored : configStored
         if stored != errSecSuccess {
             IslandLog.record(.tunnel, "the tunnel keys could not be kept in the shared keychain: \(stored)", error: true)
         }
         if let found = await existing(), let session = found.connection as? NETunnelProviderSession {
             await Self.leaving([.connecting, .reasserting], of: session, within: 10)
+            // The system reads whether routes are enforced when the tunnel
+            // starts, so choosing an exit or none starts it again.
+            let enforced = (found.protocolConfiguration as? NETunnelProviderProtocol)?.enforceRoutes ?? false
+            if session.status == .connected, enforced != exit {
+                IslandLog.record(.tunnel, "starting the tunnel again \(exit ? "with its routes enforced, for the exit" : "without an exit")")
+                session.stopTunnel()
+                await Self.leaving([.connected, .disconnecting], of: session, within: 10)
+            }
             if session.status == .connected {
                 let config = Data(text.utf8)
                 do {
@@ -470,7 +481,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             IslandLog.record(.follow, "not starting the tunnel: the owner turned island off")
             return false
         }
-        guard let manager = await manager(save: true),
+        guard let manager = await manager(save: true, exit: exit),
               let session = manager.connection as? NETunnelProviderSession
         else {
             if case .failed(let reason, let detail) = Activation.shared.phase {

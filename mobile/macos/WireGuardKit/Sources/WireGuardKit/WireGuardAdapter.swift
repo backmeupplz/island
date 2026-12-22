@@ -179,8 +179,9 @@ public class WireGuardAdapter {
     /// Start the tunnel tunnel.
     /// - Parameters:
     ///   - tunnelConfiguration: tunnel configuration.
+    ///   - homeDNS: whether names are asked of the tunnel's resolver from the start.
     ///   - completionHandler: completion handler.
-    public func start(tunnelConfiguration: TunnelConfiguration, completionHandler: @escaping (WireGuardAdapterError?) -> Void) {
+    public func start(tunnelConfiguration: TunnelConfiguration, homeDNS: Bool = false, completionHandler: @escaping (WireGuardAdapterError?) -> Void) {
         workQueue.async {
             guard case .stopped = self.state else {
                 completionHandler(.invalidState)
@@ -195,8 +196,8 @@ public class WireGuardAdapter {
 
             do {
                 let settingsGenerator = try self.makeSettingsGenerator(with: tunnelConfiguration)
-                self.homeDNS = false
-                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: false))
+                self.homeDNS = homeDNS
+                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: homeDNS))
 
                 let (wgConfig, resolutionResults) = settingsGenerator.uapiConfiguration()
                 self.logEndpointResolutionResults(resolutionResults)
@@ -245,8 +246,9 @@ public class WireGuardAdapter {
     /// Update runtime configuration.
     /// - Parameters:
     ///   - tunnelConfiguration: tunnel configuration.
+    ///   - homeDNS: whether names are asked of the tunnel's resolver.
     ///   - completionHandler: completion handler.
-    public func update(tunnelConfiguration: TunnelConfiguration, completionHandler: @escaping (WireGuardAdapterError?) -> Void) {
+    public func update(tunnelConfiguration: TunnelConfiguration, homeDNS: Bool, completionHandler: @escaping (WireGuardAdapterError?) -> Void) {
         workQueue.async {
             if case .stopped = self.state {
                 completionHandler(.invalidState)
@@ -263,7 +265,8 @@ public class WireGuardAdapter {
 
             do {
                 let settingsGenerator = try self.makeSettingsGenerator(with: tunnelConfiguration)
-                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: self.homeDNS))
+                try self.setNetworkSettings(settingsGenerator.generateNetworkSettings(dns: homeDNS))
+                self.homeDNS = homeDNS
 
                 switch self.state {
                 case .started(let handle, _):

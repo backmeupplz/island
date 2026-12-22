@@ -5,6 +5,7 @@ import "package:island/app/name.dart";
 import "package:island/app/screen_body.dart";
 import "package:island/follow/follower.dart";
 import "package:island/island/widget/home_status.dart";
+import "package:island/island/widget/internet.dart";
 import "package:island/island/widget/island_list.dart";
 import "package:island/members/store/lock.dart";
 import "package:island/members/store/members.dart";
@@ -23,6 +24,7 @@ class HomeScreen extends StatelessWidget {
         SizedBox(height: 32),
         HomeStatus(),
         SizedBox(height: 32),
+        Internet(),
         IslandList(),
         SshNotice(),
       ],

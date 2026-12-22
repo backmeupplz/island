@@ -369,6 +369,7 @@ object Island : Tunnel {
     private val ticks = Executors.newSingleThreadScheduledExecutor()
     private var homeDns: Boolean? = null
     private var divertedTo = ""
+    private var exit = false
     private var seen = emptyMap<String, Sampler.Seen>()
     private var agesLogged = 0L
     private const val LOOK_EVERY = 5L
@@ -463,6 +464,12 @@ object Island : Tunnel {
         require(!edge.isNullOrEmpty()) { "the tunnel does not start without the edge's address" }
         val config = Config.parse(text.byteInputStream())
         filterEdge(edge)
+        exit = text.lineSequence().any { it.startsWith("# Exit = ") }
+        // With an exit on, names are never handed to the network's resolvers.
+        if (exit) {
+            wgSetDns("", "")
+            divertedTo = ""
+        }
         val previous = running
         val changes = changes(previous, config, edge)
         if (previous != null && reconfigure(previous, config)) {
@@ -497,6 +504,7 @@ object Island : Tunnel {
         bound = null
         homeDns = null
         divertedTo = ""
+        exit = false
         seen = emptyMap()
         wgSetDns("", "")
         backend!!.setState(this, Tunnel.State.DOWN, null)
@@ -574,9 +582,9 @@ object Island : Tunnel {
             IslandLog.record("tunnel", "handshakes: ${ages.joinToString(", ")}; DNS ${if (homeDns == false) "from the network" else "through home"}")
         }
         val resolver = config.`interface`.dnsServers.firstOrNull() ?: return
-        val home = home(config, resolver) ?: return
+        val home = config.peers.firstOrNull() ?: return
         val at = heard[home.publicKey.toBase64()] ?: 0L
-        val through = Sampler.aliveAt(now, at)
+        val through = exit || Sampler.aliveAt(now, at)
         val servers = if (through) "" else underlyingDns().joinToString(",")
         if (homeDns == through && servers == divertedTo) return
         if (wgSetDns(resolver.hostAddress.orEmpty(), servers) != 0) {
@@ -587,6 +595,7 @@ object Island : Tunnel {
         homeDns = through
         divertedTo = servers
         when {
+            exit && switched -> IslandLog.record("tunnel", "DNS through the exit's resolver")
             through && switched -> IslandLog.record("tunnel", "DNS through home's resolver: home's last handshake ${age(at, now)}")
             !through && servers.isEmpty() -> IslandLog.record("tunnel", "DNS: home is silent (last handshake ${age(at, now)}) and the network names no resolver, so names wait for home")
             !through && switched -> IslandLog.record("tunnel", "DNS from the network's ${servers.split(',').size} resolvers: home's last handshake ${age(at, now)}, island names do not resolve until home is back")
@@ -612,15 +621,8 @@ object Island : Tunnel {
         return true
     }
 
-    private fun home(config: Config, resolver: InetAddress): Peer? =
-        config.peers
-            .mapNotNull { peer -> peer.allowedIps.filter { holds(it, resolver) }.maxOfOrNull { it.mask }?.let { peer to it } }
-            .maxByOrNull { it.second }
-            ?.first
-
     private fun role(peer: Peer, config: Config, edge: String?): String {
-        val resolver = config.`interface`.dnsServers.firstOrNull()
-        if (resolver != null && home(config, resolver)?.publicKey == peer.publicKey) return "home"
+        if (config.peers.firstOrNull()?.publicKey == peer.publicKey) return "home"
         val address = edge?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
         if (address != null && peer.allowedIps.any { it.mask == 32 && holds(it, address) }) return "edge"
         return "neighbour"

@@ -30,6 +30,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var running: TunnelConfiguration?
     private var pending: TunnelConfiguration?
     private var runningText = ""
+    private var exit: WgQuick.Exit?
     private var pendingText = ""
     private var lastHeard = Date()
     private var sampler: DispatchSourceTimer?
@@ -69,16 +70,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(IslandError.badEdge)
             return
         }
-        adapter.start(tunnelConfiguration: configuration) { error in
+        let exit = WgQuick.exit(text)
+        adapter.start(tunnelConfiguration: configuration, homeDNS: exit != nil) { error in
             DispatchQueue.main.async {
                 self.running = error == nil ? configuration : nil
                 self.runningText = error == nil ? text : ""
-                self.homeDNS = false
+                self.exit = exit
+                self.homeDNS = exit != nil
                 self.links = [:]
                 if let error {
                     IslandLog.record(.tunnel, "start failed: \(error)", error: true)
                 } else {
-                    IslandLog.record(.tunnel, "started: \(WgQuick.changes(from: nil, to: configuration, edge: edge)); DNS stays with the network until home answers")
+                    IslandLog.record(.tunnel, "started: \(WgQuick.changes(from: nil, to: configuration, edge: edge)); \(exit == nil ? "DNS stays with the network until home answers" : "the internet and DNS go through the exit")")
                 }
                 completionHandler(error)
                 if error == nil {
@@ -186,13 +189,14 @@ extension PacketTunnelProvider {
     }
 
     private func dropNeighboursIfAlone() {
-        guard !dropping, let running, running.peers.count > 2, Date().timeIntervalSince(lastHeard) > Self.appGone else {
+        guard !dropping, let running, Date().timeIntervalSince(lastHeard) > Self.appGone,
+              let alone = WgQuick.alone(running, exit: exit)
+        else {
             return
         }
-        IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping \(running.peers.count - 2) neighbours")
-        let alone = TunnelConfiguration(name: running.name, interface: running.interface, peers: Array(running.peers.prefix(2)))
+        IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping the neighbours")
         dropping = true
-        update(alone, text: "", why: "neighbours dropped") { self.dropping = false }
+        update(alone, text: "", exit: exit, why: "neighbours dropped") { self.dropping = false }
     }
 
     // Clock 5 of docs/reactive.md, the link chains' one backstop: armed when
@@ -236,7 +240,7 @@ extension PacketTunnelProvider {
             self.backstopSpent = Set(still)
             let why = "\(still.joined(separator: " and ")) silent for ten minutes"
             IslandLog.record(.watchdog, "\(why): setting the whole tunnel again")
-            self.update(running, text: self.runningText, why: why) {}
+            self.update(running, text: self.runningText, exit: self.exit, why: why) {}
         }
         timer.resume()
         backstop = timer
@@ -376,7 +380,8 @@ extension PacketTunnelProvider {
             return
         }
         let at = heard[home.publicKey.hexKey] ?? 0
-        let wanted = WgQuick.alive(at, now: now)
+        // With an exit on, names are never handed back to the network.
+        let wanted = exit != nil || WgQuick.alive(at, now: now)
         guard wanted != homeDNS else {
             return
         }
@@ -408,8 +413,9 @@ extension PacketTunnelProvider {
             return
         }
         let changes = WgQuick.changes(from: running, to: configuration, edge: TunnelKeychain.edgeAddress())
+        let exit = WgQuick.exit(text)
         guard let running, let uapi = WgQuick.peersOnly(from: running, to: configuration) else {
-            update(configuration, text: text, why: changes, done: done)
+            update(configuration, text: text, exit: exit, why: changes, done: done)
             return
         }
         adapter.updatePeers(tunnelConfiguration: configuration, uapi: uapi) { applied in
@@ -417,24 +423,28 @@ extension PacketTunnelProvider {
                 if applied {
                     self.running = configuration
                     self.runningText = text
+                    self.exit = exit
                     IslandLog.record(.tunnel, "applied in place: \(changes)")
                     done()
                 } else {
                     IslandLog.record(.tunnel, "applying in place failed: setting the whole tunnel again", error: true)
-                    self.update(configuration, text: text, why: changes, done: done)
+                    self.update(configuration, text: text, exit: exit, why: changes, done: done)
                 }
             }
         }
     }
 
-    private func update(_ configuration: TunnelConfiguration, text: String, why: String, done: @escaping () -> Void) {
-        adapter.update(tunnelConfiguration: configuration) { error in
+    private func update(_ configuration: TunnelConfiguration, text: String, exit: WgQuick.Exit?, why: String, done: @escaping () -> Void) {
+        let resolving = homeDNS || exit != nil
+        adapter.update(tunnelConfiguration: configuration, homeDNS: resolving) { error in
             DispatchQueue.main.async {
                 if let error {
                     IslandLog.record(.tunnel, "applying the whole tunnel failed: \(error)", error: true)
                 } else {
                     self.running = configuration
                     self.runningText = text
+                    self.exit = exit
+                    self.homeDNS = resolving
                     self.links = [:]
                     self.pendingPeers = Set(configuration.peers.map(\.publicKey.base64Key))
                     IslandLog.record(.tunnel, "applied the whole tunnel, every handshake starts again: \(why)")
@@ -542,6 +552,47 @@ enum TunnelKeychain {
 }
 
 enum WgQuick {
+    /// Who carries the internet to an exit, and who does once the neighbours
+    /// are dropped: home, or the peer that leads nowhere.
+    struct Exit {
+        let carrier: PublicKey
+        let alone: PublicKey
+    }
+
+    static func exit(_ text: String) -> Exit? {
+        let mark = "# Exit = "
+        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix(mark) }) else {
+            return nil
+        }
+        let keys = list(String(line.dropFirst(mark.count))).compactMap(PublicKey.init(base64Key:))
+        return keys.count == 2 ? Exit(carrier: keys[0], alone: keys[1]) : nil
+    }
+
+    /// Home and the edge alone, with what a neighbour carried to an exit moved
+    /// to the one that carries it without neighbours; nil when that is what
+    /// runs already.
+    static func alone(_ running: TunnelConfiguration, exit: Exit?) -> TunnelConfiguration? {
+        var peers = Array(running.peers.prefix(2))
+        if let exit, let carrier = running.peers.first(where: { $0.publicKey == exit.carrier }) {
+            let own = peers.first?.allowedIPs ?? []
+            let internet = carrier.allowedIPs.filter { range in !own.contains { $0.holds(range.address) } }
+            if let kept = peers.firstIndex(where: { $0.publicKey == exit.alone }) {
+                if exit.carrier != exit.alone {
+                    peers[kept].allowedIPs += internet
+                }
+            } else {
+                var nowhere = PeerConfiguration(publicKey: exit.alone)
+                nowhere.allowedIPs = internet
+                peers.append(nowhere)
+            }
+        } else if let exit, let nowhere = running.peers.dropFirst(2).first(where: { $0.publicKey == exit.alone }) {
+            peers.append(nowhere)
+        }
+        return peers.map(\.publicKey) != running.peers.map(\.publicKey)
+            ? TunnelConfiguration(name: running.name, interface: running.interface, peers: peers)
+            : nil
+    }
+
     static func peersOnly(from running: TunnelConfiguration, to wanted: TunnelConfiguration) -> String? {
         guard running.interface == wanted.interface, routes(running) == routes(wanted) else { return nil }
         var lines: [String] = []
@@ -578,12 +629,7 @@ enum WgQuick {
     }
 
     static func home(of configuration: TunnelConfiguration) -> PeerConfiguration? {
-        guard let resolver = configuration.interface.dns.first?.address else {
-            return nil
-        }
-        return configuration.peers
-            .compactMap { peer in peer.allowedIPs.filter { $0.holds(resolver) }.map(\.networkPrefixLength).max().map { (peer, $0) } }
-            .max { $0.1 < $1.1 }?.0
+        configuration.peers.first
     }
 
     static func role(_ peer: PeerConfiguration, in configuration: TunnelConfiguration, edge: String?) -> String {

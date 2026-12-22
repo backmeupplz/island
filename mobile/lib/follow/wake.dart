@@ -31,7 +31,16 @@ class Rejoiner {
         DateTime.now().millisecondsSinceEpoch ~/ 1000,
         _issued,
       );
-      await Edge.rejoin(at, own, edgeBase, _issued);
+      await Edge.rejoin(
+        // By its address while an exit is on: its name would be asked of a
+        // resolver only the tunnel reaches.
+        at.copyWith(
+          host: ctx.read(chosenExit).exit?.edge.firstOrNull ?? at.host,
+        ),
+        own,
+        edgeBase,
+        _issued,
+      );
       edgeRekeyed(ctx, edgeBase);
       edgeRejoined(ctx, edgeBase);
       return true;

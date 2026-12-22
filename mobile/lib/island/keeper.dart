@@ -4,6 +4,7 @@ import "dart:io";
 import "package:flutter/services.dart";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:island/gen/island/v1/island.pb.dart";
+import "package:island/island/model/exit.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/kept_hub.dart";
 import "package:island/logs/model/shipped.dart";
@@ -77,6 +78,7 @@ class Keeper {
   static const _network = "island.network";
   static const _logDrain = "island.log-drain";
   static const _shipped = "island.log-shipped";
+  static const _exit = "island.exit";
 
   Future<Uint8List?> network() async {
     final stored = await store.read(key: _network);
@@ -226,6 +228,17 @@ class Keeper {
   Future<void> keepShipped(Shipped shipped) =>
       store.write(key: _shipped, value: jsonEncode(shipped.toJson()));
 
+  Future<ChosenExit?> exit() async => switch (await store.read(key: _exit)) {
+    final String kept => ChosenExit.fromJson(
+      jsonDecode(kept) as Map<String, Object?>,
+    ),
+    null => null,
+  };
+
+  Future<void> keepExit(ChosenExit? exit) => exit == null
+      ? store.delete(key: _exit)
+      : store.write(key: _exit, value: jsonEncode(exit.toJson()));
+
   Future<String?> pendingEdge() => store.read(key: _pendingEdge);
 
   Future<void> keepPendingEdge(String? key) => key == null
@@ -245,6 +258,7 @@ class Keeper {
     await store.delete(key: _confirmed);
     await store.delete(key: _logDrain);
     await store.delete(key: _shipped);
+    await store.delete(key: _exit);
   }
 
   Future<Membership?> _membership_() async {
