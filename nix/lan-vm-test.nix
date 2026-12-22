@@ -305,7 +305,10 @@ let
   exitNodes = nodes // {
     inherit world;
     far = onInternet farRouter;
-    delta = farMember;
+    delta = {
+      imports = [ farMember ];
+      services.resolved.enable = true;
+    };
     router = onInternet nodes.router;
     hub = {
       imports = [ (onInternet nodes.hub) ];
@@ -315,6 +318,7 @@ let
           {
             address = "10.20.0.2";
             name = "home";
+            resolver = "192.168.7.22";
           }
         ];
       };
@@ -371,8 +375,8 @@ let
     server.succeed("systemctl restart island-machine")
     server.wait_for_unit("island-machine.service")
 
-    def follow(machine):
-        machine.succeed("systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --network /root/network --interface island --rotate-every 10 --edge-base $(jq -r .edge.presharedKey /root/membership.json)")
+    def follow(machine, flags=""):
+        machine.succeed(f"systemd-run --unit island-follow --setenv=PATH=/run/current-system/sw/bin island follow --network /root/network --interface island --rotate-every 10 --edge-base $(jq -r .edge.presharedKey /root/membership.json) {flags}")
 
     def start_again(machine, observer, *keys):
         machine.succeed("systemctl stop island-follow && (systemctl reset-failed island-follow || true)")
@@ -652,6 +656,61 @@ let
         assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.9"
   '';
 
+  exitChosen = ''
+    def choose(flags):
+        delta.succeed("systemctl stop island-follow; systemctl reset-failed island-follow || true")
+        follow(delta, flags)
+
+    delta.succeed("ip route del 198.51.100.0/24 dev island && ip route del 192.168.7.0/24 dev island")
+    here = "ping -c1 -W1 192.168.8.1"
+    delta.succeed("ip -6 addr add 2001:db8:1::2/64 dev eth1 nodad")
+    six = "ip -6 route get 2001:db8:1::3"
+    delta.succeed(six)
+
+    with subtest("a member that chooses the exit sends its internet and its names there, and nothing to its own network"):
+        choose("--exit home")
+        assert delta.wait_until_succeeds(seen_as, timeout=60) == "203.0.113.9"
+        delta.fail(here)
+        delta.fail(six)
+        delta.wait_until_succeeds("resolvectl dns island | grep -qF 192.168.7.22 && resolvectl domain island | grep -qF '~.'", timeout=30)
+        delta.succeed("ping -c1 -W2 192.168.7.22")
+
+    with subtest("on a direct link the exit is reached straight, without the hub"):
+        direct(delta, "${machineKey}", "10.20.0.2", "203.0.113.9")
+        delta.wait_until_succeeds("journalctl -u island-follow | grep -q 'through the exit home, straight'", timeout=30)
+        hub.succeed("iptables -I INPUT -p udp --dport 51820 -j DROP")
+        assert delta.succeed(seen_as) == "203.0.113.9"
+        hub.succeed("iptables -D INPUT -p udp --dport 51820 -j DROP")
+
+    with subtest("with local access its own network answers, and the exit's resolver stays inside"):
+        choose("--exit 10.20.0.2 --lan")
+        assert delta.wait_until_succeeds(seen_as, timeout=60) == "203.0.113.9"
+        delta.succeed(here)
+        delta.fail(six)
+        delta.succeed("ping -c1 -W2 192.168.7.22")
+
+    with subtest("an exit that does not answer, a stopped command and an exit nobody offers leave no internet"):
+        silent = "INPUT -p udp --dport $(wg show island listen-port) -j DROP"
+        server.succeed(f"iptables -I {silent}")
+        delta.fail(seen_as)
+        delta.sleep(200)
+        delta.fail(seen_as)
+        delta.succeed("systemctl stop island-follow")
+        delta.fail(seen_as)
+        server.succeed(f"iptables -D {silent}")
+        choose("--exit elsewhere")
+        delta.wait_until_succeeds("journalctl -u island-follow | grep -q 'the hub offers no exit elsewhere'", timeout=30)
+        delta.fail(seen_as)
+
+    with subtest("without an exit everything goes out of its own network again"):
+        choose("")
+        assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.10"
+        delta.succeed(here)
+        delta.succeed(six)
+        delta.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
+        delta.fail("wg show island allowed-ips | grep -qF '/1'")
+  '';
+
   machineLeaves = ''
     with subtest("a machine that stops taking part leaves its neighbours, and home still reaches it"):
         server.succeed("systemctl stop island-machine")
@@ -704,6 +763,7 @@ in
       testScript = lib.concatStringsSep "\n" [
         setup
         exitForwards
+        exitChosen
       ];
     };
 
