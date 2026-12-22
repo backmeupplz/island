@@ -77,7 +77,7 @@ outward mesh enrolment choice = do
         named <- parseIp resolver
         known <- readIORef edges
         hold known named >>= either (mesh.journal.write . unheld) pure
-        report mesh (mesh.wg.carry mesh.interface (not . inIsland) [prefix | prefix@Allowed{address = V4 _} <- internet named] carrier)
+        report mesh (mesh.wg.carry mesh.interface (filter inIsland) [prefix | prefix@Allowed{address = V4 _} <- internet named] carrier)
         before <- readIORef shown
         when (before /= Just (carrier, resolver)) do
           writeIORef shown (Just (carrier, resolver))
@@ -113,7 +113,7 @@ endOutward :: Mesh -> IO ()
 endOutward mesh =
   letOut >>= \case
     Right True -> do
-      report mesh (mesh.wg.carry mesh.interface (\entry -> not (entry.prefix >= mesh.island.prefix && within mesh.island entry.address)) [] Nothing)
+      report mesh (mesh.wg.carry mesh.interface (filter \entry -> entry.prefix >= mesh.island.prefix && within mesh.island entry.address) [] Nothing)
       names mesh [["revert", mesh.interface]]
       mesh.journal.write "no exit is chosen any more: the internet goes out of this device's own network"
     Right False -> pure ()

@@ -157,15 +157,18 @@ all other IPv6 among it, is unreachable. An nftables table of each family,
 `island-inside`, drops the same on its way out, for the programs that name
 another interface themselves, and for when another program removes the rules
 (systemd-networkd does with those it did not make), which are put back at
-once. It also drops names bound for the network, `--lan` or not; DHCP and
-IPv6's neighbour discovery always pass. Each routing pass checks the rules,
+once, as the table is when the whole firewall is emptied. It also drops names
+bound for the network (ports 53 and 853), `--lan` or not; DHCP and IPv6's
+neighbour discovery always pass. A container's or a virtual machine's
+traffic is held the same, except that the table lets it to the private
+ranges, which on a bridge of the device are its neighbours'. Each routing pass checks the rules,
 allows the internet to the one peer that carries the exit then (the exit on
 a fresh direct link, otherwise the hub when it forwards to it) and takes it
 from every other. With no such peer packets reach the interface and go
 nowhere, and the log says why. Names go to the exit's resolver, or the hub's,
 through systemd-resolved where it runs. The rules outlive the command, so a
 stop or a crash opens nothing: starting it again without `--exit` takes them
-away, as a reboot does. While they stand, the interface's peers are allowed
+away, as a reboot does. A device holds one island's exit at a time. While they stand, the interface's peers are allowed
 island addresses and the exit's alone. A reverse-path filter that is strict
 drops WireGuard's own answers under these rules; it has to be loose
 (`rp_filter = 2`, and on NixOS `networking.firewall.checkReversePath =
@@ -210,12 +213,19 @@ over netlink in one transaction. For what arrives on the island for somewhere
 outside it, on a connection the host does not translate already (so ports the
 host publishes and what a container answers stay as they were), it lets only
 members through (the pool), and drops what is bound for a private, shared or
-link-local address, except the exit's resolver, and on the hub everything
-from a limited member the exit does not name, or that would leave the hub
-any other way than to the exit. What comes back from outside the island is
-let through, or in to the host itself, only as an answer. A machine's own
-exit masquerades the rest, and drops what others on its network send towards
-the island through it. The NixOS module allows IPv4 forwarding, and
+link-local address, the host's own included, except the exit's resolver, and
+on the hub everything from a limited member the exit does not name, or that
+would leave the hub any other way than to the exit. What belongs to no
+connection the host can place goes nowhere. What comes back from outside the
+island is let through only as an answer, and nothing from the internet is for
+the host itself. A machine's own exit masquerades the rest, and drops what
+others on its network send towards the island through it. Another program can
+empty the whole firewall, as a reload of nftables does: the host hears of it
+and writes the table again within about a second. When `island machine` stops,
+the table stays and lets nothing beyond the island, until the command runs
+again: as an exit, or without `--exit`, which removes it. A host has one such
+table and one set of rules, so it is an exit, or carries one, for one island.
+The NixOS module allows IPv4 forwarding, and
 loosens the reverse-path check on a hub that forwards to a machine, where
 answers from the internet arrive on the island's interface. On another
 system the host has to allow both, and a firewall that drops forwarded
