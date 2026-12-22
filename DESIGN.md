@@ -84,8 +84,10 @@ asked for every signature: on macOS the keychain item itself demands it, on
 Android the keystore key is bound to each use, on Linux the helper keeps each
 user's 64 bytes of seeds in `/var/lib/island-tunnel`, readable by root alone,
 and signs only once polkit's `dev.island.sign` (`auth_self`) says yes for the
-asking process, with the app's reason as the dialog's message. Signing from
-the recovery phrase needs no polkit: the words are the authority.
+asking process, with the app's reason as the dialog's message. On Windows the
+helper keeps the same seeds, readable by SYSTEM alone, and signs only once
+Windows Hello says yes with the app's reason in its prompt. Signing from
+the recovery phrase needs neither: the words are the authority.
 
 The Your devices screen lists approved members from the verified roster, and
 devices waiting for approval with their fingerprint. A device that can
@@ -605,6 +607,58 @@ Pure core first, tested on its own:
     live preview drawn as a Flutter texture.
   - No store for any of them.
 
+## The Windows helper (`mobile/packages/island_tunnel/windows/helper`, Go)
+
+The app has no Windows target yet; this is the part it will need as SYSTEM. A
+service, `IslandTunnel`, running as SYSTEM does on Windows what `island
+tunneld` does on Linux, with the same calls, the same events and the same
+length-prefixed JSON, so the app talks to both alike. It is Go because
+WireGuard's own Windows code is: the tunnel is wireguard-nt through
+wireguard-windows' `driver` and `tunnel/winipcfg` packages. Nothing of
+WireGuard is reimplemented.
+
+- **Who reaches it.** It serves the named pipe `\\.\pipe\island\tunnel`,
+  which administrators and users signed in at the machine may open, and
+  nobody over the network. None of them may add an instance of the pipe of
+  their own, and the pipe belongs to SYSTEM, which a client checks before it
+  says anything, so nothing else can stand in for the helper. The caller is
+  whoever Windows says holds the other end (`ImpersonateNamedPipeClient`),
+  and choices, secrets, logs and lock keys are kept for each user's SID.
+- **What it keeps** is in `Program Files\island\Data`, which SYSTEM alone
+  may read: the files `island tunneld` keeps in `/var/lib/island-tunnel`.
+- **The tunnel** is the adapter `island`, which goes with the service when
+  that stops. An apply in place changes only what differs, so connections
+  through the tunnel live on, and a peer whose endpoint the app did not
+  change keeps the one it roamed to. A default route is refused.
+- **Inbound from the edge** is filtered in the Windows Filtering Platform by
+  rules that go with the service, set before the adapter comes up: TCP to and
+  from the edge's service port and its SSH port passes, every other packet to
+  or from the edge is dropped, and a connection the edge opens is refused
+  whatever port it comes from.
+- **DNS.** While home's link is alive a rule for `.` in the Name Resolution
+  Policy Table sends every name to home's resolver; it is taken away when
+  home goes silent. The rule's registry key is volatile and the service
+  removes it when it starts, so neither a crash nor a power cut leaves a
+  machine asking a resolver it cannot reach. Rules set by group policy hide
+  it: there, names stay with the network.
+- **Events.** A wake is the service's resume notification; a network change
+  is an address coming or going, or an interface going up or down, on any
+  interface but the tunnel's own, settled for a second.
+- **Lock keys.** Windows Hello's own keys can only be RSA or P-256, so Hello
+  guards the seeds as polkit does on Linux. The prompt has to run as the
+  user, in their session, since Hello is enrolled there. So that no other
+  program of theirs can answer for them, its process belongs to SYSTEM, runs
+  at high integrity and with the service's environment, and lets the user do
+  no more than see its name; its exit code is the answer. No Hello, or no
+  answer in five minutes, is a no.
+- **Installing.** `nix build .#windows-helper` cross-compiles
+  `island-helper.exe` and puts the prebuilt `wireguard.dll` beside it, pinned
+  by hash: Windows loads only a driver Microsoft signed. `island-helper
+  install`, run as an administrator, copies both to `Program Files\island`
+  and sets up the service, or replaces the one there; `island-helper
+  uninstall` removes the service and leaves its data. `island-helper call`
+  and `watch` speak to it from a prompt.
+
 ## SSH on machines and devices
 
 ### Machines (`services.island.ssh`, `island ssh run`)
@@ -866,12 +920,24 @@ apps not allowed, or OpenSSH not installed.
   network interface and none for the tunnel's own, the helper's log lines,
   and `connecting` then `connected` when the interface goes away and comes
   back.
+- **The Windows helper** (`windows-helper-check`): its Go tests run natively
+  over a tunnel that is not real, so on Linux and the Mac too: the calls and
+  their refusals, the protocol's X25519 vector, the public halves OpenSSL
+  makes from the same seeds, each user's things apart, signing only on a yes,
+  links, DNS and a lost tunnel followed on a fake clock, and the neighbours
+  dropped when the app is gone. The same check vets the Windows code. Tests
+  of the pipe, the state's rights and, with `ISLAND_TEST_TUNNEL=1`, a real
+  wireguard-nt tunnel need an administrator on Windows: home and the edge run
+  in the test's own process, home is reached and reaches the member, the edge
+  is reached on its service port alone and opens nothing on the member, not
+  even from that port, names resolve through home, and a connection outlives
+  an apply in place.
 
 ## Layout
 
 ```
 backend/          Haskell: the coordinator, the hub's agent and the command line
-mobile/           Flutter: the app, Android, macOS and Linux
+mobile/           Flutter: the app, Android, macOS and Linux; the Windows helper in Go
 nix/              one file per concern
 nixos/module.nix  the coordinator, the agent and the tunnel helper as NixOS modules
 ```
@@ -885,6 +951,7 @@ The wire format and the test vectors come from the protocol's flake, the
 ## Not now
 
 - iOS.
+- Windows: the app itself, and the command line.
 
 ## Privacy
 

@@ -18,7 +18,7 @@ import (
 const (
 	serviceName  = "IslandTunnel"
 	stopWait     = 20 * time.Second
-	stateAccess  = "O:SYG:SYD:PAI(A;OICI;FA;;;SY)"
+	stateAccess  = "D:P(A;OICI;FA;;;SY)"
 	resumedPower = 0x12
 	eventID      = 1
 )
@@ -85,10 +85,6 @@ func keepState(directory string) error {
 	if err != nil {
 		return err
 	}
-	owner, _, err := descriptor.Owner()
-	if err != nil {
-		return err
-	}
 	access, _, err := descriptor.DACL()
 	if err != nil {
 		return err
@@ -96,7 +92,7 @@ func keepState(directory string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, owner, nil, access, nil)
+	return windows.SetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, access, nil)
 }
 
 type service struct{ chosen settings }

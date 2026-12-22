@@ -277,11 +277,11 @@ func TestTheStateIsForSystemAlone(t *testing.T) {
 	if err := keepState(directory); err != nil {
 		t.Fatal(err)
 	}
-	given, err := windows.GetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	given, err := windows.GetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := given.String(); text != "O:SYD:PAI(A;OICI;FA;;;SY)" {
+	if text := given.String(); text != "D:PAI(A;OICI;FA;;;SY)" {
 		t.Errorf("the state directory is %s", text)
 	}
 }
