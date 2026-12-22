@@ -162,7 +162,9 @@ bound for the network (ports 53 and 853), `--lan` or not; DHCP and IPv6's
 neighbour discovery always pass. A container's or a virtual machine's
 traffic is held the same and goes through the exit, what comes back out of
 the island finds the bridge it is on, and the table lets it to the private
-ranges, which on that bridge are its neighbours'. Each routing pass checks the rules,
+ranges, which on that bridge are its neighbours'. Names are the exception:
+while an exit is on, a resolver that runs in one container, as a cluster's
+does, answers no other. Each routing pass checks the rules,
 allows the internet to the one peer that carries the exit then (the exit on
 a fresh direct link, otherwise the hub when it forwards to it) and takes it
 from every other. With no such peer packets reach the interface and go
@@ -223,7 +225,7 @@ the host itself. A machine's own exit masquerades the rest, and drops what
 others on its network send towards the island through it. Another program can
 empty the whole firewall, as a reload of nftables does: the host hears of it
 and writes the table again within about a second. When `island machine` stops,
-the table stays and lets nothing beyond the island, until the command runs
+the table stays and lets nothing new beyond the island, until the command runs
 again: as an exit, or without `--exit`, which removes it. A host has one such
 table and one set of rules, so it is an exit, or carries one, for one island.
 The NixOS module allows IPv4 forwarding, and
