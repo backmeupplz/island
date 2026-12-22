@@ -160,8 +160,9 @@ another interface themselves, and for when another program removes the rules
 once, as the table is when the whole firewall is emptied. It also drops names
 bound for the network (ports 53 and 853), `--lan` or not; DHCP and IPv6's
 neighbour discovery always pass. A container's or a virtual machine's
-traffic is held the same, except that the table lets it to the private
-ranges, which on a bridge of the device are its neighbours'. Each routing pass checks the rules,
+traffic is held the same and goes through the exit, what comes back out of
+the island finds the bridge it is on, and the table lets it to the private
+ranges, which on that bridge are its neighbours'. Each routing pass checks the rules,
 allows the internet to the one peer that carries the exit then (the exit on
 a fresh direct link, otherwise the hub when it forwards to it) and takes it
 from every other. With no such peer packets reach the interface and go

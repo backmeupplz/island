@@ -140,12 +140,13 @@ leftOut host =
     prefixes -> without everywhereV6 prefixes
 
 {- | The rules that send everything a host says, but what stays outside and the packets WireGuard marks, to the table, and
-make it unreachable when the table has no way for it.
+make it unreachable when the table has no way for it. What comes out of the island for a container finds the bridge it is on.
 -}
 insideRules :: Inside -> [Rule]
 insideRules host =
   [around{bound} | bound <- leftOut host]
     <> [around{bound, service = Just port} | (bound, port) <- host.edge]
+    <> [around{arriving = Just host.interface, suppressed = Just 0}]
     <> [around{priority = host.table + 1, unmarked = Just host.table, from = Just host.table}]
     <> [around{priority = host.table + 2, bound, unmarked = Just host.table, from = Nothing} | bound <- [everywhere, everywhereV6]]
  where
