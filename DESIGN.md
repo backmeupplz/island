@@ -361,6 +361,13 @@ Pure core first, tested on its own:
     the system makes. An app that still has the earlier app-extension VPN
     configuration removes it and makes the new one; keys, membership, lock
     key and descriptor stay in the same keychain groups.
+  - iOS has no app yet, but the plugin's Swift is one package for both
+    systems (`mobile/packages/island_tunnel/darwin`), as are WireGuardKit and
+    its Go library, and they build for iOS 26 or later too. There the tunnel
+    is an app extension (the app's identifier with `.tunnel`), with nothing
+    to activate; the wake is the app coming back to the screen; and the
+    keychain groups' prefix comes from `AppIdentifierPrefix` in the app's
+    Info.plist, since iOS doesn't let an app read its own entitlements.
   - Linux: the kernel's WireGuard, set up through netlink by `island
     tunneld`, a root helper the app reaches on `/run/island/tunnel.sock`
     (root:island, 0660) with length-prefixed JSON named after the channel's

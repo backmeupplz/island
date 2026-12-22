@@ -6,7 +6,8 @@ import PackageDescription
 let package = Package(
     name: "island_tunnel",
     platforms: [
-        .macOS("12.0")
+        .macOS("12.0"),
+        .iOS("26.0")
     ],
     products: [
         .library(name: "island-tunnel", targets: ["island_tunnel"])

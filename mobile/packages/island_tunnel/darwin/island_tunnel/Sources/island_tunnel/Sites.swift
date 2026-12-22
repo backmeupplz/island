@@ -1,4 +1,8 @@
+#if os(macOS)
 import FlutterMacOS
+#else
+import Flutter
+#endif
 import Foundation
 import Network
 

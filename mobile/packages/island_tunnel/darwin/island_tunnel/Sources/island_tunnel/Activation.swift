@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 import SystemExtensions
@@ -118,3 +119,4 @@ final class Activation: NSObject, OSSystemExtensionRequestDelegate {
         }
     }
 }
+#endif

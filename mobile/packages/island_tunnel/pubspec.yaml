@@ -17,8 +17,12 @@ flutter:
       android:
         package: org.purplenoodlesoop.island.island_tunnel
         pluginClass: IslandTunnelPlugin
+      ios:
+        pluginClass: IslandTunnelPlugin
+        sharedDarwinSource: true
       macos:
         pluginClass: IslandTunnelPlugin
+        sharedDarwinSource: true
       linux:
         pluginClass: IslandTunnelPlugin
         dartPluginClass: IslandTunnelLinux

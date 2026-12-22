@@ -1,6 +1,11 @@
+#if os(macOS)
 import AppKit
-import CryptoKit
 import FlutterMacOS
+#else
+import Flutter
+import UIKit
+#endif
+import CryptoKit
 import Foundation
 import LocalAuthentication
 import NetworkExtension
@@ -9,7 +14,11 @@ import Security
 public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     static let appIdentifier = Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island"
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "island"
+    #if os(macOS)
     static let extensionIdentifier = "\(appIdentifier).tunnel.system"
+    #else
+    static let extensionIdentifier = "\(appIdentifier).tunnel"
+    #endif
     static let kemLifetime: TimeInterval = 120
     static let lockQueue = DispatchQueue(label: "org.purplenoodlesoop.island.lock", qos: .userInitiated)
     static let wantedKey = "island.wanted"
@@ -19,10 +28,15 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     private var migrated = false
 
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: registrar.messenger)
+        #if os(macOS)
+        let messenger = registrar.messenger
+        #else
+        let messenger = registrar.messenger()
+        #endif
+        let channel = FlutterMethodChannel(name: "island/tunnel", binaryMessenger: messenger)
         registrar.addMethodCallDelegate(IslandTunnelPlugin(), channel: channel)
-        FlutterEventChannel(name: "island/network", binaryMessenger: registrar.messenger).setStreamHandler(Sites())
-        FlutterEventChannel(name: "island/events", binaryMessenger: registrar.messenger).setStreamHandler(Pushes())
+        FlutterEventChannel(name: "island/network", binaryMessenger: messenger).setStreamHandler(Sites())
+        FlutterEventChannel(name: "island/events", binaryMessenger: messenger).setStreamHandler(Pushes())
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -160,11 +174,13 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                     DispatchQueue.main.async { result(text) }
                 }
             }
+        #if os(macOS)
         case "extension":
             result(Activation.shared.shown)
         case "openApproval":
             Activation.openApproval()
             result(nil)
+        #endif
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -318,6 +334,14 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
+    #if os(iOS)
+    private func copySecret(_ text: String, after seconds: Int) {
+        UIPasteboard.general.setItems(
+            [[UIPasteboard.typeAutomatic: text]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(TimeInterval(seconds))]
+        )
+    }
+    #else
     private func copySecret(_ text: String, after seconds: Int) {
         let pasteboard = NSPasteboard.general
         let item = NSPasteboardItem()
@@ -335,6 +359,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             }
         }
     }
+    #endif
 
     @available(macOS 26.0, *)
     private static func signed(_ message: Data, by lock: Lock) -> Any {
@@ -435,9 +460,11 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
     }
 
     private func manager(save: Bool) async -> NETunnelProviderManager? {
+        #if os(macOS)
         guard await Activation.shared.ready() else {
             return nil
         }
+        #endif
         await migrate()
         if let found = await existing(), !save {
             return found
@@ -473,9 +500,11 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         guard let manager = await manager(save: true),
               let session = manager.connection as? NETunnelProviderSession
         else {
+            #if os(macOS)
             if case .failed(let reason, let detail) = Activation.shared.phase {
                 return FlutterError(code: "tunnel", message: "\(reason) \(detail)", details: nil)
             }
+            #endif
             return FlutterError(code: "tunnel", message: "the VPN configuration could not be saved", details: nil)
         }
         await Self.leaving([.disconnecting], of: session, within: 5)
@@ -588,9 +617,10 @@ final class Waiting {
 }
 
 // The tunnel's pushes on island/events: its state from NEVPNStatusDidChange,
-// the Mac's wake from NSWorkspace, and what the extension sees (a link's
-// handshake, a line it logged) through one request the app keeps open at
-// the extension, which answers it the moment it has something to say.
+// the Mac's wake from NSWorkspace, or on iOS the app coming back to the
+// screen, since iOS suspended it meanwhile, and what the extension sees (a
+// link's handshake, a line it logged) through one request the app keeps open
+// at the extension, which answers it the moment it has something to say.
 final class Pushes: NSObject, FlutterStreamHandler {
     private var sink: FlutterEventSink?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -607,14 +637,18 @@ final class Pushes: NSObject, FlutterStreamHandler {
     func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         stop()
         sink = events
-        let wake = NSWorkspace.shared.notificationCenter
+        #if os(macOS)
+        let wake = (center: NSWorkspace.shared.notificationCenter, name: NSWorkspace.didWakeNotification)
+        #else
+        let wake = (center: NotificationCenter.default, name: UIApplication.willEnterForegroundNotification)
+        #endif
         observers = [
             (NotificationCenter.default, NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] note in
                 if let pushed = note.object as? NETunnelProviderSession {
                     self?.changed(pushed)
                 }
             }),
-            (wake, wake.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            (wake.center, wake.center.addObserver(forName: wake.name, object: nil, queue: .main) { [weak self] _ in
                 self?.sink?(["event": "wake"])
                 self?.refresh()
             }),
@@ -778,12 +812,21 @@ final class Pushes: NSObject, FlutterStreamHandler {
 
 enum Entitled {
     static func group(_ suffix: String) -> String? {
+        #if os(iOS)
+        // iOS doesn't let an app read its own entitlements: its Info.plist
+        // carries the prefix Xcode gives them.
+        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty else {
+            return nil
+        }
+        return prefix + suffix.dropFirst()
+        #else
         guard let task = SecTaskCreateFromSelf(nil),
               let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
         else {
             return nil
         }
         return groups.first { $0.hasSuffix(suffix) }
+        #endif
     }
 }
 
