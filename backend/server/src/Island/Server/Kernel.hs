@@ -190,8 +190,13 @@ keepRules lowest wanted = withChannel routeFamily \channel ->
       (not (null held) <$)
         . sequence_
         <$> traverse
-          (\(kind, flags, each) -> void <$> exchange channel kind (ackFlag .|. flags) (rule each))
+          (\(kind, flags, each) -> without each <$> exchange channel kind (ackFlag .|. flags) (rule each))
           ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
+ where
+  -- A kernel without IPv6 has none to keep inside (EAFNOSUPPORT).
+  without each = \case
+    Left (Refused 97) | V6 _ <- each.bound.address -> Right ()
+    outcome -> void outcome
 
 -- | The table's one route: everything out of this interface.
 defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())

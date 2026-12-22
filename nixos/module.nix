@@ -645,6 +645,9 @@ in
       security.polkit.enable = true;
       networking.dhcpcd.denyInterfaces = [ cfg.tunnel.interface ];
       networking.networkmanager.unmanaged = [ "interface-name:${cfg.tunnel.interface}" ];
+      # While an exit is on, the way back to an address the tunnel's own packets came from is the tunnel, so a strict
+      # check would drop them.
+      networking.firewall.checkReversePath = lib.mkDefault "loose";
       environment.systemPackages = [
         cfg.tunnel.package
         (pkgs.runCommand "island-sign-policy" { } ''

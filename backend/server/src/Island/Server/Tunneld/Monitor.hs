@@ -21,7 +21,7 @@ import Data.Word (Word32)
 import GHC.Clock (getMonotonicTime)
 import Island.Core.EdgeFilter (EdgeRule (..))
 import Island.Core.Links (age, alive, homeOf, named, started)
-import Island.Core.Quick (Quick (..), QuickPeer (..), keepPeers)
+import Island.Core.Quick (Quick (..), QuickPeer (..), alone)
 import Island.Core.WireGuard (DeviceReport (..), PeerReport (..))
 import Island.Server.Env (Journal (..))
 import Island.Server.Kernel (deviceOf, encodeKey)
@@ -128,7 +128,8 @@ watchLinks daemon each index =
         writeIORef daemon.aged clock
         note daemon each.owner "tunnel" False ("handshakes: " <> T.intercalate ", " [name peer <> " " <> age now (at peer) | peer <- each.quick.peers] <> "; DNS " <> (if onHome then "through home" else "from the network"))
       for_ (homeOf each.quick) \home -> do
-        let wanted = alive now (at home)
+        -- With an exit no name goes to the network, whether home answers or not.
+        let wanted = isJust each.quick.exit || alive now (at home)
         unless (wanted == onHome) (switch daemon each index wanted (age now (at home)))
 
 switch :: Daemon -> Applied -> Word32 -> Bool -> T.Text -> IO ()
@@ -166,15 +167,15 @@ watchdog daemon = forever do
       Just current
         | not current.trimmed
         , length current.quick.peers > 2 -> do
-            let alone = keepPeers 2 current.quick
-            applyQuick daemon.settings.interface current.edge (Just current.quick) alone >>= \case
+            let left = alone current.quick
+            applyQuick daemon.settings.interface current.edge (Just current.quick) left >>= \case
               Left problem -> do
                 note daemon current.owner "watchdog" True ("the neighbours could not be dropped: " <> describeApplyError problem)
                 pure (Just current)
               Right () -> do
                 note daemon current.owner "watchdog" False ("the app has not spoken for five minutes: keeping only home and the edge, dropping " <> T.pack (show (length current.quick.peers - 2)) <> " neighbours")
-                modifyIORef' daemon.links (Map.filterWithKey (\key _ -> key `elem` fmap (.publicKey) alone.peers))
-                pure (Just current{quick = alone, trimmed = True})
+                modifyIORef' daemon.links (Map.filterWithKey (\key _ -> key `elem` fmap (.publicKey) left.peers))
+                pure (Just current{quick = left, trimmed = True})
       other -> pure other
 
 {- | The restore chain's one backstop (docs/reactive.md, clock 5): a tunnel that failed to start again is tried again on

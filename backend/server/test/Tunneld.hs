@@ -16,7 +16,7 @@ import Hedgehog.Range qualified as Range
 import Island.Core.EdgeFilter (EdgeRule (..), filterBatch, parseEdge)
 import Island.Core.Netlink (Message (..), ackFlag, decodeMessages, encodeMessage, touched)
 import Island.Core.Links (age, alive, changes, homeOf, named, started)
-import Island.Core.Quick (Quick (..), QuickPeer (..), keepPeers, parseQuick, renderQuick)
+import Island.Core.Quick (Quick (..), QuickPeer (..), alone, parseQuick, renderQuick)
 import Island.Server.Tunneld.Install (renderTunnelUnit, signPolicy, tunnelUnit)
 import Island.Server.Env (Journal (..))
 import Island.Server.Tunneld.Logbook (Entry (..), logLimit, newLogbook, readLog, record, setWantedBy, wantedBy)
@@ -179,6 +179,7 @@ quick =
     <*> Gen.list (Range.linear 0 2) word
     <*> Gen.list (Range.linear 0 2) word
     <*> Gen.maybe (Gen.int (Range.linear 0 65535))
+    <*> Gen.maybe ((,) <$> word <*> word)
     <*> Gen.list (Range.linear 0 4) quickPeer
 
 prop_quick_roundtrip :: Property
@@ -211,7 +212,7 @@ prop_quick_reads_the_apps_config = withTests 1 $ property do
   fmap (.publicKey) config.peers === ["wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=", "mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8="]
   fmap (.presharedKey) config.peers === [Just "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=", Nothing]
   fmap (.keepalive) config.peers === [Just 25, Nothing]
-  length (keepPeers 1 config).peers === 1
+  length (alone config).peers === min 2 (length config.peers)
   assert (isLeft (parseQuick "[Peer]\nPublicKey = k"))
   assert (isLeft (parseQuick "[Interface]\nAddress = 10.20.0.10/24"))
   assert (isLeft (parseQuick "[Interface]\nPrivateKey = k\nListenPort = soon"))
@@ -283,7 +284,7 @@ prop_links_have_roles_and_ages = withTests 1 $ property do
       home = peer "homekey1234" ["10.20.0.0/24"]
       edge = peer "edgekey5678" ["10.20.0.3/32"]
       fellow = peer "fellowkey90" ["10.20.0.11/32"]
-      island = Quick{privateKey = "own", addresses = ["10.20.0.10/24"], dns = ["10.20.0.1"], listenPort = Nothing, peers = [home, edge, fellow]}
+      island = Quick{privateKey = "own", addresses = ["10.20.0.10/24"], dns = ["10.20.0.1"], listenPort = Nothing, exit = Nothing, peers = [home, edge, fellow]}
       edgeAddress = Just 0x0a140003
   fmap (.publicKey) (homeOf island) === Just "homekey1234"
   homeOf island{dns = []} === Nothing
@@ -317,3 +318,14 @@ prop_the_log_keeps_two_parts_of_a_megabyte = withTests 1 $ property do
   other === ""
   before === True
   after === False
+
+prop_without_its_neighbours_the_internet_still_goes_to_the_exit_or_nowhere :: Property
+prop_without_its_neighbours_the_internet_still_goes_to_the_exit_or_nowhere = withTests 1 $ property do
+  let peer publicKey allowedIps = QuickPeer{publicKey, presharedKey = Nothing, allowedIps, endpoint = Nothing, keepalive = Nothing}
+      exit after = Quick{privateKey = "own", addresses = ["10.20.0.10/24"], dns = ["192.168.1.5"], listenPort = Nothing, exit = Just ("machine", after), peers = [peer "home" ["10.20.0.0/24"], peer "edge" ["10.20.0.3/32"], peer "fellow" ["10.20.0.11/32"], peer "machine" ["10.20.0.2/32", "0.0.0.0/1", "::/0"]]}
+      kept after = fmap (\each -> (each.publicKey, each.allowedIps)) (alone (exit after)).peers
+  kept "home" === [("home", ["10.20.0.0/24", "0.0.0.0/1", "::/0"]), ("edge", ["10.20.0.3/32"])]
+  kept "nowhere" === [("home", ["10.20.0.0/24"]), ("edge", ["10.20.0.3/32"]), ("nowhere", ["0.0.0.0/1", "::/0"])]
+  (alone (exit "home")).exit === Just ("home", "home")
+  parseQuick (renderQuick (exit "nowhere")) === Right (exit "nowhere")
+  fmap (.publicKey) (homeOf (exit "home")) === Just "home"

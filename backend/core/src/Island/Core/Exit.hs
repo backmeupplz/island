@@ -17,7 +17,7 @@ import Data.List.Extra (zipFrom)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import Island.Core.Address (Address (..), Pool (..))
-import Island.Core.Candidate (within)
+import Island.Core.Candidate (holds)
 import Island.Core.Netlink (Attribute, Message)
 import Island.Core.Nftables
 import Island.Core.Route (Rule (..))
@@ -119,11 +119,9 @@ everywhereV6 = Allowed{address = V6 (ByteString.replicate 16 0), prefix = 0}
 -- | The fewest prefixes that cover a network but these.
 without :: Allowed -> [Allowed] -> [Allowed]
 without network' holes
-  | any (`covers` network') holes = []
-  | not (any (network' `covers`) holes) = [network']
+  | any (`holds` network') holes = []
+  | not (any (network' `holds`) holes) = [network']
   | otherwise = foldMap (`without` holes) (halves network')
- where
-  covers wide narrow = wide.prefix <= narrow.prefix && within wide narrow.address
 
 halves :: Allowed -> [Allowed]
 halves network' = [Allowed{address, prefix = network'.prefix + 1} | address <- [low, high]]

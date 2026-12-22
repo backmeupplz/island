@@ -16,7 +16,7 @@ import Data.Maybe (fromMaybe, maybeToList)
 import Data.ProtoLens.Labels ()
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Island.Core.Candidate (within)
+import Island.Core.Candidate (holds, within)
 import Island.Core.Exit (everywhere, everywhereV6, networkRanges, without)
 import Island.Core.WireGuard (Allowed (..), IpAddress (..))
 import Island.Server.Env (Journal (..))
@@ -77,14 +77,14 @@ outward mesh edge choice = do
   internet named =
     let open = foldMap (`without` outside) [everywhere, everywhereV6]
      in open <> [Allowed{address, prefix = 32} | address@(V4 _) <- maybeToList named, not (any (`within` address) (mesh.island : open))]
-  inIsland entry = entry.prefix >= mesh.island.prefix && within mesh.island entry.address
+  inIsland = holds mesh.island
 
 -- | Takes back what an earlier run with an exit left, and touches nothing when none did.
 endOutward :: Mesh -> IO ()
 endOutward mesh =
   letOut >>= \case
     Right True -> do
-      report mesh (mesh.wg.carry mesh.interface (\entry -> not (entry.prefix >= mesh.island.prefix && within mesh.island entry.address)) [] Nothing)
+      report mesh (mesh.wg.carry mesh.interface (not . holds mesh.island) [] Nothing)
       names mesh [["revert", mesh.interface]]
       mesh.journal.write "no exit is chosen any more: the internet goes out of this device's own network"
     Right False -> pure ()

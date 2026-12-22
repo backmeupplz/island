@@ -6,6 +6,8 @@ module Island.Core.Candidate
   , local
   , private
   , within
+  , holds
+  , parseNetwork
   , near
   , accepted
   , candidatesOf
@@ -113,6 +115,15 @@ private = \case
     first : _ -> first .&. 0xfe == 0xfc
     [] -> False
   address -> local address
+
+parseNetwork :: T.Text -> Maybe Allowed
+parseNetwork text = case T.splitOn "/" text of
+  [address, bits] | Right (prefix, "") <- Read.decimal bits, prefix <= (128 :: Int) -> (\ip -> Allowed{address = ip, prefix = fromIntegral prefix}) <$> parseIp address
+  _ -> Nothing
+
+-- | Whether one network holds the whole of another.
+holds :: Allowed -> Allowed -> Bool
+holds wide narrow = wide.prefix <= narrow.prefix && within wide narrow.address
 
 within :: Allowed -> IpAddress -> Bool
 within network address = sameFamily && (subnetOf Allowed{address, prefix = network.prefix}).address == (subnetOf network).address

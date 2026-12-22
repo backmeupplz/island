@@ -243,6 +243,29 @@ in
               member.succeed(f"journalctl -u island-tunnel --since @{since} | grep -q 'starting it again'")
               assert call("alice", {"call": "state"})["state"] == "connected"
 
+          with subtest("an exit takes everything but what the configuration leaves out, from one peer alone, until the tunnel goes down"):
+              carried = "10.20.0.0/24, 0.0.0.0/0, ::/0"
+              exit = config.replace("DNS = 10.20.0.1\n", "DNS = 192.0.2.53\n# Exit = ${hubKey}, ${hubKey}\n").replace("10.20.0.0/24\n", carried + "\n")
+              call("alice", {"call": "apply", "config": exit.replace("10.20.0.3/32", "10.20.0.3/32, 198.51.100.0/24"), "edge": "10.20.0.3"}, ok=False)
+              call("alice", {"call": "apply", "config": config.replace("10.20.0.0/24\n", carried + "\n"), "edge": "10.20.0.3"}, ok=False)
+              hub.succeed("ip addr add 198.51.100.80/32 dev lo")
+              member.fail("ping -c1 -W1 198.51.100.80")
+              assert call("alice", {"call": "apply", "config": exit, "edge": "10.20.0.3"})["started"] is True
+              member.wait_until_succeeds("ping -c1 -W1 198.51.100.80", timeout=30)
+              member.wait_until_succeeds("resolvectl dns island | grep -q '192.0.2.53'", timeout=20)
+              member.fail("ping -c1 -W1 ${edgeIp}")
+              member.fail("ip -6 route get 2001:db8::1")
+              member.succeed("ip link del island")
+              member.fail("ping -c1 -W1 ${edgeIp}")
+              member.wait_until_succeeds("ping -c1 -W1 198.51.100.80", timeout=30)
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
+              member.succeed("ping -c1 -W2 ${edgeIp}")
+              member.fail("ping -c1 -W1 198.51.100.80")
+              assert call("alice", {"call": "apply", "config": exit, "edge": "10.20.0.3"})["started"] is True
+              call("alice", {"call": "down"})
+              member.succeed("ping -c1 -W2 ${edgeIp}")
+              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
+
           with subtest("off stays off, across a restart of the helper"):
               assert call("alice", {"call": "setWanted", "on": False})["reply"] == "done"
               assert call("alice", {"call": "wanted"})["on"] is False

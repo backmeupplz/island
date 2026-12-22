@@ -12,7 +12,7 @@ module Island.Core.Links
 
 import Data.Bits (shift, (.&.))
 import Data.List (sortOn)
-import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text qualified as T
@@ -44,7 +44,9 @@ holds address (base, prefix) = address .&. mask == base .&. mask
  where
   mask = if prefix == 0 then 0 else shift (maxBound :: Word32) (32 - prefix)
 
+-- | The peer that holds the resolver; with an exit, whose resolver may be anywhere, the first, which home always is.
 homeOf :: Quick -> Maybe QuickPeer
+homeOf quick | isJust quick.exit = listToMaybe quick.peers
 homeOf quick = do
   Address resolver <- listToMaybe quick.dns >>= parseAddress . T.strip
   let fits peer = [(prefix, peer) | entry <- mapMaybe network peer.allowedIps, holds resolver entry, let prefix = snd entry]

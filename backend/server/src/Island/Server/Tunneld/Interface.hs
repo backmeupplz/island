@@ -17,13 +17,14 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Read qualified as Read
 import Data.Word (Word16, Word32)
+import Island.Core.Candidate (holds)
 import Island.Core.Dump (parseEndpoint)
 import Island.Core.EdgeFilter (EdgeRule, filterBatch)
 import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, createFlag, dumpFlags, exclusiveFlags, replaceFlag)
 import Island.Core.Quick (Quick (..), QuickPeer (..))
 import Island.Core.Route
 import Island.Core.WireGuard (Allowed (..), DeviceReport (..), DeviceUpdate (..), PeerReport (..), PeerUpdate (..), peerUpdate, subnetOf)
-import Island.Server.Kernel (decodeKey, deviceOf, encodeKey, parseIp, resolveDestination, updateDevice)
+import Island.Server.Kernel (decodeKey, deviceOf, encodeKey, keepInside, letOut, parseIp, resolveDestination, updateDevice)
 import Island.Server.Netlink (exchange, netfilterFamily, routeFamily, transact, withChannel)
 import Network.Socket (ifNameToIndex)
 
@@ -41,7 +42,7 @@ describeApplyError = \case
   BadKey text -> "not a WireGuard key: " <> text
   BadAddress text -> "not an address with a prefix: " <> text
   BadEndpoint text -> "not an endpoint: " <> text
-  DefaultRoute text -> "the island never carries a default route: " <> text
+  DefaultRoute text -> "only the exit chosen carries a default route or any address outside the island: " <> text
   Rejected reason -> "the kernel refused: " <> T.pack (show reason)
 
 kernel :: IO (Either NetlinkError a) -> IO a
@@ -58,12 +59,12 @@ cidr text = case T.splitOn "/" text of
 key :: T.Text -> IO ByteString.ByteString
 key text = either (const (throwIO (BadKey text))) pure (decodeKey text)
 
-peerOf :: QuickPeer -> IO PeerUpdate
-peerOf peer = do
+peerOf :: (Allowed -> Bool) -> Maybe T.Text -> QuickPeer -> IO PeerUpdate
+peerOf inIsland carrier peer = do
   publicKey <- key peer.publicKey
   presharedKey <- maybe (pure (ByteString.replicate 32 0)) key peer.presharedKey
   allowed <- traverse cidr peer.allowedIps
-  for_ allowed \entry -> when (entry.prefix == 0) (throwIO (DefaultRoute (T.intercalate ", " peer.allowedIps)))
+  unless (carrier == Just peer.publicKey || all inIsland allowed) (throwIO (DefaultRoute (T.intercalate ", " peer.allowedIps)))
   endpoint <- traverse (\text -> maybe (throwIO (BadEndpoint text)) (kernel . resolveDestination) (parseEndpoint text)) peer.endpoint
   pure PeerUpdate{publicKey, remove = False, presharedKey = Just presharedKey, endpoint, keepalive = Just (maybe 0 fromIntegral peer.keepalive), allowed = Just allowed}
 
@@ -74,7 +75,8 @@ applyQuick :: T.Text -> Maybe EdgeRule -> Maybe Quick -> Quick -> IO (Either App
 applyQuick interface edge previous quick = try do
   privateKey <- key quick.privateKey
   addresses <- traverse cidr quick.addresses
-  made <- traverse peerOf quick.peers
+  let inIsland entry = any (`holds` entry) addresses
+  made <- traverse (peerOf inIsland (fst <$> quick.exit)) quick.peers
   present <- indexOf interface
   when (isNothing present) (void (routed linkKind (ackFlag .|. exclusiveFlags) (newLink interface)))
   index <- indexOf interface >>= maybe (throwIO (Rejected (NoInterface interface))) pure
@@ -90,7 +92,10 @@ applyQuick interface edge previous quick = try do
   for_ addresses (routed addressKind (ackFlag .|. createFlag .|. replaceFlag) . newAddress index)
   for_ held \entry -> unless (entry `elem` addresses) (void (routed deleteAddressKind ackFlag (newAddress index entry)))
   void (routed linkKind ackFlag (linkUp index))
-  let destinations = foldMap (fold . (.allowed)) wanted
+  let inside = foldMap (fold . (.allowed)) wanted
+      destinations = filter inIsland inside
+  -- Before the routes: with an exit nothing goes around the interface from here on, and without one nothing is held.
+  if isJust quick.exit then kernel (keepInside interface inside) else void (kernel letOut)
   for_ destinations (routed routeKind (ackFlag .|. createFlag .|. replaceFlag) . replaceRoute index)
   routes <- routeEntries <$> routed dumpRouteKind dumpFlags dumpRequest
   for_ routes \entry ->
@@ -105,6 +110,7 @@ takeDown :: T.Text -> IO (Either ApplyError ())
 takeDown interface = try do
   present <- indexOf interface
   traverse_ (routed deleteLinkKind ackFlag . deleteLink) present
+  void (kernel letOut)
   kernel (withChannel netfilterFamily (\channel -> transact channel (filterBatch 1 interface Nothing)))
 
 handshakesOf :: T.Text -> IO (Map.Map T.Text Integer)
