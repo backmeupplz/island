@@ -44,7 +44,7 @@ There are three roles:
   new devices and relays signed rosters, key offers and the hub's directory.
   Devices reach it over a WireGuard peer limited to the edge's own address,
   so no member traffic can flow through it.
-- **Members** are your devices: the app on Android, macOS and Linux, or the
+- **Members** are your devices: the app on Android, macOS, Linux and Windows, or the
   `island` command on any Linux machine. Each keeps one WireGuard interface
   with the hub as its main peer. Two members that have agreed a key talk
   directly; otherwise their traffic goes through the hub.
@@ -230,7 +230,8 @@ says which one is missing.
 
 ## Building the apps
 
-The app is one Flutter project for Android, macOS and Linux, in `mobile/`.
+The app is one Flutter project for Android, macOS, Linux and Windows, in
+`mobile/`.
 Built as it is, it is the public app: it knows no island, and joins one from
 an invitation, whose digest pins the network descriptor it fetches from the
 edge. The edge serves that descriptor from a file in the same form as
@@ -304,6 +305,32 @@ build keeps using until `flutter clean`.
   signature asks polkit for the user's own password or fingerprint. On NixOS,
   set `services.island.tunnel.enable` and list the users instead. The camera
   scanner reads `v4l2src`; `ISLAND_CAMERA` names another GStreamer source.
+- **Windows:** x86_64, Windows 10 or later. Nix does not run there, so it makes
+  two parts on Linux or a Mac, and Flutter does the rest on a PC with Visual
+  Studio's C++ tools and its ATL:
+
+  ```sh
+  nix run .#codegen            # on Linux or a Mac: mobile/lib/gen
+  nix build .#windows-helper   # there too: island-helper.exe and wireguard.dll
+  ```
+
+  ```powershell
+  cd mobile
+  flutter build windows        # on the PC: build\windows\x64\runner\Release
+  ```
+
+  Put the helper's two files beside `island.exe`. The folder runs from
+  anywhere once the helper, which holds the tunnel, the app's keys and
+  secrets, and this device's lock key, is installed as an administrator:
+
+  ```powershell
+  .\island-helper.exe install
+  ```
+
+  Every lock-key signature asks Windows Hello, so set up its PIN, face or
+  fingerprint first. For another name, set `ISLAND_APP_ID` and
+  `ISLAND_APP_NAME` for the build and pass
+  `--dart-define=ISLAND_APP_NAME="$env:ISLAND_APP_NAME"`.
 
 ## Development
 
@@ -347,7 +374,7 @@ CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, w
 | Path | What it is |
 | --- | --- |
 | `backend/` | Haskell: the coordinator, the hub agent and the `island` CLI |
-| `mobile/` | Flutter: the app for Android, macOS and Linux |
+| `mobile/` | Flutter: the app for Android, macOS, Linux and Windows |
 | `nix/` | Builds, checks and tasks, one file per concern |
 | `nixos/module.nix` | The NixOS modules: coordinator, agent and the app's tunnel helper |
 
@@ -356,7 +383,8 @@ CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, w
 island is young. Expect rough edges and breaking changes. Not done yet:
 
 - no iOS app;
-- the Linux app is built for x86_64 only;
+- the Linux and Windows apps are built for x86_64 only, and the Windows one
+  cannot scan an invitation yet;
 - a fixed machine behind the hub's router is reached through the hub, and
   only from the local network while the hub is down;
 - the app cannot yet tell a device reached through the hub from one that is

@@ -1,3 +1,5 @@
+import "dart:io";
+
 import "package:caffeine/caffeine.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -13,6 +15,9 @@ import "package:island/join/store/fields.dart";
 import "package:island/join/store/joining.dart";
 import "package:island/join/widget/scan_screen.dart";
 import "package:material_ui/material_ui.dart";
+
+/// Windows has no scanner yet, so there an invite is pasted.
+final _scans = !Platform.isWindows;
 
 class JoinScreen extends StatelessWidget {
   const JoinScreen({super.key});
@@ -38,8 +43,11 @@ class JoinScreen extends StatelessWidget {
           Text("Join your island", style: text.headlineLarge),
           const SizedBox(height: 10),
           Text(
-            "On a device that's already in, tap Add a device. Then scan the "
-            "code it shows, or copy its invite and paste it here.",
+            _scans
+                ? "On a device that's already in, tap Add a device. Then scan "
+                      "the code it shows, or copy its invite and paste it here."
+                : "On a device that's already in, tap Add a device. Then copy "
+                      "its invite and paste it here.",
             style: text.bodyLarge?.copyWith(color: muted),
           ),
           const SizedBox(height: 28),
@@ -122,6 +130,21 @@ class _Actions extends StatelessWidget {
     final known = context.state(deployment) != null;
     final digits = known && context.state(digitsShown);
     final pin = context.state(pinField, listen: false);
+    Future<void> scan() async {
+      final scanned = await Navigator.of(context)
+          .push<String>(MaterialPageRoute(builder: (_) => const ScanScreen()));
+      if (context.mounted && scanned != null) {
+        _join(context, Invitation.scanned(scanned));
+      }
+    }
+
+    Future<void> paste() async {
+      final pasted = await Clipboard.getData(Clipboard.kTextPlain);
+      if (context.mounted) {
+        _join(context, Invitation.scanned(pasted?.text ?? ""));
+      }
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -131,28 +154,20 @@ class _Actions extends StatelessWidget {
               ? null
               : digits
               ? () => _join(context, Invitation.typed(pin.text), quiet: true)
-              : () async {
-                  final scanned = await Navigator.of(context).push<String>(
-                    MaterialPageRoute(builder: (_) => const ScanScreen()),
-                  );
-                  if (context.mounted && scanned != null) {
-                    _join(context, Invitation.scanned(scanned));
-                  }
-                },
-          child: Text(digits ? "Join" : "Scan code"),
+              : _scans
+              ? scan
+              : paste,
+          child: Text(
+            digits
+                ? "Join"
+                : _scans
+                ? "Scan code"
+                : "Paste invite",
+          ),
         ),
-        if (!digits)
+        if (!digits && _scans)
           TextButton(
-            onPressed: working
-                ? null
-                : () async {
-                    final pasted = await Clipboard.getData(
-                      Clipboard.kTextPlain,
-                    );
-                    if (context.mounted) {
-                      _join(context, Invitation.scanned(pasted?.text ?? ""));
-                    }
-                  },
+            onPressed: working ? null : paste,
             child: const Text("Paste invite"),
           ),
         if (known)
@@ -161,7 +176,11 @@ class _Actions extends StatelessWidget {
                 ? null
                 : () => digitsToggled(Caffeine.of(context)),
             child: Text(
-              digits ? "Scan a code instead" : "Enter 4 digits instead",
+              !digits
+                  ? "Enter 4 digits instead"
+                  : _scans
+                  ? "Scan a code instead"
+                  : "Paste an invite instead",
             ),
           ),
       ],

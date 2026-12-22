@@ -36,14 +36,16 @@ final class DeviceStore implements SecretStore {
 final class HelperStore implements SecretStore {
   const HelperStore();
 
-  static const _helper = IslandTunnelLinux();
+  static final HelperTunnel _helper = Platform.isWindows
+      ? const IslandTunnelWindows()
+      : const IslandTunnelLinux();
 
   @override
   Future<String?> read({required String key}) async {
     try {
       return await _helper.secretRead(key);
     } on PlatformException catch (error) {
-      if (error.code == IslandTunnelLinux.helperMissing) {
+      if (error.code == HelperTunnel.helperMissing) {
         return null;
       }
       rethrow;
@@ -61,7 +63,7 @@ final class HelperStore implements SecretStore {
 class Keeper {
   const Keeper();
 
-  static SecretStore store = Platform.isLinux
+  static SecretStore store = Platform.isLinux || Platform.isWindows
       ? const HelperStore()
       : const DeviceStore();
   static const _privateKey = "island.private-key";

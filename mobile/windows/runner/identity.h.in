@@ -1,0 +1,7 @@
+#ifndef RUNNER_IDENTITY_H_
+#define RUNNER_IDENTITY_H_
+
+#define APP_NAME "@APP_NAME@"
+#define APP_ID "@APP_ID@"
+
+#endif  // RUNNER_IDENTITY_H_

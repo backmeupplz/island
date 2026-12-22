@@ -3,7 +3,7 @@
 private island implements the [island
 protocol](https://github.com/island-protocol/island): the coordinator, the
 hub's agent and the command line in Haskell, the app in Flutter for Android,
-macOS and Linux, and NixOS modules for the edge, the hub and the machines.
+macOS, Linux and Windows, and NixOS modules for the edge, the hub and the machines.
 What every party does and may trust is the protocol's
 [SPEC.md](https://github.com/island-protocol/island/blob/main/SPEC.md); this
 document says how private island does it, and what it adds on top.
@@ -297,10 +297,11 @@ Pure core first, tested on its own:
 - address allocation;
 - the difference between wanted and actual peers.
 
-## The app (`mobile/`, Flutter: Android, macOS and Linux)
+## The app (`mobile/`, Flutter: Android, macOS, Linux and Windows)
 
-- One Flutter app for Android, macOS and Linux, with the same screens on all
-  three:
+- One Flutter app for Android, macOS, Linux and Windows, with the same screens
+  on all four, but that Windows has no scanner yet, so there an invitation is
+  pasted or its digits typed:
   - home: connected to home or not, any error in plain words with its
     technical text, and every machine and device on the island in one list:
     this device, home, the edge, the machines from the network descriptor
@@ -384,11 +385,15 @@ Pure core first, tested on its own:
     failed start is tried again once a minute later, logged, with no ladder.
     Only real changes count, as for the command-line member. An app
     holding a watching connection counts as speaking to the helper.
+  - Windows: wireguard-nt, set up by a service
+    ([The Windows helper](#the-windows-helper-mobilepackagesisland_tunnelwindowshelper-go))
+    the app reaches with the same JSON. Dart cannot open a named pipe, so the
+    app's plugin does, each call on a connection of its own.
 
   Nothing of WireGuard is reimplemented.
 - **The push:**
   - While connected, the app holds the `WatchMembers` stream: in a foreground
-    service on Android; in the app itself on macOS and Linux, so there
+    service on Android; in the app itself on macOS, Linux and Windows, so there
     rotation, pairing and directory updates pause while the app is quit, and
     the tunnel keeps its last keys and endpoints.
   - From each verified directory it takes the hub's endpoint and its
@@ -445,8 +450,8 @@ Pure core first, tested on its own:
     changed. It stops once the platform answers that it pushes, and runs
     again only when that platform's push connection ends; nothing else in
     the app reads the tunnel on a timer.
-    On Linux the app reads these from the helper's `watch` connection on
-    `/run/island/tunnel.sock`: `pushes` is true when a `watch` call answers
+    On Linux and Windows the app reads these from the helper's `watch`
+    connection: `pushes` is true when a `watch` call answers
     `watching` (that connection is then closed), and false when it answers
     an error (an older helper) or the helper is missing. The events are the
     frames after the `watching` reply, each decoded as a `TunnelEvent`; the
@@ -499,7 +504,7 @@ Pure core first, tested on its own:
     directory or a pairing offer) runs off the UI thread on every platform:
     on macOS on a background queue (not the lock queue, which waits on Touch
     ID), its answer handed back on the main thread, as Android already does
-    and Linux's helper does.
+    and the helper of Linux and of Windows does.
   - Reading the log to ship it (finding the unsent lines and cutting them
     into batches) runs in a background isolate and takes time linear in the
     log's length: a few megabytes of log never hold the screen.
@@ -511,7 +516,8 @@ Pure core first, tested on its own:
     equal value wakes nothing, so no two stores, the members listing, the
     proposal check and the trusted roster included, can set each other off
     in a loop.
-- **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
+- **A quit app on macOS, Linux or Windows.** The tunnel (on the last two, the
+  helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
   stale peer; traffic to them goes through the hub.
@@ -528,7 +534,8 @@ Pure core first, tested on its own:
   unchanged; on Android, where DNS cannot change without rebuilding the VPN
   interface, the tunnel answers queries to home's resolver from the network's
   own resolvers instead; on Linux the helper hands the link's DNS to
-  systemd-resolved while home is alive and reverts it when home goes silent.
+  systemd-resolved while home is alive and reverts it when home goes silent,
+  and on Windows it does the same with a rule for every name.
   A tunnel starts with the network's DNS and takes home's at the first
   handshake.
 - **Off means off.** The owner's on/off choice is kept on the device and is
@@ -544,7 +551,7 @@ Pure core first, tested on its own:
   logged with the system's reason; an apply that failed is retried the same
   way. The screen says "starting" only while an attempt is under way, and
   otherwise shows the error and when the backstop comes. On Linux
-  the helper keeps each user's choice in `/var/lib/island-tunnel`, refuses
+  and Windows the helper keeps each user's choice, refuses
   to start a tunnel while it is off, and brings back an interface that went
   away on the same schedule itself, so it does with the app closed too.
 - **The watchdog** is the link chains' backstop: a silent link is left to
@@ -559,7 +566,7 @@ Pure core first, tested on its own:
   just set again as a whole (by this backstop or any other whole update)
   is pending until its first handshake and never arms it, so with the edge
   down for an hour the tunnel is set again once, not every ten minutes.
-- **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
+- **Logs, never keys.** The apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
   a link goes silent or comes back, watchdog decisions, applies with what
@@ -570,7 +577,7 @@ Pure core first, tested on its own:
   extension each keep one in their app group container, and the app merges
   the extension's into its own when the log is read. On Linux the helper keeps that file for each
   user in `/var/lib/island-tunnel`, readable by root alone, and writes every
-  line to its journal too.
+  line to its journal too; on Windows it does so in its own directory.
 - **Logs go home by themselves.** A line written to the log is an event:
   while island is on, two seconds after the last line of a burst, on every
   network event (the wake chain) and when it learns the drain, the app
@@ -605,12 +612,16 @@ Pure core first, tested on its own:
     `/var/lib/island-tunnel`, so no desktop keyring is needed. The camera
     scanner is the plugin's own: GStreamer from `v4l2src` into zbar, with a
     live preview drawn as a Flutter texture.
+  - Windows: a plain zip, unsigned: `flutter build windows` with
+    `island-helper.exe` and `wireguard.dll` beside the app, whose
+    `island-helper install` sets up the service. A secret the app copies is
+    kept out of the clipboard's history and its cloud, and taken off again
+    after its time.
   - No store for any of them.
 
 ## The Windows helper (`mobile/packages/island_tunnel/windows/helper`, Go)
 
-The app has no Windows target yet; this is the part it will need as SYSTEM. A
-service, `IslandTunnel`, running as SYSTEM does on Windows what `island
+A service, `IslandTunnel`, running as SYSTEM does on Windows what `island
 tunneld` does on Linux, with the same calls, the same events and the same
 length-prefixed JSON, so the app talks to both alike. It is Go because
 WireGuard's own Windows code is: the tunnel is wireguard-nt through
@@ -939,7 +950,7 @@ apps not allowed, or OpenSSH not installed.
 
 ```
 backend/          Haskell: the coordinator, the hub's agent and the command line
-mobile/           Flutter: the app, Android, macOS and Linux; the Windows helper in Go
+mobile/           Flutter: the app, Android, macOS, Linux and Windows, with its helper in Go
 nix/              one file per concern
 nixos/module.nix  the coordinator, the agent and the tunnel helper as NixOS modules
 ```
@@ -953,7 +964,7 @@ The wire format and the test vectors come from the protocol's flake, the
 ## Not now
 
 - iOS.
-- Windows: the app itself, and the command line.
+- Windows: the command line, and the scanner.
 
 ## Privacy
 

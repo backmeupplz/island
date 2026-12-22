@@ -3,9 +3,11 @@ import "dart:typed_data";
 import "package:island_tunnel/src/channel_tunnel.dart";
 import "package:island_tunnel/src/tunnel_event.dart";
 
+export "package:island_tunnel/src/helper_tunnel.dart" show HelperTunnel;
 export "package:island_tunnel/src/linux_scanner.dart" show IslandScanner;
 export "package:island_tunnel/src/linux_tunnel.dart" show IslandTunnelLinux;
 export "package:island_tunnel/src/tunnel_event.dart";
+export "package:island_tunnel/src/windows_tunnel.dart" show IslandTunnelWindows;
 
 final class KeyPair {
   const KeyPair({required this.private, required this.public});

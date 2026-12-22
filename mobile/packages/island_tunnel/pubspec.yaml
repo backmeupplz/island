@@ -1,5 +1,5 @@
 name: island_tunnel
-description: "WireGuard's own tunnel libraries, behind one channel, and on Linux the island helper, for the island app."
+description: "WireGuard's own tunnel libraries, behind one channel, and on Linux and Windows the island helper, for the island app."
 version: 0.1.0
 publish_to: none
 
@@ -22,3 +22,6 @@ flutter:
       linux:
         pluginClass: IslandTunnelPlugin
         dartPluginClass: IslandTunnelLinux
+      windows:
+        pluginClass: IslandTunnelPlugin
+        dartPluginClass: IslandTunnelWindows
