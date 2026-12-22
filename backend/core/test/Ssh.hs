@@ -7,6 +7,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64 qualified as Base64
 import Data.Either (isLeft)
 import Data.List.Extra (nubOrd, zipFrom)
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word64)
@@ -14,6 +15,7 @@ import Hedgehog
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
 import Hedgehog.Range qualified as Range
+import Island.Core.Names
 import Island.Core.Principals
 import Island.Core.Ssh
 
@@ -104,6 +106,36 @@ prop_a_member_never_takes_a_machines_name = property do
     Nothing -> assert (T.toLower member.name `elem` machineNames)
  where
   for' list each = mapM_ each list
+
+prop_a_name_is_certified_for_one_address :: Property
+prop_a_name_is_certified_for_one_address = property do
+  machineNames <- forAll (Gen.list (Range.linear 0 4) name)
+  memberNames <- forAll (Gen.list (Range.linear 0 4) name)
+  serviceNames <- forAll (Gen.list (Range.linear 0 6) name)
+  let fleet = (fleetOf machineNames memberNames){domain = "Home.example"}
+      addresses = fmap (.address) (fleet.machines <> fleet.members)
+  services <- forAll (traverse (\service -> (service,) <$> Gen.element ("10.20.3.1" : addresses)) serviceNames)
+  let bound = [(certified, address) | address <- "10.20.3.1" : addresses, certified <- boundTo fleet services address]
+      wanted = Set.fromList (fmap (<> ".home.example") (machineNames <> memberNames <> serviceNames))
+  -- Every name is somebody's, nobody's twice.
+  fmap fst bound === nubOrd (fmap fst bound)
+  Set.fromList (fmap fst bound) === wanted
+  boundTo fleet services "10.20.9.9" === []
+
+prop_services_come_before_machines_and_machines_before_members :: Property
+prop_services_come_before_machines_and_machines_before_members = withTests 1 $ property do
+  let fleet = fleetOf ["notes", "gateway"] ["notes", "gateway", "laptop"]
+      services = [("Notes", "10.20.2.3"), ("notes", "10.20.1.1"), ("T3 Code", "10.20.2.3")]
+  boundTo fleet services "10.20.1.1" === []
+  boundTo fleet services "10.20.1.2" === ["gateway.island"]
+  boundTo fleet services "10.20.2.1" === []
+  boundTo fleet services "10.20.2.2" === []
+  boundTo fleet services "10.20.2.3" === ["laptop.island", "notes.island", "t3-code.island"]
+
+prop_a_certificate_is_renewed_with_a_third_of_its_lifetime_left :: Property
+prop_a_certificate_is_renewed_with_a_third_of_its_lifetime_left = withTests 1 $ property do
+  renewAt (0, 90 * 86400) === 60 * 86400
+  renewAt (1000, 1300) === 1200
 
 prop_removal_and_renaming_revoke_unexpired_certificates :: Property
 prop_removal_and_renaming_revoke_unexpired_certificates = property do

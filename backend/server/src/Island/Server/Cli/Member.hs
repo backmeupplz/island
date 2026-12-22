@@ -6,6 +6,7 @@ import Data.Aeson (encode)
 import Data.ByteString.Lazy.Char8 qualified as Lazy
 import Data.Text qualified as T
 import Island.Server.Admin (lockKeygen)
+import Island.Server.Cli.Certificates (Keeping, certificatesParser, keepNamed)
 import Island.Server.Cli.Ssh (Ssh, runSsh, sshParser)
 import Island.Server.Cli.Tunneld (Tunneld, runTunneldCommand, tunneldParser)
 import Island.Server.Env (stderrJournal)
@@ -25,6 +26,7 @@ data Command
   | LockKeygen FilePath T.Text Bool
   | Helper Tunneld
   | Certified Ssh
+  | Named Keeping
 
 main :: IO ()
 main = execParser (info (commands <**> helper) (progDesc "island: join the island, follow its hub, sign its roster, and serve the desktop app")) >>= run
@@ -40,6 +42,7 @@ commands =
         <> command "lock-keygen" (info (LockKeygen <$> strOption (long "out") <*> strOption (long "name") <*> switch (long "recovery" <> help "Make a recovery key instead: its 24 words go to the file phrase, and no private key is written")) (progDesc "Make a lock key in a directory and print its fingerprint"))
         <> command "tunneld" (info (Helper <$> tunneldParser) (progDesc "The desktop app's root helper: its tunnel, keys and lock key"))
         <> command "ssh" (info (Certified <$> sshParser) (progDesc "SSH by island identity: certificates from the hub's authority, and the principals files sshd reads"))
+        <> command "certificates" (info (Named <$> certificatesParser) (progDesc "Publicly trusted TLS certificates for this machine's names on the island, through the hub"))
     )
  where
   secret = Left <$> strOption (long "code") <|> Right <$> strOption (long "pin")
@@ -109,3 +112,4 @@ run = \case
   LockKeygen directory name recovery -> lockKeygen directory name recovery
   Helper daemon -> runTunneldCommand daemon
   Certified ssh -> runSsh ssh
+  Named keeping -> keepNamed stderrJournal keeping

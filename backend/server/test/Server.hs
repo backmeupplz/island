@@ -5,6 +5,7 @@ module Server
   ) where
 
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Base64 qualified as Base64
 import Data.Char (isDigit, isHexDigit, isUpper)
 import Data.Foldable (for_)
 import Data.Either (isLeft)
@@ -24,6 +25,7 @@ import Island.Server.Kem
 import Peculiar.Rpc qualified as Rpc
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
+import Island.Server.NameRequest (leafOf, makeTlsKey, requestFor, requests)
 import Island.Server.Lock (LockPublic (..), lockFromSeeds, sign, verify)
 import Island.Server.Store (Store (..), openStore)
 import Lens.Family2 ((&), (.~))
@@ -146,3 +148,19 @@ prop_seeds_make_one_lock_key = withTests 5 $ property do
   assert =<< evalIO (verify public "island/v1 roster" signature)
   refused <- evalIO (lockFromSeeds (ByteString.take 32 seeds))
   assert (null refused)
+
+prop_only_the_one_form_of_request_for_a_name_is_taken :: Property
+prop_only_the_one_form_of_request_for_a_name_is_taken = withTests 1 $ property do
+  -- The protocol's vector, made by Go's crypto/x509.
+  request <- evalEither (Base64.decode "MIHrMIGSAgEAMAAwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARg/tS6JVqdMclh63TGNW1owEm4kjth+mzmaWIuYPKftnkD/hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZoDAwLgYJKoZIhvcNAQkOMSEwHzAdBgNVHREEFjAUghJub3Rlcy5ob21lLmV4YW1wbGUwCgYIKoZIzj0EAwIDSAAwRQIhAPfFcYNNA5ZsIu6vT7fWLLwWLBcCv6Xxo/srmfMO/aUgAiBrXNuWoMwkTj9HNgQv8QEuLMUvn2kTZr+BGbpSpPY8rw==")
+  subject <- evalEither (Base64.decode "MIIBCDCBrwIBADAdMRswGQYDVQQDDBJub3Rlcy5ob21lLmV4YW1wbGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARg/tS6JVqdMclh63TGNW1owEm4kjth+mzmaWIuYPKftnkD/hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZoDAwLgYJKoZIhvcNAQkOMSEwHzAdBgNVHREEFjAUghJub3Rlcy5ob21lLmV4YW1wbGUwCgYIKoZIzj0EAwIDSAAwRQIgDAC+i/V2vb0kV3xkO+RCfEyNOnwq2X2G7heL3WtqvWECIQDQgr+w/jj7/poIWE7zvd73jwoajzGWvBFpoaAKnpsU3A==")
+  secondName <- evalEither (Base64.decode "MIH+MIGmAgEAMAAwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARg/tS6JVqdMclh63TGNW1owEm4kjth+mzmaWIuYPKftnkD/hAIuLyZpBrp6VYovGTy8bIMLX6fUXejwpTURiKZoEQwQgYJKoZIhvcNAQkOMTUwMzAxBgNVHREEKjAoghJub3Rlcy5ob21lLmV4YW1wbGWCEmJvb2tzLmhvbWUuZXhhbXBsZTAKBggqhkjOPQQDAgNHADBEAiBZtnfJ447Qtw+0xGfSNZPc5CjOTN7SLeKRCRirNiF5BQIgK8e83py3G8wPE+Ro5LCNvxI2w8BciKpzixSKdkWe1bo=")
+  made <- evalMaybe =<< evalIO (withSystemTempDirectory "island-name" \directory -> makeTlsKey (directory </> "key") >> requestFor (directory </> "key") "notes.home.example")
+  let taken name bytes = evalIO (requests bytes name)
+  (=== [True, True]) =<< traverse (taken "notes.home.example") [request, made]
+  (=== [False, False]) =<< traverse (taken "books.home.example") [request, made]
+  (=== [False, False]) =<< traverse (taken "notes.home.example") [subject, secondName]
+  (=== [False, False, False]) =<< traverse (taken "notes.home.example") [made <> "\0", ByteString.dropEnd 1 made, mempty]
+  -- Signed by another key: the vector's signed part with the signature of the request made here.
+  (=== False) =<< taken "notes.home.example" (ByteString.take 152 request <> ByteString.drop 152 made)
+  (=== Nothing) =<< evalIO (leafOf made "notes.home.example" "not a certificate")

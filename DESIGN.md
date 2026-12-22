@@ -755,6 +755,73 @@ Until all three hold, the home screen shows one plain line naming the
 first that is missing: Termux absent, the permission not granted, external
 apps not allowed, or OpenSSH not installed.
 
+## HTTPS names (`services.island.agent.acme`, `island certificates run`)
+
+What the hub certifies and for whom is the protocol's "HTTPS by name"; here
+is how. Island ends no TLS and proxies nothing: it keeps a key and a
+certificate on the machine for the proxy that does.
+
+- **The hub runs lego.** The agent speaks no ACME: it runs `lego run --csr`
+  for each order, as it runs `ssh-keygen` for SSH certificates. lego proves the name through its `exec` provider, which runs the deployment's
+  `command` with `present` or `cleanup`, the record's name and its value,
+  follows a CNAME at `_acme-challenge.<name>`, waits until the name's
+  servers show the record and says in the agent's log what it does. An order
+  that takes over ten minutes is ended.
+- **What the hub checks first.** The caller's address, a source port below
+  1024, and that the request is byte for byte the one its key makes for a
+  name bound to that address (`requests` in `cbits/certificate.c`, built by
+  the same function that makes a machine's request). lego gets it as PEM: it
+  searches a file for PEM before it reads it as DER, and a crafted key could
+  carry some.
+- **Bound names** (`boundTo`) are the services', then those of the machines
+  and members `Hub.Certify` knows, each name of one address. They are the
+  names in the resolver's file and the machines' own, which that file leaves
+  to the host. With no lock keys, only the hub and the machines its
+  configuration declares are certified, since the members are then the
+  edge's word.
+- **In turn.** Orders run one after another in the order asked, one per
+  caller, five an hour for a name, so callers that ask too much wait for
+  themselves. An order runs to its end whether or not its caller still
+  listens, so lego takes its record back, and the certificate is there when
+  the caller asks again. An order that is still running after ten minutes, or
+  when the agent stops, is cut off and leaves its record behind, which holds
+  up no later order.
+- **What lasts.** Of lego's files only its accounts outlast an order, in
+  `/var/lib/island-agent/acme/accounts`; an account lego wrote down but never
+  came to register is dropped before the next order, since lego would look
+  for its registration forever. The hub keeps each name's last chain in
+  `/var/lib/island-agent/acme/certificates`. After a change of `server`, from
+  a staging authority say, the old chains are answered until they are due:
+  delete them there, and `<name>.crt` on the machines, to have new ones now.
+- **The machine** makes an ECDSA P-256 key per name and keeps it: a renewal
+  replaces one file, by a rename, so it never leaves the proxy a key and a
+  certificate of different pairs. Deleting `<name>.key` makes a new pair,
+  and the name is not served from the proxy's next read until the hub has
+  answered. The machine sleeps until the first certificate is due, an hour
+  at most; it asks again 15 minutes after a refusal or a failed order, and
+  30 s after a call the hub did not answer.
+- **Traefik** watches its own configuration, not the files it names, and reads
+  both again on SIGHUP. A path unit sends it one whenever a certificate is
+  replaced, and the module lists the files in Traefik's dynamic
+  configuration (`dynamicConfigOptions`; a deployment with a
+  `dynamicConfigFile` of its own lists them there). Keys are
+  `root:<group>`, mode 0640, in a directory others cannot enter.
+- **Removed names.** Nothing is revoked, and files of a name taken out of
+  `names` stay until deleted.
+
+| Option | Default | |
+|---|---|---|
+| `services.island.agent.acme.enable` | `false` | have names certified; accepts the authority's terms |
+| `services.island.agent.acme.server` | Let's Encrypt | the authority's ACME directory |
+| `services.island.agent.acme.email` | `null` | the account's contact |
+| `services.island.agent.acme.command` | — | adds and removes the TXT record |
+| `services.island.agent.acme.resolvers` | `[]` | resolvers that see the domain's public DNS |
+| `services.island.agent.acme.package` | lego | the ACME client |
+| `services.island.certificates.enable` | `false` | keep certificates for this machine's names |
+| `services.island.certificates.hub`, `.port` | —, `740` | the hub's island address and port for `Hub` |
+| `services.island.certificates.names` | — | the names, whole |
+| `services.island.certificates.group` | Traefik's, or `root` | who reads the keys beside root |
+
 ## Tests
 
 - **Haskell:** the pure core, as above.
@@ -849,8 +916,10 @@ apps not allowed, or OpenSSH not installed.
   member never takes a machine's name and only machines get host
   certificates, that removing or renaming a holder revokes exactly its
   unexpired certificates, that renewal falls due at half the lifetime,
-  and that a principals line reads back as sshd reads it while unsafe ones
-  are refused. Dart: the Include goes first and once, and the Mac's
+  that every name is certified for one address, a service's before a
+  machine's before a member's, that only the one form of request for a name
+  is taken, and that a principals line reads back as sshd reads it while
+  unsafe ones are refused. Dart: the Include goes first and once, and the Mac's
   configuration applies to island hosts alone.
 - **The SSH VM test** (`island-ssh-vm`: edge, hub, a member and a machine
   with sshd): the hub makes the authority, root's alone; the machine
@@ -870,6 +939,16 @@ apps not allowed, or OpenSSH not installed.
   member the roster removes is refused within seconds through the KRL,
   wherever its certificate is carried, while the machines' own logins
   keep working.
+- **The names VM test** (`island-names-vm`: the hub, a machine with Traefik
+  and two services, and an internet of one ACME server, Pebble, and one DNS
+  server, BIND, where both names' challenges are CNAMEs into the one zone
+  the hub's key may change): the machine gets a certificate for each of its
+  services and Traefik serves them over X25519MLKEM768; the hub gets one for
+  its own name; only root and Traefik read the keys; a lost certificate is
+  answered again without a new order; a name bound to another address or to
+  none is refused, as is the machine's own from an unprivileged port; no
+  challenge record stays behind; and a renewed certificate is served by the
+  same Traefik process.
 - **The Linux helper's VM test** (`island-tunneld-vm`): a user of the group
   `island` applies a configuration and reaches the hub; handshakes, the
   running digest and the resolver come back; the edge filter lets the

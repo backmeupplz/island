@@ -61,9 +61,10 @@ runAgent config journal unserialized = do
   pending <- loadPending config.state >>= newTVarIO . Map.mapMaybeWithKey (resumed known)
   baselines <- newTVarIO Map.empty
   authority <- openAuthority journal (config.state </> "ssh")
+  (ordered, orderers) <- (,) <$> newTVarIO Map.empty <*> newTVarIO []
   base <- maybe (pure "") (fmap (either (const "") T.strip) . try @IOException . TIO.readFile) config.edgeKeyFile
   let remote = Remote{host = config.coordinator, port = config.port, base, edgeward = Clear}
-      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, baselines, confirmed, pairLock, started, candidates, reports, authority, drainKeys, sampler, asking}
+      hub = Hub{config, journal, wg, own, trust = hubTrust config own, answered, pairs, members, remote, applied, accepting, publicEndpoint, signing, pending, baselines, confirmed, pairLock, started, candidates, reports, authority, ordered, orderers, drainKeys, sampler, asking}
       link =
         Link
           { interface = config.interface

@@ -59,6 +59,7 @@
         ./nix/lan-vm-test.nix
         ./nix/tunneld-vm-test.nix
         ./nix/ssh-vm-test.nix
+        ./nix/names-vm-test.nix
         ./nix/android.nix
         ./nix/macos.nix
         ./nix/release.nix

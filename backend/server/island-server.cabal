@@ -46,6 +46,7 @@ library
     import:           lang
     hs-source-dirs:   src
     exposed-modules:
+        Island.Server.Acme
         Island.Server.Admin
         Island.Server.Agent
         Island.Server.Answer
@@ -53,6 +54,7 @@ library
         Island.Server.Catchup
         Island.Server.Certificate
         Island.Server.Cli.Agent
+        Island.Server.Cli.Certificates
         Island.Server.Cli.Coordinator
         Island.Server.Cli.Member
         Island.Server.Cli.Options
@@ -88,6 +90,9 @@ library
         Island.Server.Member
         Island.Server.MemberEvents
         Island.Server.Messages
+        Island.Server.NameHub
+        Island.Server.NameMachine
+        Island.Server.NameRequest
         Island.Server.Neighbours
         Island.Server.Network
         Island.Server.NetworkChange

@@ -58,6 +58,7 @@ library
         Island.Core.Keys
         Island.Core.Links
         Island.Core.Mesh
+        Island.Core.Names
         Island.Core.Netlink
         Island.Core.News
         Island.Core.Offers
@@ -154,6 +155,7 @@ test-suite island-core-ssh-test
         base,
         base64-bytestring,
         bytestring,
+        containers,
         extra,
         hedgehog,
         island-core,

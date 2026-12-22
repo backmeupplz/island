@@ -34,7 +34,8 @@ on time.
    the schedule for home until one does: a key nothing can use rotates
    nothing. A machine's SSH certificates are short-lived for the same
    reason, so the machine renews them, and reads the revocation list, on its
-   own schedule.
+   own schedule. A TLS certificate for a name is renewed when a third of its
+   lifetime is left, and the machine sleeps until then.
 3. **Stream liveness.** A long stream speaks every 20 s whether or not it has
    news (the grpc skill): a quiet stream is the only sign a peer is gone.
 4. **Directory freshness.** A signed directory is believed for five minutes;

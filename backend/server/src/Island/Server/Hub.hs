@@ -65,6 +65,10 @@ data Hub = Hub
   , candidates :: TVar (Map.Map T.Text ([Endpoint], ByteString.ByteString, Integer))
   , reports :: TVar (Map.Map T.Text ([Endpoint], Integer))
   , authority :: Authority
+  , ordered :: TVar (Map.Map T.Text [Integer])
+  -- ^ When a certificate for each name was ordered in the last hour.
+  , orderers :: TVar [T.Text]
+  -- ^ The addresses with a name being certified, the first one's now and the others' after it.
   , drainKeys :: TVar (Maybe (ByteString.ByteString, ByteString.ByteString))
   , sampler :: Sampler
   , asking :: TVar (Maybe T.Text)

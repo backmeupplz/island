@@ -24,9 +24,9 @@ import Island.Server.History (historyAfter, historyBefore, keepHistory)
 import Island.Server.Hub (Hub (..), admittedOf, applyMembers, awaitEdge)
 import Island.Server.HubService (HubServer (..))
 import Island.Server.IslandService (IslandClient (..))
+import Island.Server.NameHub (certifyNameWith, certifyWith, revokedWith)
 import Island.Server.Pairs (durably)
 import Island.Server.Roster (Verified (..), lockdown, verifySigned)
-import Island.Server.SshHub (certifyWith, revokedWith)
 import Island.Server.Tagged (briefly, calling)
 import Island.Server.Watch (directoryWith, watchDirectoryWith)
 import Lens.Family2 ((&), (.~), (^.))
@@ -45,6 +45,7 @@ delivery hub current =
     , watchDirectory = watchDirectoryWith hub current
     , certify = certifyWith hub
     , revoked = revokedWith hub
+    , certifyName = certifyNameWith hub
     }
 
 pairDirect :: Hub -> TVar (Maybe Verified) -> Rpc.Context -> Wire.HubPairRequest -> IO Wire.HubPairResponse

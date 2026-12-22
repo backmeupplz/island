@@ -57,6 +57,8 @@ let
 
   sshState = "/var/lib/island-ssh";
 
+  certificatesState = "/var/lib/island-certificates";
+
   principalsFor =
     user: entries:
     pkgs.runCommand "island-principals-${user}" { } ''
@@ -192,6 +194,18 @@ let
             inherit (cfg.agent.drain) url;
             keys = "/var/lib/island-drain";
             members = "/var/lib/island-drain-members/members";
+          }
+        else
+          null;
+      acme =
+        if cfg.agent.acme.enable then
+          {
+            inherit (cfg.agent.acme)
+              server
+              email
+              command
+              resolvers
+              ;
           }
         else
           null;
@@ -440,6 +454,35 @@ in
       };
     };
 
+    certificates = {
+      enable = mkEnableOption "TLS certificates browsers and apps already trust for this machine's names on the island: `island certificates` keeps a key and a certificate for each in ${certificatesState}, through the hub (`services.island.agent.acme`)";
+      inherit package;
+      hub = mkOption {
+        type = types.str;
+        example = "10.20.0.1";
+        description = "The hub's island address.";
+      };
+      port = mkOption {
+        type = types.port;
+        default = 740;
+        description = "The hub's port for `Hub`.";
+      };
+      names = mkOption {
+        type = types.nonEmptyListOf types.str;
+        example = [
+          "notes.home.example"
+          "wiki.home.example"
+        ];
+        description = "The names, whole and in lower case: the labels of the services the hub declares at this machine's address, or this machine's own name, under the island's domain. Each gets `<name>.key` and `<name>.crt`, the certificate with its issuers. Where Traefik runs, it is given them all.";
+      };
+      group = mkOption {
+        type = types.str;
+        default = if config.services.traefik.enable then config.services.traefik.group else "root";
+        defaultText = lib.literalMD "Traefik's group where it runs, otherwise `root`";
+        description = "The group of the proxy that serves the names; it and root alone read the keys.";
+      };
+    };
+
     agent = {
       enable = mkEnableOption "the island's agent, on the hub";
       inherit package interface;
@@ -550,6 +593,36 @@ in
         type = types.nullOr types.str;
         default = null;
         description = "The pre-shared key the host's WireGuard configuration gives the edge's peer. Rotations of the link to the edge derive from it, and the agent falls back to it when the link goes silent; without it the link is not rotated.";
+      };
+      acme = {
+        enable = mkEnableOption "certificates for the island's names, which the agent orders from an ACME authority for the member or machine at each name's address and proves with DNS-01 records. `domain` must be a real domain with public DNS, best one used for nothing else, since a member's certificate for `<name>.<domain>` is good for a public host of that name too. Members have names certified only while lockdown is on (`lockKeys`), machines always. Every certified name stays in the public Certificate Transparency logs. Enabling it accepts the authority's terms of service";
+        package = mkOption {
+          type = types.package;
+          default = self.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.lego;
+          defaultText = lib.literalMD "`lego` from this flake's nixpkgs";
+          description = "The ACME client the agent runs, lego 5.";
+        };
+        server = mkOption {
+          type = types.str;
+          default = "https://acme-v02.api.letsencrypt.org/directory";
+          description = "The authority's ACME directory.";
+        };
+        email = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "The address the authority may write to about the account.";
+        };
+        command = mkOption {
+          type = types.path;
+          example = lib.literalExpression "pkgs.writeShellScript \"acme-record\" '' … ''";
+          description = "Writes the DNS records that prove a name, called as `<command> present <record> <value>` to add a TXT record and `<command> cleanup <record> <value>` to remove it; `<record>` is absolute (`_acme-challenge.notes.home.example.`), and where that name is a CNAME, what it points to. It runs as the agent and in its sandbox, so whatever gives it access to the DNS stays on the hub, in a file root alone reads.";
+        };
+        resolvers = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          example = [ "9.9.9.9:53" ];
+          description = "The resolvers that see the domain's public DNS, for finding its zone and seeing the record appear; with none, the host's own, which does not do where the host's resolver answers for `domain` itself. The host's own still has to resolve the names of the zone's name servers, which are then asked for the record.";
+        };
       };
       drain = {
         enable = mkEnableOption "the log drain beside the agent, which takes members' sealed logs and hands them to Loki";
@@ -763,11 +836,85 @@ in
       };
     })
 
+    (mkIf cfg.certificates.enable {
+      systemd.services.island-certificates = {
+        description = "TLS certificates for this machine's names on the island";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        serviceConfig = hardening // {
+          ExecStart = lib.escapeShellArgs (
+            [
+              "${cfg.certificates.package}/bin/island"
+              "certificates"
+              "run"
+              "--hub"
+              cfg.certificates.hub
+              "--port"
+              (toString cfg.certificates.port)
+              "--state"
+              certificatesState
+              "--group"
+              cfg.certificates.group
+            ]
+            ++ lib.concatMap (name: [
+              "--name"
+              name
+            ]) cfg.certificates.names
+          );
+          StateDirectory = "island-certificates";
+          StateDirectoryMode = "0750";
+          MemoryMax = "128M";
+          AmbientCapabilities = [
+            "CAP_CHOWN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          CapabilityBoundingSet = [
+            "CAP_CHOWN"
+            "CAP_NET_BIND_SERVICE"
+          ];
+          Restart = "always";
+          RestartSec = 5;
+        };
+      };
+    })
+
+    (mkIf (cfg.certificates.enable && config.services.traefik.enable) {
+      services.traefik.dynamicConfigOptions.tls.certificates = map (name: {
+        certFile = "${certificatesState}/${name}.crt";
+        keyFile = "${certificatesState}/${name}.key";
+      }) cfg.certificates.names;
+
+      # A SIGHUP that comes before Traefik listens for it ends it.
+      systemd.services.traefik.serviceConfig.RestartForceExitStatus = "SIGHUP";
+
+      systemd.paths.island-certificates-traefik = {
+        wantedBy = [ "multi-user.target" ];
+        before = [ "island-certificates.service" ];
+        pathConfig.PathChanged = map (name: "${certificatesState}/${name}.crt") cfg.certificates.names;
+      };
+
+      systemd.services.island-certificates-traefik = {
+        description = "Have Traefik read the island's renewed certificates";
+        startLimitIntervalSec = 0;
+        serviceConfig = {
+          Type = "oneshot";
+          # Traefik watches its configuration, not the files it names, and reads both again on SIGHUP. The path unit does
+          # not see a certificate replaced while this runs, so one that follows at once is waited for.
+          ExecStartPre = "${pkgs.coreutils}/bin/sleep 1";
+          ExecStart = "-${config.systemd.package}/bin/systemctl kill --signal=HUP --kill-whom=main traefik.service";
+        };
+      };
+    })
+
     (mkIf cfg.agent.enable {
       systemd.services.island-agent = {
         description = "Keep the hub's island peers equal to the members";
         wantedBy = [ "multi-user.target" ];
-        path = [ config.programs.ssh.package ];
+        path = [
+          config.programs.ssh.package
+        ]
+        ++ lib.optional cfg.agent.acme.enable cfg.agent.acme.package;
         after = [ "wireguard-${cfg.agent.interface}.service" ];
         wants = [ "wireguard-${cfg.agent.interface}.service" ];
         serviceConfig = hardening // {

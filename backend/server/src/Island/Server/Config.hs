@@ -8,6 +8,7 @@ module Island.Server.Config
   , Coordinator (..)
   , Agent (..)
   , AgentDrain (..)
+  , Acme (..)
   , Service (..)
   , Trusting (..)
   , Tunnel (..)
@@ -141,6 +142,7 @@ data Agent = Agent
   , limited :: Maybe (Map.Map T.Text T.Text)
   , name :: Maybe T.Text
   , drain :: Maybe AgentDrain
+  , acme :: Maybe Acme
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically Agent
@@ -152,6 +154,15 @@ data AgentDrain = AgentDrain
   }
   deriving stock (Eq, Show, Generic)
   deriving (FromJSON, ToJSON) via Generically AgentDrain
+
+data Acme = Acme
+  { server :: T.Text
+  , email :: Maybe T.Text
+  , command :: FilePath
+  , resolvers :: [T.Text]
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving (FromJSON, ToJSON) via Generically Acme
 
 data Trusting = Trusting
   { lockKeys :: [LockKeyConfig]

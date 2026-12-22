@@ -214,6 +214,95 @@ version, and it takes effect on every device once two devices that can
 approve (or the recovery phrase) approve it on Your devices, or with
 `island network propose` and `approve`.
 
+### HTTPS on the island's names
+
+Every member and every service the hub lists (`services.island.agent.services`)
+has a name on the island, `<name>.<domain>`. If `<domain>` is a real domain of
+yours, the machine at a name's address can have a certificate for it that
+every browser and app already trusts. The hub orders it from an ACME
+authority such as Let's Encrypt and proves the name with a DNS-01 record;
+the machine makes its own key and serves the name with its own proxy.
+
+> **These names become public, for good.** Every certificate ends up in the
+> [Certificate Transparency](https://certificate.transparency.dev) logs,
+> which anyone can search and nothing is removed from. They show the name and
+> when it was certified, never its island address. Certify only names you
+> don't mind being read, and leave this off to publish none.
+
+Use a domain, or a subdomain, that holds nothing but the island: a
+certificate for `www.home.example` is as good for a public site of that name,
+so no device should get a name something public already has. Members have
+names certified only once lock keys are set; machines the hub declares always
+can.
+
+On the hub:
+
+```nix
+services.island.agent = {
+  domain = "home.example";
+  services = [
+    { address = "10.20.0.2"; name = "notes"; url = "https://notes.home.example"; }
+    { address = "10.20.0.2"; name = "wiki"; url = "https://wiki.home.example"; }
+  ];
+  acme = {
+    enable = true; # accepts the authority's terms of service
+    command = pkgs.writeShellScript "acme-record" ''
+      # called as: present|cleanup <record> <value>
+      case "$1" in
+        present) change="add $2 60 TXT \"$3\"" ;;
+        cleanup) change="delete $2 TXT \"$3\"" ;;
+      esac
+      printf 'server ns1.example.net\nupdate %s\nsend\n' "$change" \
+        | ${pkgs.dnsutils}/bin/nsupdate -k /etc/island/acme.key
+    '';
+    resolvers = [ "9.9.9.9:53" ];
+  };
+};
+```
+
+`command` can be anything that adds and removes a TXT record at your DNS
+provider; only the hub holds what it needs to do so. `resolvers` are
+resolvers that see your domain's public DNS, needed where the hub's own
+answers for `home.example` from the island's names; the hub's own still has
+to resolve the names of your domain's name servers.
+
+**Delegate the challenges**, so the hub's credentials change nothing else in
+your domain. Make a zone that holds only challenges, at any provider, and
+point each name's challenge into it:
+
+```
+_acme-challenge.notes.home.example.  CNAME  notes.acme.example.net.
+_acme-challenge.wiki.home.example.   CNAME  wiki.acme.example.net.
+```
+
+The authority follows the CNAME, `command` gets the name it points to, and
+the hub needs credentials for `acme.example.net` alone.
+
+On the machine at 10.20.0.2:
+
+```nix
+services.island.certificates = {
+  enable = true;
+  hub = "10.20.0.1";
+  names = [ "notes.home.example" "wiki.home.example" ];
+};
+```
+
+It keeps `<name>.key` and `<name>.crt` in `/var/lib/island-certificates`,
+which only root and `group` can read, and renews them with a third of their
+lifetime left. Where the machine runs `services.traefik`, Traefik serves them
+with nothing more to set up and takes a renewal without a restart; a router
+only needs `tls = { }`. Current Traefik, nginx and Caddy agree on
+X25519MLKEM768 with every client that offers it, so this TLS is post-quantum
+too.
+
+Without NixOS, the hub reads the same settings from `/etc/island/agent.json`
+(`"acme": {"server": …, "email": null, "command": …, "resolvers": []}`) and
+needs [lego](https://go-acme.github.io/lego) 5 on its path; the machine runs
+`island certificates run --hub 10.20.0.1 --group traefik --name
+notes.home.example` as a root service, and Traefik reads the files again when
+it is sent SIGHUP.
+
 ### SSH from an Android phone
 
 The app keeps an island SSH certificate in Termux, so `ssh server` works
@@ -349,7 +438,7 @@ CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, w
 | `backend/` | Haskell: the coordinator, the hub agent and the `island` CLI |
 | `mobile/` | Flutter: the app for Android, macOS and Linux |
 | `nix/` | Builds, checks and tasks, one file per concern |
-| `nixos/module.nix` | The NixOS modules: coordinator, agent and the app's tunnel helper |
+| `nixos/module.nix` | The NixOS modules: coordinator, agent, certificates and the app's tunnel helper |
 
 ## Status and limits
 

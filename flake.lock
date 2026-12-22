@@ -153,11 +153,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797813436,
-        "narHash": "sha256-tl0UdUoPh5hMkL7fcKPY7ESBPoEJdeJsI5Jjlff7Dno=",
+        "lastModified": 1797967571,
+        "narHash": "sha256-cS9SfKWs09/wI9TLxca7bLF1si/+z4V/1lewAOpW+8g=",
         "owner": "island-protocol",
         "repo": "island",
-        "rev": "66dea21ef73e2b93c77f29a3f57e7119fd5f53d9",
+        "rev": "84f53c447e0527d38991cef4adef96806d7b474f",
         "type": "github"
       },
       "original": {
