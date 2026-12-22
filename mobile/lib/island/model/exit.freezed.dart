@@ -217,8 +217,8 @@ return $default(_that.address,_that.name,_that.resolver,_that.throughHome);case 
 /// @nodoc
 @JsonSerializable()
 
-class _OfferedExit implements OfferedExit {
-  const _OfferedExit({required this.address, required this.name, this.resolver = "", this.throughHome = false});
+class _OfferedExit extends OfferedExit {
+  const _OfferedExit({required this.address, required this.name, this.resolver = "", this.throughHome = false}): super._();
   factory _OfferedExit.fromJson(Map<String, dynamic> json) => _$OfferedExitFromJson(json);
 
 @override final  String address;

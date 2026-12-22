@@ -328,19 +328,43 @@ final savedHubCandidates = Store<KeptHub?>.accum((ctx) {
 const exitAsked = Event<void>(debugLabel: "exitAsked");
 const edgeLooked = Event<void>(debugLabel: "edgeLooked");
 
-/// Where the edge answers in public, the version 4 addresses first; none when
-/// nobody answers for its name now.
-Future<IList<String>> edgeAddresses(Deployment at) async {
+/// Where the edge answers in public, one address of each version and version 4
+/// first: the one in [kept] while the name still has it, and all of [kept]
+/// when nobody answers for the name now. One of each, since a network can
+/// answer with any address, and these stay outside the tunnel.
+Future<IList<String>> edgeAddresses(
+  Deployment at, [
+  IList<String> kept = const IListConst([]),
+]) async {
   try {
     final found = await InternetAddress.lookup(at.host)
-        .timeout(const Duration(seconds: 5));
-    return [
-      for (final type in [InternetAddressType.IPv4, InternetAddressType.IPv6])
+        .timeout(const Duration(seconds: 3));
+    String? one(InternetAddressType type) {
+      final addresses = [
         for (final each in found)
           if (each.type == type) each.address,
-    ].lock;
+      ];
+      return addresses.firstWhereOrNull(kept.contains) ?? addresses.firstOrNull;
+    }
+
+    return [?one(InternetAddressType.IPv4), ?one(InternetAddressType.IPv6)]
+        .lock;
   } on Exception {
-    return const IListConst([]);
+    return kept;
+  }
+}
+
+/// Changes the choice as it is kept now, if it is still this exit: the owner
+/// may have chosen another meanwhile, in another isolate.
+Future<void> amendExit(
+  StoreAcc<Object?> ctx,
+  ChosenExit was,
+  ChosenExit Function(ChosenExit) amended,
+) async {
+  final kept = await keeper(ctx).exit();
+  if (kept != null && kept.offered.address == was.offered.address) {
+    await keeper(ctx).keepExit(amended(kept));
+    exitAsked(ctx);
   }
 }
 
@@ -374,17 +398,20 @@ final chosenExit = Store<({bool known, ChosenExit? exit})>.accum((ctx) {
     ..on(networkChanged, (_) async* {
       edgeLooked(ctx);
     })
-    ..on(edgeLooked, (_) async* {
-      final at = ctx.read(deployment);
-      if (at == null || ctx.current.exit == null) {
-        return;
+    ..on(links, (_) async* {
+      if (ctx.current.exit?.edge.isEmpty ?? false) {
+        edgeLooked(ctx);
       }
-      final edge = await edgeAddresses(at);
-      if (ctx.current.exit case final ChosenExit exit
-          when edge.isNotEmpty && edge != exit.edge) {
-        final next = exit.copyWith(edge: edge);
-        await keeper(ctx).keepExit(next);
-        yield (known: true, exit: next);
+    })
+    ..on(edgeLooked, (_) async* {
+      if ((ctx.read(deployment), ctx.current.exit) case (
+        final Deployment at,
+        final ChosenExit exit,
+      )) {
+        final edge = await edgeAddresses(at, exit.edge);
+        if (edge != exit.edge) {
+          await amendExit(ctx, exit, (kept) => kept.copyWith(edge: edge));
+        }
       }
     }, concurrency: Concurrency.restart);
   exitAsked(ctx);
@@ -570,9 +597,21 @@ final plan = Store<Plan?>.accum((ctx) {
                       "new path",
           );
         }
-        yield next;
+        // The owner may have chosen an exit, or none, while the hub was kept.
+        final heard = next.copyWith(exit: ctx.current?.exit);
+        yield heard;
         for (final key in again.union(first)) {
           fellowStartedAgain(ctx, key);
+        }
+        if ((heard.exit, heard.exitOffered) case (
+          final ChosenExit chosen,
+          final OfferedExit offered,
+        ) when chosen.offered != offered) {
+          await amendExit(
+            ctx,
+            chosen,
+            (kept) => kept.copyWith(offered: offered),
+          );
         }
       }
     }, concurrency: Concurrency.queue)
@@ -781,6 +820,9 @@ final applied = Store<Applied>.accum((ctx) {
     });
   }
 
+  // An apply may take the tunnel down and up itself, as the Mac's does for an
+  // exit: that is no tunnel that stopped.
+  var applying = false;
   Plan? last;
   Stream<Applied> apply(Plan? next) async* {
     final config = next?.config;
@@ -791,6 +833,7 @@ final applied = Store<Applied>.accum((ctx) {
       return;
     }
     final changes = next.changesFrom(last);
+    applying = true;
     try {
       final done = await tunnel(ctx)
           .apply(config, edge: next.edge.allowedIps.first.split("/").first);
@@ -822,14 +865,22 @@ final applied = Store<Applied>.accum((ctx) {
       );
       yield Applied(config: ctx.current.config, failure: described(error));
       retryLater("applying failed");
+    } finally {
+      applying = false;
     }
   }
 
   Stream<Applied> restartNow(String reason) async* {
     note(ctx, "watchdog", "restarting the tunnel: $reason");
-    // With an exit on, the tunnel is given its configuration again where it
-    // stands: taken down, it would let the internet out around the exit.
-    if (ctx.read(plan)?.exit == null) {
+    // With an exit on the tunnel stays up: taken down, it would let the
+    // internet out around the exit. Every peer is made anew instead, since one
+    // whose endpoint changes, as from none, is taken out and put back.
+    if (ctx.read(plan) case final Plan current when current.exit != null) {
+      await tunnel(ctx).apply(
+        current.config.replaceAll(RegExp("Endpoint = .*\n"), ""),
+        edge: current.edge.allowedIps.first.split("/").first,
+      );
+    } else {
       await tunnel(ctx).down();
     }
     if (!ctx.read(active)) {
@@ -969,7 +1020,7 @@ final applied = Store<Applied>.accum((ctx) {
         }
         return;
       }
-      if (ctx.current.config == null || starting) {
+      if (ctx.current.config == null || starting || applying) {
         return;
       }
       yield* attempt();

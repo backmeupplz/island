@@ -15,6 +15,7 @@ import "package:island/follow/pairer.dart";
 import "package:island/follow/streams.dart";
 import "package:island/gen/island/v1/island.pb.dart";
 import "package:island/island/model/deployment.dart";
+import "package:island/island/model/exit.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/plan.dart";
 import "package:island/island/store/sampler.dart";
@@ -78,12 +79,15 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
   var _applies = 0;
   var _pairings = 0;
   var _backstops = 0;
+  var _downs = 0;
+  final _configs = <String>[];
   String? _runs;
   final _lines = <String>[];
 
   @override
   Future<bool> applyChosen(String config, {String? edge}) async {
     _applies++;
+    _configs.add(config);
     if (_failing) {
       throw StateError("the system refused the configuration");
     }
@@ -112,7 +116,9 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
   Future<String?> lastError() async => null;
 
   @override
-  Future<void> down() async {}
+  Future<void> down() async {
+    _downs++;
+  }
 
   @override
   Future<Map<String, int>> handshakes() async => const {};
@@ -176,10 +182,10 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  Scope made({String own = _own, HomePairing? home}) {
+  Scope made({String own = _own, HomePairing? home, Plan shown = _plan}) {
     final scope = Scope(
       overrides: {
-        MappingStoreOverride(from: plan, to: _fixed<Plan?>(_plan)),
+        MappingStoreOverride(from: plan, to: _fixed<Plan?>(shown)),
         MappingStoreOverride(from: deployment, to: _fixed<Deployment?>(_at)),
         MappingStoreOverride(from: ownKey, to: _fixed<String?>(own)),
         MappingStoreOverride(from: approved, to: _fixed(true)),
@@ -194,6 +200,30 @@ void main() {
 
   const minute = Duration(minutes: 1);
   const quiet = Duration(minutes: 10);
+
+  testWidgets("with an exit on, a restart makes every peer anew and never "
+      "takes the tunnel down", (tester) async {
+    tunnel._failing = false;
+    const exit = ChosenExit(
+      offered: OfferedExit(address: "10.20.0.1", name: "home"),
+      edge: IListConst(["203.0.113.3"]),
+    );
+    final scope = made(
+      shown: _plan
+          .movedHub("198.51.100.2:51820")
+          .copyWith(exit: exit),
+    )..read(applied);
+    activeSet(scope, true);
+    await tester.pump();
+    tunnel._configs.clear();
+    restartDue(scope, "home has not answered for 10 min");
+    await tester.pump();
+    await tester.pump();
+    expect(tunnel._downs, 0);
+    expect(tunnel._configs.first, isNot(contains("Endpoint")));
+    expect(tunnel._configs.last, contains("Endpoint = 198.51.100.2:51820"));
+    await tester.pump(const Duration(minutes: 11));
+  });
 
   group("the restart chain", () {
     testWidgets("a failed apply gets one backstop retry, then waits for an "

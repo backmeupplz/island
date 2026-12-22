@@ -61,7 +61,7 @@ class Internet extends StatelessWidget {
                 for (final each in exits)
                   _Choice(
                     value: each.address,
-                    title: each.name.isEmpty ? each.address : each.name,
+                    title: each.shown,
                     subtitle: each.address != chosen || trouble != null
                         ? null
                         : status.exitDirect
@@ -75,8 +75,7 @@ class Internet extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                "No internet: $trouble It comes back on its own, or choose "
-                "the network this device is on.",
+                "No internet: $trouble",
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.tertiary,
                 ),

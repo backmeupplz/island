@@ -294,38 +294,50 @@ abstract class Plan with _$Plan {
 
   /// Why nothing gets out to the internet, null while it does.
   String? get exitTrouble {
-    final name = exit?.offered.name;
+    final name = exit?.offered.shown;
     if (name == null) {
       return null;
     }
     final offered = exitOffered;
     if (offered == null) {
-      return "home no longer offers $name to this device.";
+      return "home no longer offers $name to this device. Choose another, or "
+          "the network this device is on.";
     }
     if (exitCarrier == ChosenExit.nowhere) {
-      return "$name is reached only on a direct link, and there is none now.";
+      return "$name is reached only on a direct link, and there is none now. "
+          "$_exitWaits";
     }
     if (exitCarrier != hub.publicKey) {
-      return null;
+      return resolver != dns || hubFresh
+          ? null
+          : "$name asks home for names, and home does not answer. $_exitWaits";
     }
     if (!hubFresh) {
-      return "home does not answer.";
+      return "home does not answer. $_exitWaits";
     }
-    final machine = neighbours.firstWhereOrNull(
-      (fellow) => fellow.address == offered.address,
-    );
-    return machine == null || (homeHeard[machine.publicKey] ?? 0).fresh
+    // Home lists a machine only while it hears it.
+    return exits == null ||
+            offered.address == dns ||
+            neighbours.any(
+              (fellow) =>
+                  fellow.address == offered.address &&
+                  (homeHeard[fellow.publicKey] ?? 0).fresh,
+            )
         ? null
-        : "$name does not answer home.";
+        : "$name does not answer home. $_exitWaits";
   }
 
-  /// The edge by its address while an exit is on: its name would be asked of
-  /// a resolver inside the tunnel this peer helps bring up.
-  String? get _edgeReach => switch ((exit?.edge.firstOrNull, edge.endpoint)) {
-    (final String address, final String endpoint) => endpointOf(
-      address,
-      int.parse(endpoint.split(":").last),
-    ),
+  static const _exitWaits =
+      "It comes back on its own, or choose the network this device is on.";
+
+  /// The edge by its address while an exit is on, or without an endpoint
+  /// until that is known: its name would be asked of a resolver inside the
+  /// tunnel, and no change to the tunnel can wait for that.
+  String? get _edgeReach => switch ((exit, edge.endpoint)) {
+    (ChosenExit(edge: final known), final String endpoint) =>
+      known.isEmpty
+          ? null
+          : endpointOf(known.first, int.parse(endpoint.split(":").last)),
     (_, final endpoint) => endpoint,
   };
 
@@ -799,7 +811,7 @@ extension PlanChanges on Plan {
         switch (exit) {
           null => "the internet goes out of this device's own network",
           ChosenExit(:final offered) =>
-            "the internet through the exit ${offered.name}, carried by "
+            "the internet through the exit ${offered.shown}, carried by "
                 "${exitCarrier == ChosenExit.nowhere
                     ? "nobody"
                     : exitCarrier == hub.publicKey

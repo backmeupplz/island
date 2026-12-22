@@ -465,11 +465,13 @@ Pure core first, tested on its own:
     the tunnel who carries the internet, and who does once it drops its
     neighbours because the app is silent: home, or nobody. With that line
     names are never handed back to the network's resolvers, not even while
-    home is silent, and the watchdog sets the tunnel again without taking it
-    down.
+    home is silent, and the watchdog makes every peer anew in place of taking
+    the tunnel down.
   - The edge is reached by its address, looked up when the exit is chosen
-    and again when the tunnel starts or the network changes: its name would
-    be asked of a resolver the tunnel has yet to reach.
+    and again when the tunnel starts or the network changes, one of each
+    version at most: its name would be asked of a resolver the tunnel has yet
+    to reach. Until it is known the edge has no endpoint, so nothing waits
+    for it.
   - Android routes both families into the tunnel. A tunnel the system stops,
     or one it sets up afresh because its routes changed, lets the internet
     out meanwhile; "Block connections without VPN" in the system's settings

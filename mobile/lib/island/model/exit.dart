@@ -17,6 +17,10 @@ abstract class OfferedExit with _$OfferedExit {
     @Default(false) bool throughHome,
   }) = _OfferedExit;
 
+  const OfferedExit._();
+
+  String get shown => name.isEmpty ? address : name;
+
   factory OfferedExit.fromJson(Map<String, Object?> json) =>
       _$OfferedExitFromJson(json);
 }

@@ -718,6 +718,10 @@ enum WgQuick {
     }
 
     static func configuration(_ text: String) -> TunnelConfiguration? {
+        // An exit that does not read is no configuration, never one without an exit.
+        guard !text.contains("\n# Exit = ") || exit(text) != nil else {
+            return nil
+        }
         var interface: InterfaceConfiguration?
         var peers: [PeerConfiguration] = []
         var section: [String: String] = [:]

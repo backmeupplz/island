@@ -138,13 +138,33 @@ void main() {
   });
 
   test("home's silence and the exit's are told apart", () {
-    final plan = _plan(_machine);
+    final plan = _plan(_machine, exits: const [_machine]);
     expect(plan.exitTrouble, isNull);
-    expect(plan.copyWith(hubFresh: false).exitTrouble, "home does not answer.");
     expect(
-      plan.copyWith(homeHeard: const IMapConst({})).exitTrouble,
-      "house does not answer home.",
+      plan.copyWith(hubFresh: false).exitTrouble,
+      startsWith("home does not answer."),
     );
+    for (final silent in [
+      plan.copyWith(homeHeard: const IMapConst({})),
+      // Home stops listing a machine it no longer hears.
+      plan.copyWith(neighbours: const IListConst([])),
+    ]) {
+      expect(silent.exitTrouble, startsWith("house does not answer home."));
+    }
+    final named = _plan(
+      _machine.copyWith(resolver: ""),
+      direct: true,
+    ).copyWith(hubFresh: false);
+    expect(named.exitTrouble, startsWith("house asks home for names"));
+  });
+
+  test("until the edge's address is known nothing asks for its name", () {
+    final plan = _plan(_own);
+    final unknown = plan.copyWith(
+      exit: plan.exit?.copyWith(edge: const IListConst([])),
+    );
+    expect(unknown.config, isNot(contains("edge.example.org")));
+    expect(_routed(unknown, _hub, "203.0.113.3"), isTrue);
   });
 
   test("without an exit nothing outside the island is carried", () {

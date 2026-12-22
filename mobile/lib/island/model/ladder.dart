@@ -84,6 +84,10 @@ abstract class Ladder with _$Ladder {
         null => false,
       };
 
+  /// The address the Mac's tunnel takes to have IPv6 routed into it
+  /// (PacketTunnelSettingsGenerator.swift); nobody reaches the Mac there.
+  static const tunnelV6 = "fd69:736c:616e:64::1";
+
   static IList<String> accepted(String subnet, Iterable<String> candidates) {
     final parts = subnet.split("/");
     final island = InternetAddress.tryParse(parts.first);
@@ -96,6 +100,7 @@ abstract class Ladder with _$Ladder {
               port > 0 &&
               port <= 65535 &&
               host.local &&
+              host.address != tunnelV6 &&
               (island == null || !island.holds(prefix, host));
         })
         .toSet()

@@ -1,7 +1,6 @@
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
-import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_foreground_task/flutter_foreground_task.dart";
 import "package:island/app/name.dart";
 import "package:island/follow/follower.dart";
@@ -135,11 +134,11 @@ final following = Store<Status>.accum((ctx) {
     ..on(exitChosen, (exit) async* {
       final at = ctx.read(deployment);
       // Asked before the names go to the exit, so the edge stays reachable.
-      final edge = exit == null || at == null
-          ? const IListConst<String>([])
-          : await edgeAddresses(at);
-      await keeper(ctx)
-          .keepExit(edge.isEmpty ? exit : exit?.copyWith(edge: edge));
+      await keeper(ctx).keepExit(
+        exit == null || at == null || exit.edge.isNotEmpty
+            ? exit
+            : exit.copyWith(edge: await edgeAddresses(at)),
+      );
       exitAsked(ctx);
       if (!inProcess) {
         FlutterForegroundTask.sendDataToTask(Status.exitKept);

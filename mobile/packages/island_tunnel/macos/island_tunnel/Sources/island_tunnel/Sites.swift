@@ -76,7 +76,9 @@ final class Sites: NSObject, FlutterStreamHandler {
             guard let address = entry.pointee.ifa_addr,
                   flags & IFF_UP != 0,
                   flags & IFF_LOOPBACK == 0,
-                  let text = numeric(address)
+                  let text = numeric(address),
+                  // The tunnel's own, there only while an exit is on.
+                  text != "fd69:736c:616e:64::1"
             else {
                 continue
             }
