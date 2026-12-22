@@ -4,6 +4,7 @@ module Main (main) where
 
 import Data.ByteString qualified as ByteString
 import Data.List (sort)
+import Data.Maybe (isNothing)
 import Hedgehog
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Main (defaultMain)
@@ -80,14 +81,15 @@ prop_only_what_is_left_out_goes_around_the_exit = property do
   local <- forAll Gen.bool
   let outside = holes <> [range | local, range <- networkRanges]
       held carried edge = Inside{interface = "island", table = 7410, carried, edge}
-      around = [each.bound | each <- insideRules (held (foldMap (`without` outside) [everywhere, everywhereV6]) []), each.from == Just 254]
+      sent inside = [each | each <- insideRules inside, each.from == Just 254, isNothing each.arriving]
+      around = fmap (.bound) (sent (held (foldMap (`without` outside) [everywhere, everywhereV6]) []))
   address <- forAll (Gen.choice [genAddress, V6 <$> Gen.bytes (Range.singleton 16), Gen.element [V6 (ByteString.pack (first : 0x80 : replicate 14 1)) | first <- [0xfc, 0xfe, 0xff, 0x20]]])
   any (`within` address) around === any (`within` address) outside
   -- Without a word on IPv6, all of it is unreachable.
-  [each.bound | each <- insideRules (held [everywhere] []), each.from == Just 254] === []
+  fmap (.bound) (sent (held [everywhere] [])) === []
   -- The edge is open on its one port, whatever address the network gave for it.
   edge <- forAll genNetwork
-  [(each.bound, each.service) | each <- insideRules (held [everywhere] [(edge, 7443)]), each.from == Just 254] === [(edge, Just 7443)]
+  [(each.bound, each.service) | each <- sent (held [everywhere] [(edge, 7443)])] === [(edge, Just 7443)]
 
 prop_what_keeps_the_internet_inside_is_a_table_of_each_family :: Property
 prop_what_keeps_the_internet_inside_is_a_table_of_each_family = withTests 1 $ property do
