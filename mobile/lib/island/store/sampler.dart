@@ -8,6 +8,8 @@ const deviceWoke = Event<void>(debugLabel: "deviceWoke");
 const logWritten = Event<void>(debugLabel: "logWritten");
 const systemRead = Event<({TunnelState? state})>(debugLabel: "systemRead");
 const sampleAsked = Event<void>(debugLabel: "sampleAsked");
+const followerSaid = Event<String>(debugLabel: "followerSaid");
+const entryKept = Event<String>(debugLabel: "entryKept");
 const pushesRead = Event<bool>(debugLabel: "pushesRead");
 
 final linkSampler = Store<bool>.accum((ctx) {
@@ -56,6 +58,10 @@ final linkSampler = Store<bool>.accum((ctx) {
         deviceWoke(ctx);
       case LogWritten():
         logWritten(ctx);
+      case StatusChanged(:final text):
+        followerSaid(ctx, text);
+      case EntryKept(:final key):
+        entryKept(ctx, key);
     }
   }
 

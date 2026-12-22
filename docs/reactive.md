@@ -59,7 +59,8 @@ Everything else in today's code that sleeps, polls or retries on a timer goes.
 ### A device wakes, changes network, or its tunnel starts
 
 Sources: macOS `NSWorkspace.didWakeNotification` and the path monitor the app
-already has; iOS the same path monitor and the app coming back to the screen;
+already has; iOS `NEProvider.wake` and the same path monitor, both in the
+tunnel's extension, which follows there instead of the app;
 Android `ConnectivityManager` network callbacks; Linux logind
 `PrepareForSleep(false)` and netlink link changes; the tunnel's own start, also
 one the system made (connected when the app first looks, or brought back

@@ -103,6 +103,17 @@ abstract interface class TunnelEvents {
   Stream<TunnelEvent> events();
 }
 
+/// A tunnel that follows home itself, with the entries the app keeps (iOS: in
+/// its packet tunnel extension). The app starts it, tells it when it changed
+/// what it keeps, and hears its status and what it kept on [TunnelEvents].
+abstract interface class TunnelFollowing {
+  Future<bool> follow();
+
+  Future<void> reload();
+
+  Future<String?> status();
+}
+
 abstract interface class TunnelPort {
   Future<int?> listenPort();
 }
@@ -170,7 +181,7 @@ abstract interface class TunnelPlatform {
 final class IslandTunnel {
   const IslandTunnel();
 
-  static TunnelPlatform platform = const ChannelTunnel();
+  static TunnelPlatform platform = ChannelTunnel.platform;
 
   Future<KeyPair> keyPair() => platform.keyPair();
 
@@ -225,6 +236,33 @@ final class IslandTunnel {
   };
 
   Future<void> down() => platform.down();
+
+  bool get follows => platform is TunnelFollowing;
+
+  Future<bool> follow() async => switch (platform) {
+    final TunnelFollowing tunnel => await tunnel.follow(),
+    _ => false,
+  };
+
+  Future<void> reload() async {
+    if (platform case final TunnelFollowing tunnel) {
+      try {
+        // The entries are kept already: an extension that does not answer
+        // reads them when it starts.
+        await tunnel.reload().timeout(answerWithin, onTimeout: () {});
+      } on Object catch (_) {
+        return;
+      }
+    }
+  }
+
+  Future<String?> status() async => switch (platform) {
+    final TunnelFollowing tunnel => await tunnel.status().timeout(
+      answerWithin,
+      onTimeout: () => null,
+    ),
+    _ => null,
+  };
 
   Future<String?> running() =>
       platform.running().timeout(answerWithin, onTimeout: () => null);

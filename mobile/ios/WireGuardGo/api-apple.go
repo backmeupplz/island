@@ -1,0 +1,1 @@
+../../macos/WireGuardKit/Sources/WireGuardKitGo/api-apple.go

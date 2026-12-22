@@ -78,12 +78,16 @@ targets:
         excludes: ["*.xcconfig"]
       - path: ../macos/IslandTunnel/PacketTunnelProvider.swift
         group: IslandTunnel
+      - path: ../packages/island_tunnel/darwin/island_tunnel/Sources/island_tunnel/NetworkSites.swift
+        group: IslandTunnel
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ISLAND_APP_ID).tunnel
         PRODUCT_NAME: IslandTunnel
         INFOPLIST_FILE: IslandTunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: IslandTunnel/IslandTunnel.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: IslandTunnel/IslandFollow.h
+        OTHER_LDFLAGS: ["$(inherited)", "-lresolv"]
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]
     dependencies:
       - target: WireGuardGoBridgeiOS
@@ -94,7 +98,7 @@ targets:
     legacy:
       toolPath: /bin/sh
       arguments: -c "make $(ACTION)"
-      workingDirectory: $(PROJECT_DIR)/../macos/WireGuardKit/Sources/WireGuardKitGo
+      workingDirectory: $(PROJECT_DIR)/WireGuardGo
       passSettings: true
 schemes:
   Runner:

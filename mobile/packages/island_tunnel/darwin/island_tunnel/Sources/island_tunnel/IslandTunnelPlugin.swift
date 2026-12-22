@@ -128,20 +128,22 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             result(nil)
         case "prepare":
             Task { result(await self.manager(save: false) != nil) }
-        case "apply":
-            let options = call.arguments as? [String: Any]
-            let text = call.arguments as? String ?? options?["config"] as? String ?? ""
-            let edge = options?["edge"] as? String
-            Task { result(await self.apply(text, edge: edge)) }
         case "down":
             Task {
                 let manager = await self.existing()
                 IslandLog.record(.tunnel, "stop asked while the system shows \(Self.named(manager?.connection.status))")
                 manager?.connection.stopVPNTunnel()
+                #if os(iOS)
+                // The follower keeps entries until it stops, and the app may
+                // be about to forget them.
+                if let connection = manager?.connection {
+                    await Self.leaving([.connected, .connecting, .reasserting, .disconnecting], of: connection, within: 10)
+                }
+                #endif
                 result(nil)
             }
         case "running":
-            Task { result(await self.running()) }
+            Task { result(await self.asked("running")) }
         case "handshakes":
             Task { result(await self.handshakes()) }
         case "listenPort":
@@ -168,18 +170,35 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
             Task { result(await self.lastError()) }
         case "readLog":
             Task {
-                let tunnel = await self.tunnelLog()
+                let tunnel = await self.asked("log") ?? ""
                 DispatchQueue.global(qos: .userInitiated).async {
                     let text = IslandLog.merged(IslandLog.read(), tunnel)
                     DispatchQueue.main.async { result(text) }
                 }
             }
         #if os(macOS)
+        case "apply":
+            let options = call.arguments as? [String: Any]
+            let text = call.arguments as? String ?? options?["config"] as? String ?? ""
+            let edge = options?["edge"] as? String
+            Task { result(await self.apply(text, edge: edge)) }
         case "extension":
             result(Activation.shared.shown)
         case "openApproval":
             Activation.openApproval()
             result(nil)
+        #else
+        // On iOS the extension follows home itself (Following.swift): the app
+        // starts it, says when it changed what it keeps, and asks its status.
+        case "follow":
+            Task { result(await self.follow()) }
+        case "reload":
+            Task {
+                _ = await self.asked("reload")
+                result(nil)
+            }
+        case "status":
+            Task { result(await self.asked("status")) }
         #endif
         default:
             result(FlutterMethodNotImplemented)
@@ -472,6 +491,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         return await saved(await existing() ?? NETunnelProviderManager())
     }
 
+    #if os(macOS)
     private func apply(_ text: String, edge: String?) async -> Any? {
         let edgeStored = TunnelKeychain.store(edge, account: "edge")
         let configStored = TunnelKeychain.store(text)
@@ -493,6 +513,21 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                 return true
             }
         }
+        return await start(["config": text as NSString, "edge": (edge ?? "") as NSString])
+    }
+    #else
+    private func follow() async -> Any? {
+        if let connection = await existing()?.connection {
+            await Self.leaving([.connecting, .reasserting], of: connection, within: 10)
+            if connection.status == .connected {
+                return true
+            }
+        }
+        return await start([:])
+    }
+    #endif
+
+    private func start(_ options: [String: NSObject]) async -> Any? {
         guard Self.wanted else {
             IslandLog.record(.follow, "not starting the tunnel: the owner turned island off")
             return false
@@ -513,7 +548,7 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
                 return "off"
             }
             do {
-                try session.startVPNTunnel(options: ["config": text as NSString, "edge": (edge ?? "") as NSString])
+                try session.startVPNTunnel(options: options)
                 return nil
             } catch {
                 return error.localizedDescription
@@ -532,17 +567,17 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         }
     }
 
-    private func tunnelLog() async -> String {
+    private func asked(_ message: String) async -> String? {
         guard let session = await existing()?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
-            return ""
+            return nil
         }
         return await withCheckedContinuation { continuation in
             do {
-                try session.sendProviderMessage(Data("log".utf8)) { data in
-                    continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) } ?? "")
+                try session.sendProviderMessage(Data(message.utf8)) { data in
+                    continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) })
                 }
             } catch {
-                continuation.resume(returning: "")
+                continuation.resume(returning: nil)
             }
         }
     }
@@ -554,21 +589,6 @@ public class IslandTunnelPlugin: NSObject, FlutterPlugin {
         return await withCheckedContinuation { continuation in
             connection.fetchLastDisconnectError { error in
                 continuation.resume(returning: error.map { ($0 as NSError).localizedDescription })
-            }
-        }
-    }
-
-    private func running() async -> String? {
-        guard let session = await existing()?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
-            return nil
-        }
-        return await withCheckedContinuation { continuation in
-            do {
-                try session.sendProviderMessage(Data("running".utf8)) { data in
-                    continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) })
-                }
-            } catch {
-                continuation.resume(returning: nil)
             }
         }
     }
@@ -836,6 +856,7 @@ enum Entitled {
     }
 }
 
+#if os(macOS)
 enum TunnelKeychain {
     static func store(_ text: String?, account: String = "config") -> OSStatus {
         guard let group = Entitled.group(".\(IslandTunnelPlugin.appIdentifier).shared") else {
@@ -864,6 +885,7 @@ enum TunnelKeychain {
         return SecItemAdd(item.merging(value) { $1 } as CFDictionary, nil)
     }
 }
+#endif
 
 enum LockFailure: Error, CustomStringConvertible {
     case status(OSStatus)

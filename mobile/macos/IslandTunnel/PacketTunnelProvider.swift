@@ -50,6 +50,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var agesLogged = Date.distantPast
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        #if os(iOS)
+        Following.shared.start(self, completionHandler)
+        #else
         let given = options?["config"] as? String
         if let given {
             TunnelKeychain.keep(given, account: "config")
@@ -69,6 +72,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(IslandError.badEdge)
             return
         }
+        begin(configuration, text: text, edge: edge, completionHandler)
+        #endif
+    }
+
+    func begin(_ configuration: TunnelConfiguration, text: String, edge: String, _ completionHandler: @escaping (Error?) -> Void) {
         adapter.start(tunnelConfiguration: configuration) { error in
             DispatchQueue.main.async {
                 self.running = error == nil ? configuration : nil
@@ -95,6 +103,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         IslandLog.record(.tunnel, "stop: \(WgQuick.reason(reason))")
+        #if os(iOS)
+        Following.shared.stop()
+        #endif
         DispatchQueue.main.async {
             self.sampler?.cancel()
             self.backstop?.cancel()
@@ -110,6 +121,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         lastHeard = Date()
         let message = String(decoding: messageData, as: UTF8.self)
+        #if os(iOS)
+        if Following.shared.answer(message, completionHandler) {
+            return
+        }
+        #endif
         if message == "running" {
             let digest = SHA256.hash(data: Data(runningText.utf8)).map { String(format: "%02x", $0) }.joined()
             completionHandler?(running == nil ? nil : Data(digest.utf8))
@@ -151,6 +167,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 }
 
+#if os(iOS)
+extension PacketTunnelProvider {
+    override func wake() {
+        IslandLog.record(.tunnel, "the device woke")
+        Following.shared.wake()
+    }
+
+    /// Takes a configuration the follower made, in place when it can, and
+    /// tells `done` whether the tunnel runs it.
+    func follow(_ configuration: TunnelConfiguration, text: String, done: @escaping (Bool) -> Void) {
+        apply(configuration, text: text) { done(self.runningText == text) }
+    }
+
+    /// Queues one event for the app; a newer one replaces one of the same
+    /// name and key still waiting, so a suspended app gets the latest.
+    func tell(_ event: [String: String]) {
+        pushes.removeAll { $0["event"] as? String == event["event"] && $0["key"] as? String == event["key"] }
+        push(event)
+    }
+}
+#endif
+
 extension PacketTunnelProvider {
     // Clock 1 of docs/reactive.md, reading WireGuard: the one place the
     // extension reads its handshakes. It pushes only what changed (a new
@@ -173,8 +211,15 @@ extension PacketTunnelProvider {
                 self.lastHeard = Date()
                 listener(Data("[]".utf8))
             }
+            // On iOS a suspended app is not gone: the follower here keeps the
+            // neighbours in step, so they stay.
+            #if os(macOS)
             self.dropNeighboursIfAlone()
+            #endif
             self.adapter.getRuntimeConfiguration { runtime in
+                #if os(iOS)
+                Following.shared.heard(runtime)
+                #endif
                 let heard = WgQuick.lastHandshakes(runtime ?? "")
                 DispatchQueue.main.async {
                     self.judge(heard)
@@ -185,6 +230,7 @@ extension PacketTunnelProvider {
         sampler = timer
     }
 
+    #if os(macOS)
     private func dropNeighboursIfAlone() {
         guard !dropping, let running, running.peers.count > 2, Date().timeIntervalSince(lastHeard) > Self.appGone else {
             return
@@ -194,6 +240,7 @@ extension PacketTunnelProvider {
         dropping = true
         update(alone, text: "", why: "neighbours dropped") { self.dropping = false }
     }
+    #endif
 
     // Clock 5 of docs/reactive.md, the link chains' one backstop: armed when
     // home or the edge goes silent, disarmed when both are alive again. It
@@ -399,7 +446,7 @@ extension PacketTunnelProvider {
         }
     }
 
-    private func apply(_ configuration: TunnelConfiguration, text: String, done: @escaping () -> Void) {
+    fileprivate func apply(_ configuration: TunnelConfiguration, text: String, done: @escaping () -> Void) {
         guard running != nil else {
             IslandLog.record(.tunnel, "apply waits for the tunnel to start")
             pending = configuration
@@ -450,14 +497,30 @@ enum Kept {
     case unreadable
 }
 
+#if os(iOS)
+/// On iOS the follower names the edge with each configuration, and its keys are
+/// in the keychain group the extension shares with the app (Following.swift).
 enum TunnelKeychain {
-    #if os(macOS)
-    private static let suffix = ".tunnel.system"
-    #else
-    private static let suffix = ".tunnel"
-    #endif
-    private static let appIdentifier = (Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island\(suffix)")
-        .replacingOccurrences(of: suffix, with: "", options: [.anchored, .backwards])
+    private static var edge: String?
+
+    static func edgeAddress() -> String? {
+        edge
+    }
+
+    static func read(_ account: String) -> Kept {
+        .found(account == "edge" ? edge : nil)
+    }
+
+    static func keep(_ text: String?, account: String) {
+        if account == "edge" {
+            edge = text
+        }
+    }
+}
+#else
+enum TunnelKeychain {
+    private static let appIdentifier = (Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island.tunnel.system")
+        .replacingOccurrences(of: ".tunnel.system", with: "", options: [.anchored, .backwards])
 
     static func config() -> String? {
         guard case .found(let text?) = read("config") else {
@@ -473,15 +536,6 @@ enum TunnelKeychain {
         return edge
     }
 
-    #if os(iOS)
-    // The extension reads the keychain group it shares with the app, which
-    // keeps both there on every apply, so it makes no copy of its own.
-    static func read(_ account: String) -> Kept {
-        shared(account)
-    }
-
-    static func keep(_: String?, account _: String) {}
-    #else
     static func read(_ account: String) -> Kept {
         if case .found(let kept?) = kept(account) {
             return .found(kept)
@@ -526,26 +580,12 @@ enum TunnelKeychain {
         }
         return .found(String(decoding: data, as: UTF8.self))
     }
-    #endif
-
-    private static func group() -> String? {
-        #if os(iOS)
-        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty else {
-            return nil
-        }
-        return "\(prefix)\(appIdentifier).shared"
-        #else
-        guard let task = SecTaskCreateFromSelf(nil),
-              let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
-        else {
-            return nil
-        }
-        return groups.first { $0.hasSuffix(".\(appIdentifier).shared") }
-        #endif
-    }
 
     private static func shared(_ account: String) -> Kept {
-        guard let group = group() else {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String],
+              let group = groups.first(where: { $0.hasSuffix(".\(appIdentifier).shared") })
+        else {
             return .unreadable
         }
         let query: [CFString: Any] = [
@@ -568,6 +608,7 @@ enum TunnelKeychain {
         return .found(text)
     }
 }
+#endif
 
 enum WgQuick {
     static func peersOnly(from running: TunnelConfiguration, to wanted: TunnelConfiguration) -> String? {

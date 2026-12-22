@@ -365,13 +365,22 @@ Pure core first, tested on its own:
     (`mobile/packages/island_tunnel/darwin`), WireGuardKit and the packet
     tunnel, which is an app extension there (the app's identifier with
     `.tunnel`), so nothing is activated and iOS asks once to allow the VPN.
-    The extension runs as the same user as the app, so it keeps no copy of
-    its own: it reads the configuration and the edge's address from the
-    keychain group they share, readable after the first unlock, also for
-    starts the system makes. iOS doesn't let an app read its own
-    entitlements, so both take the group's prefix from
-    `AppIdentifierPrefix` in their Info.plist. Every key stays on the
-    device, never in a backup or on the phone that replaces it.
+    iOS suspends the app soon after it leaves the screen, so the extension
+    follows the island itself, with a second follower in Go
+    (`mobile/ios/WireGuardGo/follow`) built into the same library as
+    wireguard-go. It does what the app's follower in Dart does
+    (`mobile/lib/follow`), on the same events and clocks: **a change to what a
+    follower does lands in both.** Its Go code holds the protocol's vectors
+    and runs its tests as a flake check, `follower-check`. The app and the
+    extension run as the same user and share one store: what the app keeps
+    (the device's key, membership, rosters, pair keys) is in a keychain group
+    both have, readable after the first unlock, so the extension also follows
+    from a start the system makes while the phone is locked. The app never
+    makes a configuration there. It starts the tunnel, tells the extension to
+    read again when it kept a roster or a descriptor, and is told on
+    `island/events` when the extension kept one. Every key stays on the
+    device, never in a backup or on the phone that replaces it; the lock key
+    is in the app's own group, which the extension does not have.
   - Linux: the kernel's WireGuard, set up through netlink by `island
     tunneld`, a root helper the app reaches on `/run/island/tunnel.sock`
     (root:island, 0660) with length-prefixed JSON named after the channel's
@@ -397,10 +406,10 @@ Pure core first, tested on its own:
   Nothing of WireGuard is reimplemented.
 - **The push:**
   - While connected, the app holds the `WatchMembers` stream: in a foreground
-    service on Android; in the app itself on iOS, macOS and Linux, so there
+    service on Android; in the tunnel's extension on iOS, which goes on with
+    the app suspended or quit; in the app itself on macOS and Linux, so there
     rotation, pairing and directory updates pause while the app is quit, and
-    the tunnel keeps its last keys and endpoints. iOS suspends the app soon
-    after it leaves the screen, so there they pause then too.
+    the tunnel keeps its last keys and endpoints.
   - From each verified directory it takes the hub's endpoint and its
     neighbours' endpoints, and peers directly only with neighbours a directory
     younger than five minutes lists. Whenever a directory shows a newer
@@ -483,9 +492,12 @@ Pure core first, tested on its own:
     dispatch source and each new line is pushed. Nothing on macOS waits on a
     timer for the tunnel's state: a start or a stop waits for the system's
     state push, with a logged backstop of 10 s and 5 s.
-    iOS pushes the same, except that the wake is the app coming back to the
-    screen (`UIApplication.willEnterForegroundNotification`), since iOS
-    suspended it meanwhile.
+    iOS pushes the same, and also the follower's status for the home screen
+    and the name of each entry it kept; a newer one replaces one still
+    waiting for a suspended app. The app's wake there is the app coming back
+    to the screen (`UIApplication.willEnterForegroundNotification`), when it
+    reads the status and the entries again; the extension has the device's own
+    wake (`NEProvider.wake`) and its own path monitor.
     On Android the plugin pushes, and answers `pushes` with true: the
     tunnel's state from `GoBackend`'s state callback, which runs on every
     start and stop and when the system revokes or destroys the VPN service;
@@ -524,10 +536,11 @@ Pure core first, tested on its own:
     equal value wakes nothing, so no two stores, the members listing, the
     proposal check and the trusted roster included, can set each other off
     in a loop.
-- **A quit app on macOS or Linux, or one iOS suspended.** The tunnel (on
-  Linux, the helper) drops its direct neighbours when the app
+- **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
+  its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
-  stale peer; traffic to them goes through the hub.
+  stale peer; traffic to them goes through the hub. On iOS the extension
+  hears of the removal itself, so it keeps them.
 - **Inbound from the edge.** The tunnel drops every packet from the edge's
   island address except TCP replies from its gRPC port, so the edge cannot
   open a connection into a device.
@@ -555,7 +568,7 @@ Pure core first, tested on its own:
   state, with one backstop attempt a minute after a failure that no such
   event followed; a failed backstop attempt waits for the next event, each attempt
   logged with the system's reason; an apply that failed is retried the same
-  way. The screen says "starting" only while an attempt is under way, and
+  way. On iOS the app does the same while it is open. The screen says "starting" only while an attempt is under way, and
   otherwise shows the error and when the backstop comes. On Linux
   the helper keeps each user's choice in `/var/lib/island-tunnel`, refuses
   to start a tunnel while it is off, and brings back an interface that went
@@ -565,7 +578,7 @@ Pure core first, tested on its own:
   silent, and only when home or the edge has stayed silent for ten minutes
   after the tunnel came up does the app restart the tunnel, saying why in
   the log. On macOS and iOS the extension keeps the same one backstop itself,
-  so it holds with the app quit or suspended: armed when home or the edge goes silent and
+  so it holds with the app quit: armed when home or the edge goes silent and
   disarmed when both are alive, it sets the whole tunnel again only if one
   of them is still silent ten minutes later, logged under `watchdog`, and
   arms again only when one of them goes silent anew. A peer the tunnel has
@@ -590,6 +603,7 @@ Pure core first, tested on its own:
   network event (the wake chain) and when it learns the drain, the app
   sends the lines its log has gained to the hub's log drain; a failed send
   goes again on the next of those, with one backstop try a minute later.
+  On iOS the app does this only while it is open.
   The drain is at the address home's own directory signs (`log_drain`), or
   the edge's relayed directory when home cannot be reached, and the app
   keeps it, so it reaches
@@ -899,9 +913,10 @@ nixos/module.nix  the coordinator, the agent and the tunnel helper as NixOS modu
 ```
 
 The wire format and the test vectors come from the protocol's flake, the
-`protocol` input: `nix/proto.nix` generates the Haskell and Dart code from
+`protocol` input: `nix/proto.nix` generates the Haskell, Dart and Go code from
 `protocol.lib.proto`, and `vectors-check` fails when a vector in
-`protocol.lib.vectors` is missing from the test suites here. One flake, one
+`protocol.lib.vectors` is missing from the test suites here, or one of those
+the iOS follower computes is missing from its own. One flake, one
 `nix flake check`, every operation a `nix run .#<task>`.
 
 ## Privacy

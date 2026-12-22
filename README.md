@@ -282,10 +282,10 @@ which a later plain Xcode build keeps using until `flutter clean`.
   that team, and Xcode makes its profiles (it needs your Apple account in
   Xcode's settings). Without a team the app is unsigned, which only shows
   that it builds. The task prints the app's path; install it with
-  `xcrun devicectl device install app --device <name> <path>`. iOS suspends
-  the app when it leaves the screen, and until it is opened again the tunnel
-  keeps its last keys and endpoints. The project comes from
-  `mobile/ios/project.yml`: change that, run the task and commit both.
+  `xcrun devicectl device install app --device <name> <path>`. The tunnel's
+  extension follows the island itself, so the app need not stay open. The
+  project comes from `mobile/ios/project.yml`: change that, run the task and
+  commit both.
 - **macOS:** `nix run .#macos-app` on a Mac with Xcode. The VPN runs as a
   Network Extension system extension, which must be signed by an Apple
   developer team: set `ISLAND_DEVELOPMENT_TEAM` to your team ID. This build
@@ -365,7 +365,7 @@ CI fetches the patched-Go `libwg-go` behind the APK from the island-vpn cache, w
 
 island is young. Expect rough edges and breaking changes. Not done yet:
 
-- the iOS app follows the island only while it is open;
+- the iOS app sends its logs home only while it is open;
 - the Linux app is built for x86_64 only;
 - a fixed machine behind the hub's router is reached through the hub, and
   only from the local network while the hub is down;

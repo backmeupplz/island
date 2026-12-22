@@ -20,10 +20,11 @@ abstract interface class SecretStore {
 final class DeviceStore implements SecretStore {
   const DeviceStore();
 
-  // On iOS too, as on Android, a backup or a new phone never gets these.
+  // On iOS too, as on Android, a backup or a new phone never gets these, and
+  // the extension that follows home reads them while the phone is locked.
   static const _storage = FlutterSecureStorage(
     iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.unlocked_this_device,
+      accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
   );
 
@@ -72,24 +73,27 @@ class Keeper {
   static const _privateKey = "island.private-key";
   static const _membership = "island.membership";
   static const _edgeBase = "island.edge-base";
-  static const _roster = "island.roster";
+  static const rosterEntry = "island.roster";
   static const _pendingEdge = "island.pending-edge";
   static const _pairs = "island.pairs";
   static const _history = "island.history";
   static const _hubEndpoint = "island.hub-endpoint";
   static const _hubCandidates = "island.hub-candidates";
   static const _confirmed = "island.confirmed";
-  static const _network = "island.network";
-  static const _logDrain = "island.log-drain";
+  static const networkEntry = "island.network";
+  static const logDrainEntry = "island.log-drain";
+  static const followed = [rosterEntry, networkEntry, logDrainEntry];
   static const _shipped = "island.log-shipped";
 
   Future<Uint8List?> network() async {
-    final stored = await store.read(key: _network);
+    final stored = await store.read(key: networkEntry);
     return stored == null ? null : base64Decode(stored);
   }
 
-  Future<void> keepNetwork(List<int> encoded) =>
-      store.write(key: _network, value: base64Encode(encoded));
+  Future<void> keepNetwork(List<int> encoded) async {
+    await store.write(key: networkEntry, value: base64Encode(encoded));
+    await const IslandTunnel().reload();
+  }
 
   Future<Held> read() async {
     final privateKey = await store.read(key: _privateKey);
@@ -132,7 +136,7 @@ class Keeper {
   }
 
   Future<SignedRoster?> roster() async {
-    final stored = await store.read(key: _roster);
+    final stored = await store.read(key: rosterEntry);
     return stored == null
         ? null
         : SignedRoster.fromBuffer(base64Decode(stored));
@@ -140,7 +144,7 @@ class Keeper {
 
   Future<void> keepRoster(SignedRoster signed) async {
     await store.write(
-      key: _roster,
+      key: rosterEntry,
       value: base64Encode(signed.writeToBuffer()),
     );
     final kept = [...await history(), signed];
@@ -151,6 +155,7 @@ class Keeper {
           base64Encode(each.writeToBuffer()),
       ]),
     );
+    await const IslandTunnel().reload();
   }
 
   Future<List<SignedRoster>> history() async {
@@ -213,13 +218,15 @@ class Keeper {
         );
 
   Future<LogDrain?> logDrain() async =>
-      switch (await store.read(key: _logDrain)) {
+      switch (await store.read(key: logDrainEntry)) {
         final String kept => LogDrain.fromBuffer(base64Decode(kept)),
         null => null,
       };
 
-  Future<void> keepLogDrain(LogDrain drain) =>
-      store.write(key: _logDrain, value: base64Encode(drain.writeToBuffer()));
+  Future<void> keepLogDrain(LogDrain drain) => store.write(
+    key: logDrainEntry,
+    value: base64Encode(drain.writeToBuffer()),
+  );
 
   Future<Shipped?> shipped() async => switch (await store.read(key: _shipped)) {
     final String kept => Shipped.fromJson(
@@ -241,14 +248,14 @@ class Keeper {
     await store.delete(key: _privateKey);
     await store.delete(key: _membership);
     await store.delete(key: _edgeBase);
-    await store.delete(key: _roster);
+    await store.delete(key: rosterEntry);
     await store.delete(key: _pendingEdge);
     await store.delete(key: _pairs);
     await store.delete(key: _history);
     await store.delete(key: _hubEndpoint);
     await store.delete(key: _hubCandidates);
     await store.delete(key: _confirmed);
-    await store.delete(key: _logDrain);
+    await store.delete(key: logDrainEntry);
     await store.delete(key: _shipped);
   }
 

@@ -8,8 +8,8 @@
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)$(ISLAND_APP_ID)</string>
 		<string>$(AppIdentifierPrefix)$(ISLAND_APP_ID).shared</string>
+		<string>$(AppIdentifierPrefix)$(ISLAND_APP_ID)</string>
 	</array>
 </dict>
 </plist>

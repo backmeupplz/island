@@ -1,6 +1,8 @@
+import "dart:async";
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_foreground_task/flutter_foreground_task.dart";
 import "package:island/app/name.dart";
 import "package:island/follow/follower.dart";
@@ -9,6 +11,8 @@ import "package:island/follow/local.dart";
 import "package:island/follow/streams.dart";
 import "package:island/follow/task.dart";
 import "package:island/follow/wake.dart";
+import "package:island/island/keeper.dart";
+import "package:island/island/model/applied.dart";
 import "package:island/island/model/held.dart";
 import "package:island/island/model/status.dart";
 import "package:island/island/store/sampler.dart";
@@ -64,15 +68,127 @@ final system = Store<TunnelState?>.accum((ctx) {
   return null;
 }, debugLabel: "system");
 
+// The extension wrote an entry the app shows or ships by.
+void _readAgain(StoreAcc<Object?> ctx, String key) => switch (key) {
+  Keeper.rosterEntry => trustedAsked(ctx),
+  Keeper.networkEntry => deploymentAsked(ctx),
+  Keeper.logDrainEntry => logDrainAsked(ctx),
+  _ => null,
+};
+
 final following = Store<Status>.accum((ctx) {
   void received(Object data) => statusReceived(ctx, data);
-  final inProcess = !Platform.isAndroid;
-  if (!inProcess) {
+  // On iOS the tunnel's extension follows home itself, as Android's
+  // foreground task does: the app starts it and shows what it says.
+  final inExtension = tunnel(ctx).follows;
+  final inProcess = !Platform.isAndroid && !inExtension;
+  if (Platform.isAndroid) {
     FlutterForegroundTask.addTaskDataCallback(received);
   }
   ctx.read(linkSampler);
   var none = false;
   var on = false;
+  Timer? backstop;
+  var retryAt = 0;
+  var attempts = 0;
+  var starting = false;
+  var tried = false;
+  var came = false;
+  var spent = false;
+  void settled() {
+    backstop?.cancel();
+    backstop = null;
+    retryAt = 0;
+  }
+
+  // The extension says nothing while it is down, so the app shows that.
+  void shownDown([String? failure]) {
+    if (on) {
+      statusReceived(
+        ctx,
+        ctx
+                .read(plan)
+                ?.message(
+                  failure: failure,
+                  restart: (
+                    attempt: attempts,
+                    starting: starting,
+                    retryAt: retryAt,
+                  ),
+                ) ??
+            {
+              "address": "",
+              "fellows": const <Object?>[],
+              "failure": failure,
+              "starting": starting,
+              "attempt": attempts,
+              "retryAt": retryAt,
+            },
+      );
+    }
+  }
+
+  Future<void> startExtension() async {
+    settled();
+    attempts++;
+    starting = true;
+    tried = false;
+    came = false;
+    if (attempts > 1) {
+      note(ctx, "follow", "starting the tunnel again: attempt $attempts");
+      shownDown();
+    }
+    // The extension's restart chain: one that stopped while island is on is
+    // started again at once, one that did not come up on the next wake or
+    // network event, and only if none comes, once after a minute.
+    if (!spent) {
+      retryAt = DateTime.now()
+          .add(Applied.retryBackstop)
+          .millisecondsSinceEpoch;
+      backstop = Timer(Applied.retryBackstop, () {
+        spent = true;
+        unawaited(startExtension());
+      });
+    }
+    try {
+      await tunnel(ctx).follow();
+    } on Object catch (error) {
+      starting = false;
+      note(
+        ctx,
+        "follow",
+        "starting the tunnel failed, again on the next event: "
+            "${described(error)}",
+        error: true,
+      );
+      shownDown(described(error));
+    }
+    systemAsked(ctx);
+  }
+
+  Future<void> eventCame() async {
+    shippingDue(ctx);
+    if (on && !came && !starting) {
+      spent = false;
+      await startExtension();
+    }
+  }
+
+  // The first list is only where the app starts from, and the tunnel's own
+  // address comes and goes with each start: neither is a network event.
+  final changes = inExtension
+      ? tunnel(ctx)
+            .networkChanges()
+            .map((sites) {
+              final own = ctx.read(plan)?.address;
+              return sites
+                  .where((site) => site.split(" ").first != own)
+                  .toISet();
+            })
+            .distinct()
+            .skip(1)
+            .listen((_) => unawaited(eventCame()))
+      : null;
   void shown() {
     final current = ctx.read(plan);
     if (on && inProcess && current != null) {
@@ -89,21 +205,11 @@ final following = Store<Status>.accum((ctx) {
 
   ctx
     ..on(ctx.dispose, (_) async* {
-      if (!inProcess) {
+      settled();
+      await changes?.cancel();
+      if (Platform.isAndroid) {
         FlutterForegroundTask.removeTaskDataCallback(received);
       }
-    })
-    ..on(plan, (_) async* {
-      shown();
-    })
-    ..on(applied, (_) async* {
-      shown();
-    })
-    ..on(pairing, (_) async* {
-      shown();
-    })
-    ..on(restart, (_) async* {
-      shown();
     })
     ..on(held, (kept) async* {
       if (kept is! HeldMember) {
@@ -125,6 +231,10 @@ final following = Store<Status>.accum((ctx) {
       if (inProcess) {
         sampleAsked(ctx);
         shown();
+      } else if (inExtension) {
+        if (await tunnel(ctx).status() case final String text) {
+          followerSaid(ctx, text);
+        }
       } else {
         FlutterForegroundTask.sendDataToTask(Status.asked);
       }
@@ -138,7 +248,7 @@ final following = Store<Status>.accum((ctx) {
       if (ctx.current is! StatusRunning) {
         yield const Status.working("Connecting…");
       }
-      if (!inProcess) {
+      if (Platform.isAndroid) {
         await FlutterForegroundTask.requestNotificationPermission();
       }
       if (!await tunnel(ctx).prepare()) {
@@ -167,6 +277,14 @@ final following = Store<Status>.accum((ctx) {
           ..read(sshAccess)
           ..read(logShipping);
         shown();
+      } else if (inExtension) {
+        ctx
+          ..read(active)
+          ..read(logShipping);
+        activeSet(ctx, true);
+        attempts = 0;
+        spent = false;
+        await startExtension();
       } else if (await FlutterForegroundTask.isRunningService) {
         final saved = await FlutterForegroundTask.getData<String>(
           key: Status.savedAs,
@@ -189,21 +307,80 @@ final following = Store<Status>.accum((ctx) {
     ..on(followStopped, (_) async* {
       yield const Status.working("Disconnecting…");
       on = false;
+      settled();
       await tunnel(ctx).setWanted(on: false);
       activeSet(ctx, false);
-      if (!inProcess) {
+      if (Platform.isAndroid) {
         await FlutterForegroundTask.stopService();
       }
       await tunnel(ctx).down();
       sampleAsked(ctx);
       yield const Status.stopped();
     }, concurrency: Concurrency.drop);
+  if (inExtension) {
+    ctx
+      ..read(system)
+      ..on(followerSaid, (text) async* {
+        if (on) {
+          yield Status.saved(text);
+        }
+      })
+      ..on(entryKept, (key) async* {
+        _readAgain(ctx, key);
+      })
+      ..on(systemRead, (read) async* {
+        if (!on) {
+          return;
+        }
+        if (read.state == TunnelState.connected && !came) {
+          settled();
+          attempts = 0;
+          starting = false;
+          came = true;
+          spent = false;
+          statusAsked(ctx);
+        } else if (read.state == TunnelState.connecting) {
+          tried = true;
+        } else if (read.state == TunnelState.disconnected && came) {
+          note(ctx, "follow", "the tunnel stopped while island is on");
+          await startExtension();
+        } else if (read.state == TunnelState.disconnected && tried) {
+          tried = false;
+          starting = false;
+          final why =
+              await tunnel(ctx).lastError() ??
+              "the system did not bring the tunnel up";
+          note(ctx, "follow", "the tunnel did not start: $why", error: true);
+          shownDown(why);
+        }
+      }, concurrency: Concurrency.queue)
+      ..on(deviceWoke, (_) async* {
+        // Said while the app was suspended, some of it may be lost.
+        Keeper.followed.forEach((key) => _readAgain(ctx, key));
+        await eventCame();
+      });
+  } else {
+    ctx
+      ..on(plan, (_) async* {
+        shown();
+      })
+      ..on(applied, (_) async* {
+        shown();
+      })
+      ..on(pairing, (_) async* {
+        shown();
+      })
+      ..on(restart, (_) async* {
+        shown();
+      });
+  }
   ctx.on(leaveAsked, (_) async* {
     yield const Status.working("Leaving the island…");
     on = false;
+    settled();
     await tunnel(ctx).setWanted(on: false);
     activeSet(ctx, false);
-    if (!inProcess) {
+    if (Platform.isAndroid) {
       await FlutterForegroundTask.stopService();
     }
     await tunnel(ctx).down();

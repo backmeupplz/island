@@ -5,4 +5,5 @@ backend/proto/gen/
 dist-newstyle/
 .direnv/
 mobile/lib/gen/
+mobile/ios/WireGuardGo/follow/pb/
 mobile/assets/deployment.json

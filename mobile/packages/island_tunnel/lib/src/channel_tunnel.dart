@@ -1,7 +1,9 @@
+import "dart:io";
+
 import "package:flutter/services.dart";
 import "package:island_tunnel/island_tunnel.dart";
 
-final class ChannelTunnel
+class ChannelTunnel
     implements
         TunnelPlatform,
         TunnelSystem,
@@ -11,6 +13,9 @@ final class ChannelTunnel
         TunnelPort,
         TunnelTermux {
   const ChannelTunnel();
+
+  static TunnelPlatform get platform =>
+      Platform.isIOS ? const ExtensionTunnel() : const ChannelTunnel();
 
   static const _channel = MethodChannel("island/tunnel");
   static const _network = EventChannel("island/network");
@@ -277,4 +282,20 @@ final class ChannelTunnel
       return "";
     }
   }
+}
+
+/// iOS's tunnel, whose extension follows home itself.
+final class ExtensionTunnel extends ChannelTunnel implements TunnelFollowing {
+  const ExtensionTunnel();
+
+  @override
+  Future<bool> follow() async =>
+      await ChannelTunnel._channel.invokeMethod<bool>("follow") ?? false;
+
+  @override
+  Future<void> reload() => ChannelTunnel._channel.invokeMethod<void>("reload");
+
+  @override
+  Future<String?> status() =>
+      ChannelTunnel._channel.invokeMethod<String>("status");
 }

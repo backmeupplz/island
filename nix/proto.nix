@@ -40,9 +40,25 @@ let
         protoc --dart_out=grpc:"$out" -I ${protoSource} ${protoFiles}
       '';
 
+  proto-go =
+    pkgs.runCommand "island-proto-go"
+      {
+        nativeBuildInputs = [
+          pkgs.protobuf
+          pkgs.protoc-gen-go
+          pkgs.protoc-gen-go-grpc
+        ];
+      }
+      ''
+        mkdir -p "$out"
+        named=module=island/follow/pb,M${protoFiles}=island/follow/pb
+        protoc --go_out="$out" --go_opt=$named --go-grpc_out="$out" --go-grpc_opt=$named \
+          -I ${protoSource} ${protoFiles}
+      '';
+
 in
 {
-  flake.packages = { inherit proto-hs proto-dart; };
+  flake.packages = { inherit proto-hs proto-dart proto-go; };
 
   tasks.codegen = {
     description = "Materialise the generated protobuf code into the tree for editors";
@@ -57,6 +73,10 @@ in
       mkdir -p mobile/lib/gen
       cp -r ${config.flake.packages.proto-dart}/. mobile/lib/gen/
       chmod -R u+w mobile/lib/gen
+      rm -rf mobile/ios/WireGuardGo/follow/pb
+      mkdir -p mobile/ios/WireGuardGo/follow/pb
+      cp -r ${config.flake.packages.proto-go}/. mobile/ios/WireGuardGo/follow/pb/
+      chmod -R u+w mobile/ios/WireGuardGo/follow/pb
     '';
   };
 }

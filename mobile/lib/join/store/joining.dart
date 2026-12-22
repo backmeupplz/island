@@ -67,7 +67,10 @@ final joining = Store<Joining>.accum((ctx) {
           );
           return;
         }
-        await device.apply(planned.config, edge: at.edgeAddress);
+        // Held, a member makes `following` start a tunnel that follows itself.
+        if (!device.follows) {
+          await device.apply(planned.config, edge: at.edgeAddress);
+        }
         heldChanged(
           ctx,
           Held.member(

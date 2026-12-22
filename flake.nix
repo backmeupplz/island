@@ -49,6 +49,7 @@
         core-flake.nixosModules.tasks
         ./nix/proto.nix
         ./nix/vectors.nix
+        ./nix/follower.nix
         ./nix/haskell.nix
         ./nix/bundle.nix
         ./nix/bundle-darwin.nix
