@@ -689,7 +689,7 @@ let
 
   exitChosen = ''
     def choose(flags):
-        delta.succeed("systemctl stop island-follow; systemctl reset-failed island-follow || true")
+        delta.execute("systemctl stop island-follow; systemctl reset-failed island-follow")
         follow(delta, flags)
 
     delta.succeed("ip route del 198.51.100.0/24 dev island && ip route del 192.168.7.0/24 dev island")
