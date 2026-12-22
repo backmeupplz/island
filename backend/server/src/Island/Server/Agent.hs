@@ -8,18 +8,16 @@ import Control.Exception (IOException, try)
 import Control.Monad (when)
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.ProtoLens (decodeMessage)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Island.Core.Roster (Roster (..))
 import Island.Server.Answer (keepRollingBack)
-import Island.Server.Config (Agent (..), Machine (..))
+import Island.Server.Config (Agent (..), Machine (..), checkExits)
 import Island.Server.Delivery (delivery, watching)
 import Island.Server.Dial (keepDialling)
 import Island.Server.Directory (keepLearning, keepPublishing, signingKey)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
-import Island.Server.Exits (checkExits)
 import Island.Server.History (keepHistory)
 import Island.Server.Hub (Hub (..), applyMembers, keepReadingDrain, openAuthority)
 import Island.Server.Link (Link (..), keepRotating)
@@ -39,8 +37,7 @@ runAgent config journal unserialized = do
   -- Reconcile and the answers to offers change the same peers; one change at a time, so a restarted peer undoes no
   -- removal or route reconcile made between its read and its write.
   wg <- (`serialized` unserialized) <$> newMVar ()
-  either (\problem -> journal.write problem >> exitFailure) pure (checkTrust config.lockKeys config.recoveryKey config.rosterDigest)
-  either (\problem -> journal.write problem >> exitFailure) pure (checkExits (config.hubAddress : fmap (.address) config.machines) config.edge.address (fromMaybe [] config.exits))
+  either (\problem -> journal.write problem >> exitFailure) pure (checkTrust config.lockKeys config.recoveryKey config.rosterDigest >> checkExits (config.hubAddress : fmap (.address) config.machines) config.edge.address config.exits)
   stop <- stopSignal
   own <- untilKeyed journal wg config.interface
   stored <- try @IOException (ByteString.readFile (config.state </> "roster"))

@@ -14,14 +14,21 @@ module Island.Server.Config
   , Tunnel (..)
   , TunnelPeer (..)
   , readConfig
+  , carriedExit
+  , checkExits
   ) where
 
+import Control.Applicative ((<|>))
+import Control.Monad (when)
 import Data.Aeson (FromJSON, ToJSON, eitherDecodeFileStrict)
 import Data.Either.Extra (mapLeft)
+import Data.Foldable (find, fold, for_)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing, listToMaybe)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import GHC.Generics (Generic, Generically (..))
+import Island.Core.Address (parseAddress)
 
 data Machine = Machine
   { address :: T.Text
@@ -180,3 +187,15 @@ data Trusting = Trusting
 
 readConfig :: (FromJSON a) => FilePath -> IO (Either T.Text a)
 readConfig path = mapLeft T.pack <$> eitherDecodeFileStrict path
+
+{- | The one exit the hub at this address forwards to, since WireGuard gives a prefix to one peer of an interface: its own
+when it offers one, otherwise the first machine in the operator's list.
+-}
+carriedExit :: T.Text -> [Exit] -> Maybe Exit
+carriedExit hub exits = find (\exit -> exit.address == hub) exits <|> listToMaybe exits
+
+-- | Only the hub and the machines it declares can be exits, by these addresses, and never the edge.
+checkExits :: [T.Text] -> T.Text -> Maybe [Exit] -> Either T.Text ()
+checkExits declared edge exits = for_ (fold exits) \exit -> do
+  when (exit.address == edge || exit.address `notElem` declared) (Left ("the exit " <> exit.name <> " at " <> exit.address <> " is neither the hub nor a machine it declares"))
+  when (any (isNothing . parseAddress) exit.resolver) (Left ("the resolver of the exit " <> exit.name <> " is not an IPv4 address"))
