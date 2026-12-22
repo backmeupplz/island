@@ -12,7 +12,6 @@ import Control.Exception (IOException, catch, throwIO)
 import Control.Monad (forever, when)
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe)
 import Data.Text qualified as T
 import Island.Core.Candidate (islandWith)
 import Island.Core.WireGuard (renderIp)
@@ -115,9 +114,10 @@ followOnce journal Following{..} = do
   issued <- newMVar 0
   tables <- newTables
   -- With an exit on, names resolve inside the island, so the edge's public address is learned before that.
-  edge <- if isJust exit then foldMap (addressesOf . fst) enrolAt `catch` (\(failure :: IOException) -> [] <$ journal.write ("the edge's address was not found, so it is rejoined through the exit alone: " <> T.pack (show failure))) else pure []
+  edge <- flip foldMap (exit *> enrolAt) \(at, _) ->
+    addressesOf at `catch` (\(failure :: IOException) -> [] <$ journal.write ("the edge's address was not found, so it is rejoined through the exit alone: " <> T.pack (show failure)))
   let remote = Remote{host, port, base = edgeBase, edgeward}
-      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{host = maybe at renderIp (listToMaybe edge), port = on, own, issued}) <$> enrolAt}
+      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{host = foldr (const . renderIp) at edge, port = on, own, issued}) <$> enrolAt}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
       mesh = Mesh{journal, wg = kernel, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}

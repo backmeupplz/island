@@ -6,6 +6,7 @@ module Island.Server.Hub
   , sampledPeers
   , awaitEdge
   , readDrain
+  , keepExit
   , keepReadingDrain
   , publishInputs
   ) where
@@ -28,7 +29,7 @@ import Island.Core.Roster (Admitted (..), Roster (..), admissible)
 import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..))
 import Island.Server.DrainFiles (drainPublic, watchDrain)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
-import Island.Server.Exits (carryExit)
+import Island.Server.Exits (carryExit, keepCarrying)
 import Island.Server.Lock (LockPrivate)
 import Island.Server.Pairs (publicFile, updatePairs)
 import Island.Server.Random (Random (..), systemRandom)
@@ -137,3 +138,6 @@ keepReadingDrain hub = case hub.config.drain of
 
 publishInputs :: TVar [Admitted] -> TVar (Maybe Verified) -> TVar (Maybe (T.Text, Int)) -> TVar (Maybe (ByteString.ByteString, ByteString.ByteString)) -> STM ([Admitted], Maybe Word64, Maybe (T.Text, Int), Maybe (ByteString.ByteString, ByteString.ByteString))
 publishInputs members current endpoint drain = (,,,) <$> readTVar members <*> (fmap (.roster.version) <$> readTVar current) <*> readTVar endpoint <*> readTVar drain
+
+keepExit :: Hub -> IO ()
+keepExit hub = keepCarrying hub.journal hub.config

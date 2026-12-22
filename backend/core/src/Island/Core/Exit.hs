@@ -11,8 +11,9 @@ module Island.Core.Exit
   , sharedRanges
   ) where
 
-import Data.Bits (setBit, shift)
+import Data.Bits (setBit, shift, (.&.))
 import Data.ByteString qualified as ByteString
+import Data.List.Extra (zipFrom)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import Island.Core.Address (Address (..), Pool (..))
@@ -131,5 +132,4 @@ halves network' = [Allowed{address, prefix = network'.prefix + 1} | address <- [
   high = case low of
     V4 bytes -> V4 (raised bytes)
     V6 bytes -> V6 (raised bytes)
-  (index, bit) = fromIntegral network'.prefix `divMod` 8
-  raised bytes = ByteString.pack [if at == index then setBit byte (7 - bit) else byte | (at, byte) <- zip [0 ..] (ByteString.unpack bytes)]
+  raised bytes = ByteString.pack [if shift at 3 == network'.prefix .&. 0xf8 then setBit byte (7 - fromIntegral (network'.prefix .&. 7)) else byte | (at, byte) <- zipFrom 0 (ByteString.unpack bytes)]

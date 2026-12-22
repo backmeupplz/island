@@ -188,11 +188,11 @@ first machine in the list. It signs that into the offer (`through_hub`); a
 member reaches any other machine's exit on a direct link alone.
 
 For a machine's exit the hub allows its peer every address but the island's,
-so an exit never speaks for an island address, and adds three routing rules at
-priority 7400 for what arrives on the island's interface: the main table
-without its default route, then table 7400, which holds one default route
-back out of that interface. A third makes the rest unreachable, for when
-that route is gone. The hub's own traffic meets none of them. An exit that
+so an exit never speaks for an island address, and adds routing rules from
+priority 7400 for what arrives on the island's interface: the exit's resolver
+goes to table 7400, which holds one default route back out of that interface;
+the rest to the main table without its default route, then to table 7400, and
+is unreachable when that route is gone. The hub's own traffic meets none of them. An exit that
 does not answer leaves members without internet, and never sends them out of
 the hub instead.
 
