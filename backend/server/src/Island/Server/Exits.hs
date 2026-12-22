@@ -20,6 +20,7 @@ import Data.Word (Word32)
 import Island.Core.Address (Pool (..), parseAddress)
 import Island.Core.Candidate (islandWith, within)
 import Island.Core.Exit (Forwarding (..), everywhere, forwardingBatch, forwardingTable, internetBut, sharedRanges)
+import Island.Core.Nftables (ipv4)
 import Island.Core.Route (Rule (..))
 import Island.Core.WireGuard (Allowed (..))
 import Island.Server.Config (Agent (..), Exit (..), Machine (..), Range (..), carriedExit)
@@ -49,7 +50,7 @@ keepForwarding host = do
 
 -- | Installs what a machine forwards as an exit again whenever another program empties the firewall.
 keepOffering :: Journal -> Forwarding -> IO ()
-keepOffering journal host = onTableGone journal forwardingTable (keepForwarding (Just host) >>= either journal.write pure)
+keepOffering journal host = onTableGone journal [ipv4] forwardingTable (keepForwarding (Just host) >>= either journal.write pure)
 
 {- | Sends members' internet traffic to the exit the hub carries, and says whether it does. A machine's peer is allowed
 the internet, never an address of the island or a private one but the resolver's, and whatever arrives on the island for
@@ -107,7 +108,7 @@ keepCarrying journal config = do
     Just exit -> do
       when carrying (journal.write ("members' internet traffic goes to the exit " <> exit.name))
       let again = void (carryExit journal config)
-      mapConcurrently_ id [onNetworkEvents journal again, onRuleEvents journal again, onTableGone journal forwardingTable again]
+      mapConcurrently_ id [onNetworkEvents journal again, onRuleEvents journal again, onTableGone journal [ipv4] forwardingTable again]
 
 -- | The routing table for members' internet traffic on the hub, and the first of its rules' priorities.
 hubTable :: Word32

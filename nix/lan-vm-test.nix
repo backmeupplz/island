@@ -318,6 +318,8 @@ let
     router = onInternet nodes.router;
     hub = {
       imports = [ (onInternet nodes.hub) ];
+      # Away from the exit's network: over it the hub would only ever see the exit's address there, and tell members that.
+      networking.interfaces.eth2 = lib.mkForce { };
       services.island.agent = {
         limited.guest = "10.20.0.18";
         exits = [
@@ -666,6 +668,10 @@ let
         delta.fail("ping -c2 -W1 192.168.7.21")
         delta.fail("ping -c2 -W1 192.168.7.20")
         delta.succeed("ping -c2 -W2 192.168.7.22")
+        # A public address of the exit's own is the internet too, and it answers itself.
+        server.succeed("ip addr add 198.51.100.7/32 dev lo")
+        delta.succeed("ping -c2 -W2 198.51.100.7")
+        server.succeed("ip addr del 198.51.100.7/32 dev lo")
 
     with subtest("nobody on the exit's network reaches a member through it"):
         beta.succeed("ip route add 10.20.0.0/24 via 192.168.7.20")
@@ -742,8 +748,9 @@ let
     with subtest("rules another program removes let nothing out, and are put back"):
         delta.succeed("ip rule del priority 7411")
         delta.wait_until_succeeds("ip rule show | grep -q '^7411:'", timeout=15)
-        delta.succeed("${pkgs.nftables}/bin/nft delete table ip island-inside")
-        delta.wait_until_succeeds("${pkgs.nftables}/bin/nft list table ip island-inside", timeout=15)
+        for family in ["ip", "ip6"]:
+            delta.succeed(f"${pkgs.nftables}/bin/nft delete table {family} island-inside")
+            delta.wait_until_succeeds(f"${pkgs.nftables}/bin/nft list table {family} island-inside", timeout=15)
         delta.wait_until_succeeds(f"{seen_as} | grep -qx 203.0.113.9", timeout=30)
 
     with subtest("on a direct link the exit is reached straight, without the hub"):

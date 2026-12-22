@@ -174,8 +174,8 @@ interfaceName name = let bytes = ByteString.take 15 (TE.encodeUtf8 name) in byte
 tableKind :: Word16
 tableKind = shift subsystem 8 .|. 1
 
-tableRequest :: T.Text -> ByteString.ByteString
-tableRequest table = header ipv4 0 <> Netlink.encodeAttributes [stringAttribute 1 table]
+tableRequest :: Word8 -> T.Text -> ByteString.ByteString
+tableRequest family table = header family 0 <> Netlink.encodeAttributes [stringAttribute 1 table]
 
 -- | One transaction that leaves the table with exactly these chains, or gone when there are none.
 tableBatch :: Word8 -> Word32 -> T.Text -> [Chain] -> [Message]
