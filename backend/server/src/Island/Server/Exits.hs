@@ -9,22 +9,18 @@ module Island.Server.Exits
 import Control.Applicative ((<|>))
 import Control.Exception (throwIO)
 import Control.Monad (void, when)
-import Data.Bits ((.|.))
-import Data.Foldable (find, fold, for_)
-import Data.Map.Strict qualified as Map
+import Data.Foldable (find, for_)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import Island.Core.Address (Pool (..), parseAddress)
 import Island.Core.Candidate (islandWith)
 import Island.Core.Exit (Forwarding (..), everywhere, forwardingBatch, internetBut)
-import Island.Core.Netlink (Message (..), NetlinkError, ackFlag, createFlag, dumpFlags, exclusiveFlags, replaceFlag)
-import Island.Core.Route (Rule (..), decodeRule, deleteRuleKind, dumpRequest, dumpRuleKind, routeKind, rule, ruleKind, tableRoute)
-import Island.Core.WireGuard (Allowed, DeviceReport (..), PeerReport (..), PeerUpdate (..), deviceUpdate, peerUpdate)
+import Island.Core.Route (Rule (..))
 import Island.Server.Config (Agent (..), Exit (..), Machine (..), Range (..))
 import Island.Server.Env (Journal (..))
-import Island.Server.Kernel (deviceOf, encodeKey, updateDevice)
-import Island.Server.Netlink (exchange, netfilterFamily, routeFamily, transact, withChannel)
+import Island.Server.Kernel (carryInternet, defaultRoute, keepRules)
+import Island.Server.Netlink (netfilterFamily, transact, withChannel)
 import Network.Socket (ifNameToIndex)
 
 {- | The one exit the hub at this address forwards to, since WireGuard gives a prefix to one peer of an interface: its own
@@ -65,12 +61,13 @@ own traffic keeps the hub's routes. With no such machine, what an earlier run se
 -}
 carryExit :: Journal -> Agent -> IO ()
 carryExit journal config = do
-  settled (carryInternet config.interface (internetBut [islandWith config.hubAddress (fromMaybe 24 config.prefix)]) (fmap (.publicKey) machine))
+  settled (carryInternet config.interface (`elem` internet) internet (fmap (.publicKey) machine))
   when (isJust machine) do
     index <- ifNameToIndex (T.unpack config.interface)
     for_ index (settled . defaultRoute hubTable . fromIntegral)
-  settled (keepRules hubTable (if isJust machine then rules else []))
+  settled (void <$> keepRules hubTable (if isJust machine then rules else []))
  where
+  internet = internetBut [islandWith config.hubAddress (fromMaybe 24 config.prefix)]
   machine = carriedExit config.hubAddress (fromMaybe [] config.exits) >>= \exit -> find (\declared -> declared.address == exit.address && exit.address /= config.hubAddress) config.machines
   -- What the hub routes itself stays its own: only its default route gives way to the exit.
   rules =
@@ -78,35 +75,6 @@ carryExit journal config = do
     , Rule{priority = hubTable + 1, bound = everywhere, arriving = Just config.interface, from = hubTable, suppressed = Nothing}
     ]
   settled action = action >>= either (\failure -> journal.write ("the way to the exit was refused: " <> T.pack (show failure))) pure
-
--- | Allows these prefixes to one peer, or to none, and takes them from every other; what else each is allowed stays.
-carryInternet :: T.Text -> [Allowed] -> Maybe T.Text -> IO (Either NetlinkError ())
-carryInternet interface internet carrier =
-  deviceOf interface >>= \case
-    Left failure -> pure (Left failure)
-    Right device -> case foldMap changed device.peers of
-      [] -> pure (Right ())
-      peers -> updateDevice (deviceUpdate interface peers)
- where
-  changed peer =
-    let wanted = filter (`notElem` internet) peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
-     in [(peerUpdate peer.publicKey){allowed = Just wanted} | any (`notElem` wanted) peer.allowed || any (`notElem` peer.allowed) wanted]
-
--- | Leaves these rules, and no others, among the ten priorities from this one on; those in place are never lifted.
-keepRules :: Word32 -> [Rule] -> IO (Either NetlinkError ())
-keepRules first wanted = withChannel routeFamily \channel ->
-  exchange channel dumpRuleKind dumpFlags dumpRequest >>= \case
-    Left failure -> pure (Left failure)
-    Right listed -> do
-      let held = [each | message <- listed, Just each <- [decodeRule message.payload], each.priority >= first, each.priority < first + 10]
-      sequence_
-        <$> traverse
-          (\(kind, flags, each) -> void <$> exchange channel kind (ackFlag .|. flags) (rule each))
-          ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
-
--- | The table's one route: everything out of this interface.
-defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())
-defaultRoute table index = withChannel routeFamily \channel -> void <$> exchange channel routeKind (ackFlag .|. createFlag .|. replaceFlag) (tableRoute table index)
 
 -- | The routing table for members' internet traffic on the hub, and the first of its rules' priorities.
 hubTable :: Word32

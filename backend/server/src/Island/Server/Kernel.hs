@@ -7,25 +7,28 @@ module Island.Server.Kernel
   , resolveDestination
   , parseIp
   , localAddresses
+  , carryInternet
+  , keepRules
+  , defaultRoute
   ) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (void, (>=>))
 import Data.Bifunctor (first)
-import Data.Bits (shift)
+import Data.Bits (shift, (.|.))
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64 qualified as Base64
-import Data.Foldable (find)
+import Data.Foldable (find, fold)
 import Data.Functor ((<&>))
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Word (Word16)
+import Data.Word (Word16, Word32)
 import Island.Core.Address (Address (..), parseAddress)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
-import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, decodeGeneric, dumpFlags, encodeGeneric)
+import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, createFlag, decodeGeneric, dumpFlags, encodeGeneric, exclusiveFlags, replaceFlag)
 import Island.Core.Peers (Wanted (..))
-import Island.Core.Route (decodeAddress, dumpAddressKind, dumpRequest)
+import Island.Core.Route (Rule (..), decodeAddress, decodeRule, deleteRuleKind, dumpAddressKind, dumpRequest, dumpRuleKind, routeKind, rule, ruleKind, tableRoute)
 import Island.Core.WireGuard
 import Island.Server.Netlink (Channel, exchange, genericFamily, resolveFamily, routeFamily, withChannel)
 import Island.Server.Wg (Wg (..), WgError (..))
@@ -130,3 +133,37 @@ netlinkWg =
       , endpoint = (\at -> Endpoint{host = renderIp at.address, port = at.port}) <$> peer.endpoint
       , latestHandshake = peer.handshake
       }
+
+{- | Allows these prefixes to one peer, or to none, and takes from every peer what the predicate names; what else each is
+allowed stays.
+-}
+carryInternet :: T.Text -> (Allowed -> Bool) -> [Allowed] -> Maybe T.Text -> IO (Either NetlinkError ())
+carryInternet interface taken internet carrier =
+  deviceOf interface >>= \case
+    Left failure -> pure (Left failure)
+    Right device -> case foldMap changed device.peers of
+      [] -> pure (Right ())
+      peers -> updateDevice (deviceUpdate interface peers)
+ where
+  changed peer =
+    let wanted = filter (not . taken) peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
+     in [change peer.publicKey Nothing Nothing Nothing (Just wanted) | any (`notElem` wanted) peer.allowed || any (`notElem` peer.allowed) wanted]
+
+{- | Leaves these rules, and no others, among the ten priorities from this one on, and says whether it found any there. The
+new ones go in before the old ones go, and those in place are never lifted.
+-}
+keepRules :: Word32 -> [Rule] -> IO (Either NetlinkError Bool)
+keepRules lowest wanted = withChannel routeFamily \channel ->
+  exchange channel dumpRuleKind dumpFlags dumpRequest >>= \case
+    Left failure -> pure (Left failure)
+    Right listed -> do
+      let held = [each | message <- listed, Just each <- [decodeRule message.payload], each.priority >= lowest, each.priority < lowest + 10]
+      (not (null held) <$)
+        . sequence_
+        <$> traverse
+          (\(kind, flags, each) -> void <$> exchange channel kind (ackFlag .|. flags) (rule each))
+          ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
+
+-- | The table's one route: everything out of this interface.
+defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())
+defaultRoute table index = withChannel routeFamily \channel -> void <$> exchange channel routeKind (ackFlag .|. createFlag .|. replaceFlag) (tableRoute table index)
