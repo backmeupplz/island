@@ -318,6 +318,8 @@ let
     router = onInternet nodes.router;
     hub = {
       imports = [ (onInternet nodes.hub) ];
+      # Away from the exit's network: over it the hub would only ever see the exit's address there, and tell members that.
+      networking.interfaces.eth2 = lib.mkForce { };
       services.island.agent = {
         limited.guest = "10.20.0.18";
         exits = [
