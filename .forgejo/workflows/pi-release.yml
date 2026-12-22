@@ -1,6 +1,7 @@
 # Pushing a tag pi-v* builds Private Island for Android and Linux with our
-# identity (.forgejo/app.env) and attaches both, with SHA256SUMS, to the Forgejo
-# release of that tag, which it makes when missing. The tag goes on the pinned
+# identity (.forgejo/app.env) and attaches both, the Windows installer GitHub
+# builds from the mirrored tag and SHA256SUMS to the Forgejo release of that
+# tag, which it makes when missing. The tag goes on the pinned
 # main commit (FORK.md, Releases); only the owner may push pi-v* tags (a
 # protected-tag rule), since the tagged commit's workflow gets the keystore.
 # There is no public Mac build.
@@ -80,6 +81,17 @@ jobs:
           # Never ship an APK signed with anything but our release key.
           grep -q 'SHA-256 digest: 211f8ba55f19396e6caa98257455b6ad70888324fbe99411c91985dac2cd17ba' signers.txt
           cp apk/island-android-arm64.apk ../dist/private-island-android-arm64.apk
+
+      # .github/workflows/pi-windows.yml builds it when the mirror has the tag.
+      - name: Take the Windows installer from the mirror
+        run: |
+          file=private-island-windows-x86_64.exe
+          for _ in $(seq 60); do
+            curl -fsSL -o "dist/$file" "https://github.com/${{ github.repository }}/releases/download/$TAG/$file" && exit 0
+            sleep 30
+          done
+          echo "::error::No $file on the mirror's $TAG release: see its Private Island for Windows run"
+          exit 1
 
       - name: Attach to the release
         env:

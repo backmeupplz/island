@@ -78,7 +78,8 @@ plus fork-only commits, so the pin is just a `main` commit.
   rebuild, or a newer pin with the same version, adds `.N`: `pi-v0.3.1.1`. The tag runs
   `.forgejo/workflows/pi-release.yml` from the tagged commit, so the pin must
   include it (any `main` from its merge on), and attaches the signed APK, the
-  Linux app and `SHA256SUMS` to the Forgejo release of that tag. That workflow
+  Linux app, the Windows installer and `SHA256SUMS` to the Forgejo release of
+  that tag. That workflow
   gets the keystore, so a protected-tag rule lets only `backmeupplz` push
   `pi-v*`, the upstream sync refuses upstream workflow changes (see
   Branches), and the keystore secrets have fork-only names that upstream's
@@ -86,6 +87,12 @@ plus fork-only commits, so the pin is just a `main` commit.
   any writer (`renovate` included) can push a branch whose workflow reads them.
   Upstream's build code still runs with the keystore in reach: choosing a pin
   trusts it.
+- **Windows:** no Forgejo runner runs Windows, so
+  `.github/workflows/pi-windows.yml` builds the installer
+  (`.forgejo/windows/installer.iss`) on GitHub when the mirror gets the tag, and
+  puts it on the mirror's release of that tag, where `pi-release.yml` takes it
+  from. It is unsigned (Nikita, 2026-12-20: no paid certificate), so
+  SmartScreen warns the first time.
 - **Mac:** no public DMG (Nikita, 2026-12-02): we have no Developer ID
   certificate. On a Mac with Xcode signed in to team ACWP4F58HZ, from the tag:
   `set -a; . .forgejo/app.env; set +a; ISLAND_DEVELOPMENT_TEAM=ACWP4F58HZ nix run .#macos-app`
