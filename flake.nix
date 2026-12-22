@@ -61,6 +61,7 @@
         ./nix/ssh-vm-test.nix
         ./nix/android.nix
         ./nix/macos.nix
+        ./nix/ios.nix
         ./nix/release.nix
         ./nix/linux-app.nix
       ];

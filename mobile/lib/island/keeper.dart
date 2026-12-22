@@ -20,7 +20,12 @@ abstract interface class SecretStore {
 final class DeviceStore implements SecretStore {
   const DeviceStore();
 
-  static const _storage = FlutterSecureStorage();
+  // On iOS too, as on Android, a backup or a new phone never gets these.
+  static const _storage = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
+  );
 
   @override
   Future<String?> read({required String key}) => _storage.read(key: key);

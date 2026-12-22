@@ -304,6 +304,10 @@ public class WireGuardAdapter {
             let applied = wgSetConfig(handle, uapi) == 0
             if applied {
                 self.state = .started(handle, settingsGenerator)
+                #if os(iOS)
+                // The endpoints as this network reaches them, through NAT64 too.
+                wgSetConfig(handle, settingsGenerator.endpointUapiConfiguration().0)
+                #endif
             }
             completionHandler(applied)
         }
@@ -311,6 +315,12 @@ public class WireGuardAdapter {
 
     public func setHomeDNS(_ on: Bool, completionHandler: @escaping (WireGuardAdapterError?) -> Void) {
         workQueue.async {
+            if case .temporaryShutdown = self.state {
+                // Offline: the settings are made again when the network is back.
+                self.homeDNS = on
+                completionHandler(nil)
+                return
+            }
             guard case .started(_, let settingsGenerator) = self.state else {
                 completionHandler(.invalidState)
                 return

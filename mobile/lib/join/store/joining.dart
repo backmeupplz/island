@@ -55,7 +55,8 @@ final joining = Store<Joining>.accum((ctx) {
           yield Joining.failed(
             Platform.isMacOS
                 ? "macOS didn't add $appName's network extension. Try again."
-                : "Android didn't allow the VPN. Try again to allow it.",
+                : "${Platform.isIOS ? "iOS" : "Android"} didn't allow the VPN. "
+                      "Try again to allow it.",
           );
           return;
         }

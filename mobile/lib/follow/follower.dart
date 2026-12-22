@@ -685,8 +685,15 @@ final applied = Store<Applied>.accum((ctx) {
     // The watchdog is the link chains' one backstop: rejoining and pairing
     // run the moment a link goes silent, and only if neither brought it back
     // for ten minutes is the tunnel restarted.
+    final due = DateTime.now().add(Applied.silentBackstop);
     silence ??= Timer(Applied.silentBackstop, () {
       silence = null;
+      // Fired late: the device slept or iOS suspended the app meanwhile, so
+      // the links are as old as that. The ten minutes start again.
+      if (DateTime.now().difference(due) > const Duration(seconds: 30)) {
+        watched(ctx.read(links));
+        return;
+      }
       final now = ctx.read(links);
       final home = now.contains(current.hub.publicKey);
       final edge = now.contains(current.edge.publicKey);

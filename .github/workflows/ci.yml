@@ -114,3 +114,19 @@ jobs:
           skipPush: ${{ github.event_name != 'push' }}
           pushFilter: '(-bundle$|island-release-|-island-[0-9][^/]*$|nixos-system-|nixos-vm$|initrd|system-path$|closure-info$|-etc$|-source$)'
       - run: nix build -L --no-link .#packages.aarch64-darwin.release
+
+  ios-app:
+    name: ios app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name != 'push' }}
+          pushFilter: '(-bundle$|island-release-|-island-[0-9][^/]*$|nixos-system-|nixos-vm$|initrd|system-path$|closure-info$|-etc$|-source$)'
+      - run: nix run .#ios-app
+      - name: the committed Xcode project matches project.yml
+        run: git add --all mobile/ios && git diff --cached --exit-code

@@ -3,7 +3,7 @@
 private island implements the [island
 protocol](https://github.com/island-protocol/island): the coordinator, the
 hub's agent and the command line in Haskell, the app in Flutter for Android,
-macOS and Linux, and NixOS modules for the edge, the hub and the machines.
+iOS, macOS and Linux, and NixOS modules for the edge, the hub and the machines.
 What every party does and may trust is the protocol's
 [SPEC.md](https://github.com/island-protocol/island/blob/main/SPEC.md); this
 document says how private island does it, and what it adds on top.
@@ -80,8 +80,8 @@ one serving meanwhile, or accepts that devices wait until they approve.
 ## Lock keys on each platform
 
 A lock key signs only after Touch ID, a fingerprint or the device's code,
-asked for every signature: on macOS the keychain item itself demands it, on
-Android the keystore key is bound to each use, on Linux the helper keeps each
+asked for every signature: on macOS and iOS the keychain item itself demands
+it, on Android the keystore key is bound to each use, on Linux the helper keeps each
 user's 64 bytes of seeds in `/var/lib/island-tunnel`, readable by root alone,
 and signs only once polkit's `dev.island.sign` (`auth_self`) says yes for the
 asking process, with the app's reason as the dialog's message. Signing from
@@ -295,10 +295,10 @@ Pure core first, tested on its own:
 - address allocation;
 - the difference between wanted and actual peers.
 
-## The app (`mobile/`, Flutter: Android, macOS and Linux)
+## The app (`mobile/`, Flutter: Android, iOS, macOS and Linux)
 
-- One Flutter app for Android, macOS and Linux, with the same screens on all
-  three:
+- One Flutter app for Android, iOS (iPhone and iPad), macOS and Linux, with the
+  same screens on all four:
   - home: connected to home or not, any error in plain words with its
     technical text, and every machine and device on the island in one list:
     this device, home, the edge, the machines from the network descriptor
@@ -361,13 +361,17 @@ Pure core first, tested on its own:
     the system makes. An app that still has the earlier app-extension VPN
     configuration removes it and makes the new one; keys, membership, lock
     key and descriptor stay in the same keychain groups.
-  - iOS has no app yet, but the plugin's Swift is one package for both
-    systems (`mobile/packages/island_tunnel/darwin`), as are WireGuardKit and
-    its Go library, and they build for iOS 26 or later too. There the tunnel
-    is an app extension (the app's identifier with `.tunnel`), with nothing
-    to activate; the wake is the app coming back to the screen; and the
-    keychain groups' prefix comes from `AppIdentifierPrefix` in the app's
-    Info.plist, since iOS doesn't let an app read its own entitlements.
+  - iOS, 26 or later: the same Swift as macOS, the plugin
+    (`mobile/packages/island_tunnel/darwin`), WireGuardKit and the packet
+    tunnel, which is an app extension there (the app's identifier with
+    `.tunnel`), so nothing is activated and iOS asks once to allow the VPN.
+    The extension runs as the same user as the app, so it keeps no copy of
+    its own: it reads the configuration and the edge's address from the
+    keychain group they share, readable after the first unlock, also for
+    starts the system makes. iOS doesn't let an app read its own
+    entitlements, so both take the group's prefix from
+    `AppIdentifierPrefix` in their Info.plist. Every key stays on the
+    device, never in a backup or on the phone that replaces it.
   - Linux: the kernel's WireGuard, set up through netlink by `island
     tunneld`, a root helper the app reaches on `/run/island/tunnel.sock`
     (root:island, 0660) with length-prefixed JSON named after the channel's
@@ -393,9 +397,10 @@ Pure core first, tested on its own:
   Nothing of WireGuard is reimplemented.
 - **The push:**
   - While connected, the app holds the `WatchMembers` stream: in a foreground
-    service on Android; in the app itself on macOS and Linux, so there
+    service on Android; in the app itself on iOS, macOS and Linux, so there
     rotation, pairing and directory updates pause while the app is quit, and
-    the tunnel keeps its last keys and endpoints.
+    the tunnel keeps its last keys and endpoints. iOS suspends the app soon
+    after it leaves the screen, so there they pause then too.
   - From each verified directory it takes the hub's endpoint and its
     neighbours' endpoints, and peers directly only with neighbours a directory
     younger than five minutes lists. Whenever a directory shows a newer
@@ -478,6 +483,9 @@ Pure core first, tested on its own:
     dispatch source and each new line is pushed. Nothing on macOS waits on a
     timer for the tunnel's state: a start or a stop waits for the system's
     state push, with a logged backstop of 10 s and 5 s.
+    iOS pushes the same, except that the wake is the app coming back to the
+    screen (`UIApplication.willEnterForegroundNotification`), since iOS
+    suspended it meanwhile.
     On Android the plugin pushes, and answers `pushes` with true: the
     tunnel's state from `GoBackend`'s state callback, which runs on every
     start and stop and when the system revokes or destroys the VPN service;
@@ -502,8 +510,8 @@ Pure core first, tested on its own:
   and idles near 0% of a core.
   - Checking a signature (Ed25519 and ML-DSA, for a roster, a proposal, a
     directory or a pairing offer) runs off the UI thread on every platform:
-    on macOS on a background queue (not the lock queue, which waits on Touch
-    ID), its answer handed back on the main thread, as Android already does
+    on macOS and iOS on a background queue (not the lock queue, which waits
+    on Touch ID), its answer handed back on the main thread, as Android already does
     and Linux's helper does.
   - Reading the log to ship it (finding the unsent lines and cutting them
     into batches) runs in a background isolate and takes time linear in the
@@ -516,8 +524,8 @@ Pure core first, tested on its own:
     equal value wakes nothing, so no two stores, the members listing, the
     proposal check and the trusted roster included, can set each other off
     in a loop.
-- **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
-  its direct neighbours when the app
+- **A quit app on macOS or Linux, or one iOS suspended.** The tunnel (on
+  Linux, the helper) drops its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
   stale peer; traffic to them goes through the hub.
 - **Inbound from the edge.** The tunnel drops every packet from the edge's
@@ -528,7 +536,7 @@ Pure core first, tested on its own:
   session with home can carry a packet) every name goes to the hub's island
   resolver, so its filtering applies. When home goes silent the tunnel itself
   hands names back to the network, so a device never loses the internet to an
-  unreachable home; island names wait until home answers again. On macOS the
+  unreachable home; island names wait until home answers again. On macOS and iOS the
   extension sets its network settings again without DNS, routes and addresses
   unchanged; on Android, where DNS cannot change without rebuilding the VPN
   interface, the tunnel answers queries to home's resolver from the network's
@@ -556,23 +564,24 @@ Pure core first, tested on its own:
   pairing (home) and rejoining (the edge), which run the moment it goes
   silent, and only when home or the edge has stayed silent for ten minutes
   after the tunnel came up does the app restart the tunnel, saying why in
-  the log. On macOS the extension keeps the same one backstop itself, so it
-  holds with the app quit: armed when home or the edge goes silent and
+  the log. On macOS and iOS the extension keeps the same one backstop itself,
+  so it holds with the app quit or suspended: armed when home or the edge goes silent and
   disarmed when both are alive, it sets the whole tunnel again only if one
   of them is still silent ten minutes later, logged under `watchdog`, and
   arms again only when one of them goes silent anew. A peer the tunnel has
   just set again as a whole (by this backstop or any other whole update)
   is pending until its first handshake and never arms it, so with the edge
   down for an hour the tunnel is set again once, not every ten minutes.
-- **Logs, never keys.** The macOS, Android and Linux apps log tunnel starts and
+- **Logs, never keys.** The iOS, macOS, Android and Linux apps log tunnel starts and
   stops with their
   reasons, DNS switches, every link's handshake age each minute and whenever
   a link goes silent or comes back, watchdog decisions, applies with what
-  changed (counts and short public-key prefixes) and errors. macOS writes to
+  changed (counts and short public-key prefixes) and errors. macOS and iOS write to
   the unified log (subsystem `org.purplenoodlesoop.island`, categories
   `tunnel`, `follow`, `watchdog`) and Android to logcat (tag `island`); both
   also keep a file of at most two 1 MB parts; on macOS the app and its
-  extension each keep one in their app group container, and the app merges
+  extension each keep one in their app group container, on iOS each in its
+  own container, and the app merges
   the extension's into its own when the log is read. On Linux the helper keeps that file for each
   user in `/var/lib/island-tunnel`, readable by root alone, and writes every
   line to its journal too.
@@ -594,8 +603,8 @@ Pure core first, tested on its own:
   lines at that very moment, and sends only what is newer, so a line goes
   once, after an outage too, as long as the log still holds it. Nothing on
   the screen: no button, no prompt.
-- Works with Android's always-on VPN. On macOS the tunnel is started from the
-  app; there are no on-demand rules.
+- Works with Android's always-on VPN. On iOS and macOS the tunnel is started
+  from the app; there are no on-demand rules.
 - **Distribution:**
   - Android: built with Nix (`nix run .#apk`), signed with a release key
     handed in through the environment, installed directly.
@@ -603,6 +612,12 @@ Pure core first, tested on its own:
     the team's registered Macs; `nix run .#macos-release` makes
     `island-macos.dmg` for anyone, Developer ID signed with the hardened
     runtime, notarized and stapled. The Mac app is not built in CI.
+  - iOS: built on a Mac. `nix run .#ios-app` makes one app for iPhone and
+    iPad, signed for development with a team or, without one, unsigned, as
+    CI builds it. xcodegen writes its Xcode project from
+    `mobile/ios/project.yml`; both are committed and CI fails when they
+    differ. Every plugin comes through Swift Package Manager. Packet
+    tunnels don't run in the Simulator, so joining is tried on a device.
   - Linux: one self-extracting file from `nix run .#linux-app`, the app with
     its libraries and the `island` CLI; `sudo island-linux tunneld install`
     sets up the helper, and NixOS uses `services.island.tunnel`. The app's
@@ -878,7 +893,7 @@ apps not allowed, or OpenSSH not installed.
 
 ```
 backend/          Haskell: the coordinator, the hub's agent and the command line
-mobile/           Flutter: the app, Android, macOS and Linux
+mobile/           Flutter: the app, Android, iOS, macOS and Linux
 nix/              one file per concern
 nixos/module.nix  the coordinator, the agent and the tunnel helper as NixOS modules
 ```
@@ -888,10 +903,6 @@ The wire format and the test vectors come from the protocol's flake, the
 `protocol.lib.proto`, and `vectors-check` fails when a vector in
 `protocol.lib.vectors` is missing from the test suites here. One flake, one
 `nix flake check`, every operation a `nix run .#<task>`.
-
-## Not now
-
-- iOS.
 
 ## Privacy
 

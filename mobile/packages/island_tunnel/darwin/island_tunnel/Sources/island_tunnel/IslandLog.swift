@@ -35,8 +35,13 @@ enum IslandLog {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        let own = support.appendingPathComponent("org.purplenoodlesoop.island", isDirectory: true)
+        var own = support.appendingPathComponent("org.purplenoodlesoop.island", isDirectory: true)
         try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        #if os(iOS)
+        var local = URLResourceValues()
+        local.isExcludedFromBackup = true
+        try? own.setResourceValues(local)
+        #endif
         return own
     }()
 

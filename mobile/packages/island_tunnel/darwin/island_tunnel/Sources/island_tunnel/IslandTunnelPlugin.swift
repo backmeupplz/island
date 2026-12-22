@@ -650,6 +650,12 @@ final class Pushes: NSObject, FlutterStreamHandler {
             }),
             (wake.center, wake.center.addObserver(forName: wake.name, object: nil, queue: .main) { [weak self] _ in
                 self?.sink?(["event": "wake"])
+                #if os(iOS)
+                // An answer that came while the app was suspended may be
+                // lost, so the app asks the extension again.
+                self?.listening = false
+                self?.asks += 1
+                #endif
                 self?.refresh()
             }),
         ]

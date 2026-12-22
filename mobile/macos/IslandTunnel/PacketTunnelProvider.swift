@@ -112,7 +112,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let message = String(decoding: messageData, as: UTF8.self)
         if message == "running" {
             let digest = SHA256.hash(data: Data(runningText.utf8)).map { String(format: "%02x", $0) }.joined()
-            completionHandler?(runningText.isEmpty ? nil : Data(digest.utf8))
+            completionHandler?(running == nil ? nil : Data(digest.utf8))
         } else if message == "handshakes" {
             adapter.getRuntimeConfiguration { runtime in
                 completionHandler?(Data(WgQuick.handshakes(runtime ?? "").utf8))
@@ -451,8 +451,13 @@ enum Kept {
 }
 
 enum TunnelKeychain {
-    private static let appIdentifier = (Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island.tunnel.system")
-        .replacingOccurrences(of: ".tunnel.system", with: "", options: [.anchored, .backwards])
+    #if os(macOS)
+    private static let suffix = ".tunnel.system"
+    #else
+    private static let suffix = ".tunnel"
+    #endif
+    private static let appIdentifier = (Bundle.main.bundleIdentifier ?? "org.purplenoodlesoop.island\(suffix)")
+        .replacingOccurrences(of: suffix, with: "", options: [.anchored, .backwards])
 
     static func config() -> String? {
         guard case .found(let text?) = read("config") else {
@@ -468,6 +473,15 @@ enum TunnelKeychain {
         return edge
     }
 
+    #if os(iOS)
+    // The extension reads the keychain group it shares with the app, which
+    // keeps both there on every apply, so it makes no copy of its own.
+    static func read(_ account: String) -> Kept {
+        shared(account)
+    }
+
+    static func keep(_: String?, account _: String) {}
+    #else
     static func read(_ account: String) -> Kept {
         if case .found(let kept?) = kept(account) {
             return .found(kept)
@@ -512,12 +526,26 @@ enum TunnelKeychain {
         }
         return .found(String(decoding: data, as: UTF8.self))
     }
+    #endif
+
+    private static func group() -> String? {
+        #if os(iOS)
+        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty else {
+            return nil
+        }
+        return "\(prefix)\(appIdentifier).shared"
+        #else
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
+        else {
+            return nil
+        }
+        return groups.first { $0.hasSuffix(".\(appIdentifier).shared") }
+        #endif
+    }
 
     private static func shared(_ account: String) -> Kept {
-        guard let task = SecTaskCreateFromSelf(nil),
-              let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String],
-              let group = groups.first(where: { $0.hasSuffix(".\(appIdentifier).shared") })
-        else {
+        guard let group = group() else {
             return .unreadable
         }
         let query: [CFString: Any] = [
@@ -811,17 +839,24 @@ enum IslandLog {
         return formatter
     }()
     static let folder: URL? = {
+        #if os(macOS)
         if let task = SecTaskCreateFromSelf(nil),
            let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
            let group = groups.first,
            let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
             return shared
         }
+        #endif
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        let own = support.appendingPathComponent("org.purplenoodlesoop.island", isDirectory: true)
+        var own = support.appendingPathComponent("org.purplenoodlesoop.island", isDirectory: true)
         try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        #if os(iOS)
+        var local = URLResourceValues()
+        local.isExcludedFromBackup = true
+        try? own.setResourceValues(local)
+        #endif
         return own
     }()
 

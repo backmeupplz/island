@@ -59,7 +59,8 @@ Everything else in today's code that sleeps, polls or retries on a timer goes.
 ### A device wakes, changes network, or its tunnel starts
 
 Sources: macOS `NSWorkspace.didWakeNotification` and the path monitor the app
-already has; Android `ConnectivityManager` network callbacks; Linux logind
+already has; iOS the same path monitor and the app coming back to the screen;
+Android `ConnectivityManager` network callbacks; Linux logind
 `PrepareForSleep(false)` and netlink link changes; the tunnel's own start, also
 one the system made (connected when the app first looks, or brought back
 after an upgrade replaced the extension).
@@ -144,7 +145,7 @@ backstop restarts the tunnel only if a chain failed for 10 minutes.
 
 ### The tunnel's state
 
-The platform pushes it: macOS `NEVPNStatusDidChange`, Android the VpnService's
+The platform pushes it: macOS and iOS `NEVPNStatusDidChange`, Android the VpnService's
 own callbacks, Linux the helper on its socket. The app's 5-second tick goes;
 the screen shows what was pushed.
 
@@ -162,7 +163,7 @@ sampler says something changed, not every second.
 
 ### Logs
 
-A line written to the log is an event: Dart's `note`, the macOS extension's
+A line written to the log is an event: Dart's `note`, the macOS and iOS extension's
 file (a dispatch source on the file), Android's plugin, the Linux helper. The
 shipper sends a moment after the last of a burst (debounce 2 s), and again on
 every network event; a failed send is sent again on the next event, with one
