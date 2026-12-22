@@ -91,8 +91,9 @@ restore daemon each = do
       _ -> pure (held, Nothing)
     case outcome of
       Just (Right ()) -> do
-        note daemon each.owner "tunnel" False ("started again: " <> started each.quick (edgeOf each) <> "; DNS stays with the network until home answers")
+        note daemon each.owner "tunnel" False ("started again: " <> started each.quick (edgeOf each))
         writeIORef daemon.retry (0, fromIntegral lookEvery)
+        nudge daemon
         writeIORef daemon.failure Nothing
       Just (Left problem) -> do
         writeIORef daemon.failure (Just (describeApplyError problem))
@@ -130,7 +131,7 @@ watchLinks daemon each index =
       for_ (homeOf each.quick) \home -> do
         -- With an exit no name goes to the network, whether home answers or not.
         let wanted = isJust each.quick.exit || alive now (at home)
-        unless (wanted == onHome) (switch daemon each index wanted (age now (at home)))
+        when (if wanted then not onHome else isJust current) (switch daemon each index wanted (age now (at home)))
 
 switch :: Daemon -> Applied -> Word32 -> Bool -> T.Text -> IO ()
 switch daemon each index home since = for_ daemon.resolver \tool -> do
@@ -146,7 +147,7 @@ switch daemon each index home since = for_ daemon.resolver \tool -> do
       writeIORef daemon.dns (if home then Just (index, each.quick.dns) else Nothing)
       note daemon each.owner "tunnel" False $
         if home
-          then "DNS through home's resolver: home's last handshake " <> since
+          then (if isJust each.quick.exit then "DNS through the exit's resolver" else "DNS through home's resolver: home's last handshake " <> since)
           else "DNS from the network: home's last handshake " <> since <> ", island names do not resolve until home is back"
  where
   failed = \case

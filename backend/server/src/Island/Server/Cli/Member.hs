@@ -103,7 +103,7 @@ commands =
         <*> option auto (long "rotate-every" <> value 120)
         <*> optional
           ( Choice
-              <$> strOption (long "exit" <> help "Send this device's internet traffic, and its name lookups, out through the exit of this name or island address. While it does not answer there is no internet, also after this command stops, until it runs again without --exit. A machine reached from outside its own network is not reachable that way meanwhile")
+              <$> strOption (long "exit" <> help "Send this device's internet traffic, and its name lookups, out through the exit of this name or island address. While it does not answer there is no internet, also after this command stops, until it runs again without --exit. Nobody outside the island reaches this machine meanwhile, over SSH either: with --lan its own network does")
               <*> switch (long "lan" <> help "With --exit: leave this network's private, link-local and multicast addresses reachable")
           )
 

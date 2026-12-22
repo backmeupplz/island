@@ -6,7 +6,7 @@ module Island.Server.Tunneld.Events
 import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO)
 import Control.Concurrent.Async (race_)
-import Control.Concurrent.MVar (readMVar)
+import Control.Concurrent.MVar (readMVar, withMVar)
 import Control.Concurrent.STM (atomically, dupTChan, modifyTVar', readTChan)
 import Control.Exception (IOException, finally, try)
 import Control.Monad (forever, unless, void, when)
@@ -14,13 +14,16 @@ import Data.ByteString qualified as ByteString
 import Data.Foldable (traverse_)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import GHC.Clock (getMonotonicTime)
+import Island.Core.Quick (Quick (..))
 import Island.Server.Env (Journal (..))
-import Island.Server.NetworkEvents (onInterfaceEvents)
+import Island.Server.NetworkEvents (onInterfaceEvents, onRuleEvents)
 import Island.Server.Tunneld.Daemon
 import Island.Server.Tunneld.Device (Caller (..))
+import Island.Server.Tunneld.Interface (holdInside)
 import Island.Server.Tunneld.Message
 import Island.Server.Tunneld.Monitor (currentState)
 import Island.Server.Tunneld.Wake (onResume)
@@ -61,4 +64,9 @@ listening :: Daemon -> IO ()
 listening daemon = do
   remembered <- ifNameToIndex (T.unpack daemon.settings.interface) >>= newIORef . fmap fromIntegral
   void (forkIO (onInterfaceEvents daemon.journal (changed daemon remembered)))
+  -- What holds an exit's internet inside is put back when another program removes it.
+  void (forkIO (onRuleEvents daemon.journal (withMVar daemon.applied (traverse_ held))))
   void (forkIO (onResume daemon.journal (woke daemon "the machine woke from sleep")))
+ where
+  held each = when (isJust each.quick.exit) do
+    holdInside daemon.settings.interface each.quick >>= either (\failure -> daemon.journal.write ("the internet is not held inside the island: " <> T.pack (show failure))) pure

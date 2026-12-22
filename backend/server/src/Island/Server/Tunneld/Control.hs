@@ -64,7 +64,9 @@ applying daemon caller text edge = case (parseQuick text, maybe (Right Nothing) 
           Right () -> do
             note daemon caller.uid "tunnel" False $ case current of
               Just old | up -> "applied in place: " <> changes old.quick quick address
-              _ -> "started: " <> started quick address <> "; DNS stays with the network until home answers"
+              _ -> "started: " <> started quick address
             writeIORef daemon.retry (0, fromIntegral lookEvery)
             writeIORef daemon.failure Nothing
+            -- The monitor sets the names, at once.
+            nudge daemon
             pure (Just Applied{text, quick, edge = rule, trimmed = False, owner = caller.uid}, Started True)

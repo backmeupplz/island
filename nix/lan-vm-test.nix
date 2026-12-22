@@ -308,6 +308,12 @@ let
     delta = {
       imports = [ farMember ];
       services.resolved.enable = true;
+      networking.firewall = {
+        enable = lib.mkForce true;
+        allowedUDPPorts = [ 51820 ];
+        # WireGuard's answers come in where the rules of an exit send nothing.
+        checkReversePath = "loose";
+      };
     };
     router = onInternet nodes.router;
     hub = {
@@ -639,8 +645,19 @@ let
 
     with subtest("the hub's own traffic never goes to the exit, and the exit cannot speak for an island address"):
         assert hub.succeed(seen_as) == "203.0.113.1"
-        hub.succeed("wg show island allowed-ips | grep -F '${machineKey}' | grep -q '10.20.0.2/32'")
-        hub.fail("wg show island allowed-ips | grep -F '${machineKey}' | grep -q ' 10.20.0.0/2[0-9]'")
+        for source in [delta_address, "192.168.9.9", "198.51.100.99"]:
+            server.succeed(f"ip addr add {source}/32 dev lo")
+            server.fail(f"ping -c1 -W1 -I {source} 10.20.0.1")
+            server.succeed(f"ip addr del {source}/32 dev lo")
+        server.succeed("ping -c1 -W2 10.20.0.1")
+
+    with subtest("only members get out, never the edge or a machine through the hub"):
+        world.succeed("${pkgs.nftables}/bin/nft 'add table ip seen; add chain ip seen in { type filter hook input priority 0; }; add rule ip seen in icmp type echo-request counter'")
+        edge.succeed("wg set island peer '${hubKey}' allowed-ips 10.20.0.1/32,198.51.100.0/24 && ip route add 198.51.100.0/24 dev island src 10.20.0.3")
+        edge.fail("ping -c2 -W1 198.51.100.80")
+        world.succeed("${pkgs.nftables}/bin/nft list table ip seen | grep -q 'counter packets 0 '")
+        edge.succeed("ip route del 198.51.100.0/24 dev island && wg set island peer '${hubKey}' allowed-ips 10.20.0.1/32")
+        world.succeed("${pkgs.nftables}/bin/nft delete table ip seen")
 
     with subtest("the exit opens the internet and its resolver, not the network it stands on"):
         delta.fail("ping -c2 -W1 192.168.7.21")
@@ -654,7 +671,12 @@ let
     with subtest("the hub refuses a limited member the exit does not name"):
         hub.succeed("${pkgs.nftables}/bin/nft list table ip island-exit | grep 'ip saddr 10.20.0.18 ' | grep -q drop")
 
-    with subtest("an exit that stops forwards nothing, and the hub that no longer offers it takes its routes back"):
+    with subtest("routing rules another program removes on the hub are put back"):
+        hub.succeed("while ip rule del priority 7407; do :; done")
+        hub.wait_until_succeeds("ip rule show | grep -q '^7407:'", timeout=15)
+        assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.9"
+
+    with subtest("an exit that stops forwards nothing, and one that starts again forwards"):
         server.succeed("systemctl stop island-machine")
         delta.fail(seen_as)
         server.succeed("systemctl start island-machine")
@@ -679,12 +701,19 @@ let
         delta.fail(six)
         delta.wait_until_succeeds("resolvectl dns island | grep -qF 192.168.7.22 && resolvectl domain island | grep -qF '~.'", timeout=30)
         delta.succeed("ping -c1 -W2 192.168.7.22")
+        delta.fail("ping -c1 -W1 -I eth1 192.168.8.1")
+
+    with subtest("rules another program removes let nothing out, and are put back"):
+        delta.succeed("ip rule del priority 7411")
+        delta.wait_until_succeeds("ip rule show | grep -q '^7411:'", timeout=15)
+        delta.wait_until_succeeds(f"{seen_as} | grep -qx 203.0.113.9", timeout=30)
 
     with subtest("on a direct link the exit is reached straight, without the hub"):
         direct(delta, "${machineKey}", "10.20.0.2", "203.0.113.9")
         delta.wait_until_succeeds("journalctl -u island-follow | grep -q 'through the exit home, straight'", timeout=30)
         hub.succeed("iptables -I INPUT -p udp --dport 51820 -j DROP")
         assert delta.succeed(seen_as) == "203.0.113.9"
+        delta.fail("ping -c1 -W1 192.168.7.21")
         hub.succeed("iptables -D INPUT -p udp --dport 51820 -j DROP")
 
     with subtest("with local access its own network answers, and the exit's resolver stays inside"):
@@ -692,7 +721,13 @@ let
         assert delta.wait_until_succeeds(seen_as, timeout=60) == "203.0.113.9"
         delta.succeed(here)
         delta.fail(six)
-        delta.succeed("ping -c1 -W2 192.168.7.22")
+        delta.wait_until_succeeds("ping -c1 -W2 192.168.7.22", timeout=60)
+        # Nor do names go to the network, which is otherwise reachable.
+        far.succeed("${pkgs.nftables}/bin/nft 'add table ip seen; add chain ip seen in { type filter hook prerouting priority -300; }; add rule ip seen in udp dport 53 counter; add rule ip seen in udp dport 54 counter'")
+        for port in [53, 54]:
+            delta.execute(f"bash -c 'echo x > /dev/udp/192.168.8.1/{port}'")
+        far.wait_until_succeeds("${pkgs.nftables}/bin/nft list table ip seen | grep 'dport 54' | grep -q 'packets 1 '", timeout=10)
+        far.succeed("${pkgs.nftables}/bin/nft list table ip seen | grep 'dport 53' | grep -q 'packets 0 '")
 
     with subtest("an exit that does not answer, a stopped command and an exit nobody offers leave no internet"):
         silent = "INPUT -p udp --dport $(wg show island listen-port) -j DROP"
@@ -701,6 +736,8 @@ let
         delta.sleep(200)
         delta.fail(seen_as)
         delta.succeed("systemctl stop island-follow")
+        delta.fail(seen_as)
+        delta.succeed("for rule in 7410 7411 7412; do while ip rule del priority $rule; do :; done; done")
         delta.fail(seen_as)
         server.succeed(f"iptables -D {silent}")
         choose("--exit elsewhere")
@@ -713,7 +750,7 @@ let
         delta.succeed(here)
         delta.succeed(six)
         delta.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
-        delta.fail("wg show island allowed-ips | grep -qF '/1'")
+        delta.fail("wg show island allowed-ips | grep -qF '0.0.0.0/0'")
   '';
 
   machineLeaves = ''

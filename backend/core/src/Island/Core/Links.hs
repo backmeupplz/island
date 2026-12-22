@@ -82,7 +82,7 @@ age now handshake
   seconds = max 0 (now - handshake)
 
 started :: Quick -> Maybe Word32 -> T.Text
-started quick edge = T.pack (show (length quick.peers)) <> " peers (" <> T.intercalate ", " (fmap (named quick edge) quick.peers) <> ")"
+started quick edge = T.pack (show (length quick.peers)) <> " peers (" <> T.intercalate ", " (fmap (named quick edge) quick.peers) <> "); " <> (if isJust quick.exit then "the internet and DNS go through the exit" else "DNS stays with the network until home answers")
 
 changes :: Quick -> Quick -> Maybe Word32 -> T.Text
 changes running wanted edge =

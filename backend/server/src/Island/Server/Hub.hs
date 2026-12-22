@@ -111,7 +111,7 @@ reconcile hub members = do
       for_ [state.publicKey | state <- states, Set.notMember state.publicKey fixed, Set.notMember state.publicKey wanted] (hub.wg.removePeer interface >=> report)
       when (any (`Set.notMember` wanted) (Map.keys kept)) (updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.filterWithKey (\key _ -> Set.member key wanted)))
   -- The host may have set the exit's peer afresh, without the routes the agent gave it.
-  carryExit hub.journal hub.config
+  for_ hub.config.exits \_ -> carryExit hub.journal hub.config
   publicFile hub.config.names (T.unlines [member.address <> " " <> name <> "." <> hub.config.domain | member <- members, name <- rights [admissible hub.trust.policy member]])
   for_ hub.config.drain \drain -> publicFile drain.members (membersText [(member.publicKey, name) | member <- members, name <- rights [admissible hub.trust.policy member]])
   hub.journal.write ("the hub holds " <> T.pack (show (length members)) <> " members")

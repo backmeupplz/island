@@ -11,6 +11,7 @@ module Island.Server.Kernel
   , carryInternet
   , keepInside
   , letOut
+  , edgeOutside
   , keepRules
   , defaultRoute
   ) where
@@ -25,17 +26,18 @@ import Data.Foldable (find, fold)
 import Data.Functor ((<&>))
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32)
 import Island.Core.Address (Address (..), parseAddress)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
-import Island.Core.Exit (insideRules)
+import Island.Core.Exit (Inside (..), insideRules, insideTables)
 import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, createFlag, decodeGeneric, dumpFlags, encodeGeneric, exclusiveFlags, replaceFlag)
 import Island.Core.Peers (Wanted (..))
 import Island.Core.Route (Rule (..), decodeAddress, decodeRule, deleteRuleKind, dumpAddressKind, dumpRequest, dumpRuleKind, routeKind, rule, ruleKind, tableRoute)
 import Island.Core.WireGuard
-import Island.Server.Netlink (Channel, exchange, genericFamily, resolveFamily, routeFamily, withChannel)
+import Island.Server.Netlink (Channel, exchange, genericFamily, netfilterFamily, resolveFamily, routeFamily, transact, withChannel)
 import Island.Server.Wg (Wg (..), WgError (..))
 import Network.Socket (AddrInfo (..), AddrInfoFlag (..), SockAddr (..), SocketType (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple, ifNameToIndex)
 import System.Entropy (getEntropy)
@@ -159,20 +161,39 @@ carryInternet interface taken internet carrier =
     let wanted = filter (not . taken) peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
      in [change peer.publicKey Nothing Nothing Nothing (Just wanted) | any (`notElem` wanted) peer.allowed || any (`notElem` peer.allowed) wanted]
 
-{- | Sends everything this host says, but what these prefixes leave out and WireGuard's own packets, into the interface, or
-nowhere when there is no such interface.
+{- | Sends everything this host says, but what these prefixes leave out, the edge's addresses on their port and WireGuard's
+own packets, into the interface, or nowhere when there is no such interface.
 -}
-keepInside :: T.Text -> [Allowed] -> IO (Either NetlinkError ())
-keepInside interface inside = do
+keepInside :: T.Text -> [(Allowed, Word16)] -> [Allowed] -> IO (Either NetlinkError ())
+keepInside interface edge carried = do
   index <- ifNameToIndex (T.unpack interface)
   marked <- traverse (const (updateDevice (deviceUpdate interface []){mark = Just insideTable})) index
+  walled <- tables (Just host)
   routed <- traverse (defaultRoute insideTable . fromIntegral) index
-  ruled <- keepRules insideTable (insideRules insideTable inside)
-  pure (sequence_ marked *> sequence_ routed *> void ruled)
+  ruled <- keepRules insideTable (insideRules host)
+  pure (sequence_ marked *> void walled *> sequence_ routed *> void ruled)
+ where
+  host = Inside{interface, table = insideTable, carried, edge}
 
 -- | Undoes keepInside, and says whether there was anything to undo. The mark stays: without the rules nothing reads it.
 letOut :: IO (Either NetlinkError Bool)
-letOut = keepRules insideTable []
+letOut = do
+  ruled <- keepRules insideTable []
+  walled <- tables Nothing
+  pure ((||) <$> ruled <*> walled)
+
+-- | Installs the tables that hold the internet inside, or removes them, and says whether there were any to remove.
+tables :: Maybe Inside -> IO (Either NetlinkError Bool)
+tables host = fmap or . sequence <$> traverse (fmap settled . withChannel netfilterFamily . flip transact) (insideTables host)
+ where
+  settled = \case
+    Right () -> Right True
+    Left (Refused 2) | isNothing host -> Right False
+    Left problem -> Left problem
+
+-- | The edge's public addresses that an earlier keepInside, still in force, leaves outside.
+edgeOutside :: IO [IpAddress]
+edgeOutside = foldMap (\rules -> [each.bound.address | each <- rules, isJust each.service]) <$> withChannel routeFamily (heldRules insideTable)
 
 -- | The mark, the table and the first of the rules' priorities that keep a device's internet inside the island.
 insideTable :: Word32
@@ -183,20 +204,27 @@ new ones go in before the old ones go, and those in place are never lifted.
 -}
 keepRules :: Word32 -> [Rule] -> IO (Either NetlinkError Bool)
 keepRules lowest wanted = withChannel routeFamily \channel ->
-  exchange channel dumpRuleKind dumpFlags dumpRequest >>= \case
+  heldRules lowest channel >>= \case
     Left failure -> pure (Left failure)
-    Right listed -> do
-      let held = [each | message <- listed, Just each <- [decodeRule message.payload], each.priority >= lowest, each.priority < lowest + 10]
+    Right held ->
       (not (null held) <$)
         . sequence_
         <$> traverse
-          (\(kind, flags, each) -> without each <$> exchange channel kind (ackFlag .|. flags) (rule each))
+          (\(kind, flags, each) -> settled each . void <$> exchange channel kind (ackFlag .|. flags) (rule each))
           ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
  where
-  -- A kernel without IPv6 has none to keep inside (EAFNOSUPPORT).
-  without each = \case
-    Left (Refused 97) | V6 _ <- each.bound.address -> Right ()
-    outcome -> void outcome
+  -- There already (EEXIST) or gone already (ENOENT): another pass was first. A host without IPv6 (EAFNOSUPPORT) sends none.
+  settled each = \case
+    Left (Refused code) | code `elem` [17, 2] || code == 97 && isV6 each.bound.address -> Right ()
+    outcome -> outcome
+  isV6 = \case
+    V6 _ -> True
+    V4 _ -> False
+
+heldRules :: Word32 -> Channel -> IO (Either NetlinkError [Rule])
+heldRules lowest channel =
+  exchange channel dumpRuleKind dumpFlags dumpRequest <&> fmap \listed ->
+    [each | message <- listed, Just each <- [decodeRule message.payload], each.priority >= lowest, each.priority < lowest + 10]
 
 -- | The table's one route: everything out of this interface.
 defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())

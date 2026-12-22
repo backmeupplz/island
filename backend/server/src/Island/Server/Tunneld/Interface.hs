@@ -1,6 +1,7 @@
 module Island.Server.Tunneld.Interface
   ( ApplyError (..)
   , applyQuick
+  , holdInside
   , takeDown
   , handshakesOf
   , describeApplyError
@@ -95,7 +96,10 @@ applyQuick interface edge previous quick = try do
   let inside = foldMap (fold . (.allowed)) wanted
       destinations = filter inIsland inside
   -- Before the routes: with an exit nothing goes around the interface from here on, and without one nothing is held.
-  if isJust quick.exit then kernel (keepInside interface inside) else void (kernel letOut)
+  if
+    | isJust quick.exit -> kernel (holdInside interface quick)
+    | isJust (previous >>= (.exit)) -> void (kernel letOut)
+    | otherwise -> void letOut
   for_ destinations (routed routeKind (ackFlag .|. createFlag .|. replaceFlag) . replaceRoute index)
   routes <- routeEntries <$> routed dumpRouteKind dumpFlags dumpRequest
   for_ routes \entry ->
@@ -105,6 +109,10 @@ applyQuick interface edge previous quick = try do
  where
   addressesOn index messages = [entry | message <- messages, Just (at, entry) <- [decodeAddress message.payload], at == index]
   routeEntries messages = [entry | message <- messages, Just entry <- [decodeRoute message.payload]]
+
+-- | Holds the internet inside the interface but for what the configuration of an exit leaves out.
+holdInside :: T.Text -> Quick -> IO (Either NetlinkError ())
+holdInside interface quick = traverse cidr (foldMap (.allowedIps) quick.peers) >>= keepInside interface []
 
 takeDown :: T.Text -> IO (Either ApplyError ())
 takeDown interface = try do
