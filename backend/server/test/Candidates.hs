@@ -131,6 +131,8 @@ prop_only_the_hub_and_its_machines_are_exits_never_the_edge = withTests 1 $ prop
   assert (isLeft (check "10.20.0.3" Nothing))
   assert (isLeft (check "10.20.0.11" Nothing))
   assert (isLeft (check "10.20.0.2" (Just "resolver.example")))
+  -- Two exits of one name would leave a member guessing.
+  assert (isLeft (checkExits ["10.20.0.1", "10.20.0.2"] "10.20.0.3" (Just [Exit address "exit" Nothing Nothing | address <- ["10.20.0.1", "10.20.0.2"]])))
 
 prop_the_hub_shows_a_limited_member_only_itself_and_no_one_a_limited_member :: Property
 prop_the_hub_shows_a_limited_member_only_itself_and_no_one_a_limited_member = withTests 1 $ property do

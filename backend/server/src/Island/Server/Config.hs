@@ -194,8 +194,9 @@ when it offers one, otherwise the first machine in the operator's list.
 carriedExit :: T.Text -> [Exit] -> Maybe Exit
 carriedExit hub exits = find (\exit -> exit.address == hub) exits <|> listToMaybe exits
 
--- | Only the hub and the machines it declares can be exits, by these addresses, and never the edge.
+-- | Only the hub and the machines it declares can be exits, by these addresses, once each, and never the edge.
 checkExits :: [T.Text] -> T.Text -> Maybe [Exit] -> Either T.Text ()
 checkExits declared edge exits = for_ (fold exits) \exit -> do
+  when (length [() | other <- fold exits, other.address == exit.address || other.name == exit.name] > 1) (Left ("the exit " <> exit.name <> " at " <> exit.address <> " shares its name or address with another"))
   when (exit.address == edge || exit.address `notElem` declared) (Left ("the exit " <> exit.name <> " at " <> exit.address <> " is neither the hub nor a machine it declares"))
   when (any (isNothing . parseAddress) exit.resolver) (Left ("the resolver of the exit " <> exit.name <> " is not an IPv4 address"))
