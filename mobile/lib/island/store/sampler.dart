@@ -12,6 +12,8 @@ const pushesRead = Event<bool>(debugLabel: "pushesRead");
 
 final linkSampler = Store<bool>.accum((ctx) {
   var heard = <String, int>{};
+  // Whether what runs is told even when it is what ran before, as after a
+  // tunnel that stopped and came back.
   var first = true;
   var stateRead = false;
   TunnelState? state;
@@ -22,6 +24,7 @@ final linkSampler = Store<bool>.accum((ctx) {
     if (!stateRead || now != state) {
       stateRead = true;
       state = now;
+      first = first || now == TunnelState.disconnected;
       systemRead(ctx, (state: now));
     }
     if (!ctx.read(active)) {
@@ -47,6 +50,7 @@ final linkSampler = Store<bool>.accum((ctx) {
       case TunnelStateChanged(state: final now):
         stateRead = true;
         state = now;
+        first = first || now == TunnelState.disconnected;
         systemRead(ctx, (state: now));
         sampleAsked(ctx);
       case LinkChanged(:final publicKey, :final handshake):
