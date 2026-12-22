@@ -283,13 +283,17 @@ formats is maintained and audited as OpenSSH is.
   - names the members and the services for the hub's resolver: one
     `<address> <name>.<domain>` line each in `/var/lib/island-names/members`,
     the name as a DNS label (`T3 Code` is `t3-code`), written again whenever
-    the members change. So a machine that serves several things has a name for
-    each, without a roster entry for any. A name has one address: the first
-    service listed keeps a name two of them make, and a member approved under
-    a service's name gets no line, so no device takes a service's name. The
-    resolver answers every member alike: a limited member is not told of a
-    service, but one that guesses its name learns the address, which its
-    peers and the host's firewall keep it from as before.
+    the hub first holds or changes its members. So a machine that serves
+    several things has a name for each, without a roster entry for any. A
+    name has one address in the file: the first service listed keeps a name
+    two of them make, and a member approved under a service's name gets no
+    line, so naming a device never takes a service's name. A service's name
+    follows its address, whoever holds it: when the member serving it leaves
+    the island, take the service out of the list too, or the next device
+    given that address answers to it. The resolver answers every member
+    alike: a limited member is not told of a service, but one that guesses
+    its name learns the address, which its peers and the host's firewall
+    keep it from as before.
 - NixOS modules, `nixos/module.nix`, for the coordinator on the edge and the
   agent on the hub. Settings: interface name, hub public key, listen addresses,
   the island subnet, the machines' addresses. The deployment's own

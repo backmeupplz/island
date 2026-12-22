@@ -71,7 +71,7 @@ let
       };
       name = mkOption {
         type = types.str;
-        description = "The name the apps show. As a DNS label (lower case, everything but letters and digits a hyphen: `T3 Code` is `t3-code`) it is also the service's own name on the island, `<label>.<domain>`, at its address.";
+        description = "The name the apps show. As a DNS label it is also the service's own name on the island, `<label>.<domain>`, at its address: lower case, each run of anything but a-z and 0-9 one hyphen, none at either end, so `T3 Code` is `t3-code`; a name with none of those characters gets no label. Two services with one label share the first one's address, and a member of that name gets no name on the island.";
       };
       url = mkOption {
         type = types.str;
@@ -474,7 +474,7 @@ in
       domain = mkOption {
         type = types.str;
         default = "island";
-        description = "The suffix of members' and services' names; the agent writes `<address> <name>.<domain>` lines, one for each member and each of `services`, to /var/lib/island-names/members for a resolver's hostsdir.";
+        description = "The suffix of members' and services' names; the agent writes `<address> <name>.<domain>` lines for them to /var/lib/island-names/members for a resolver's hostsdir.";
       };
       machines = mkOption {
         type = types.listOf machine;
