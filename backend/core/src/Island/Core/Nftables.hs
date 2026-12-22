@@ -3,6 +3,7 @@ module Island.Core.Nftables
   ( Chain (..)
   , tableBatch
   , prerouting
+  , input
   , forward
   , postrouting
   , inputInterface
@@ -10,6 +11,7 @@ module Island.Core.Nftables
   , source
   , destination
   , translation
+  , answering
   , payload
   , network
   , transport
@@ -47,8 +49,9 @@ data Chain = Chain
   }
   deriving stock (Eq, Show)
 
-prerouting, forward, postrouting :: Word32
+prerouting, input, forward, postrouting :: Word32
 prerouting = 0
+input = 1
 forward = 2
 postrouting = 4
 
@@ -96,6 +99,10 @@ destination = payload network 16 4
 -- | Loads whether address translation, either way, has a hand in the packet's connection (IPS_NAT_MASK): zero when not.
 translation :: [Attribute]
 translation = [expression "ct" [word32 1 register, word32 2 2], masked (build (Builder.word32LE 0x30))]
+
+-- | Loads whether the packet answers, or belongs with, a connection the host has already let through: zero when not.
+answering :: [Attribute]
+answering = [expression "ct" [word32 1 register, word32 2 0], masked (build (Builder.word32LE 6))]
 
 payload :: Word32 -> Word32 -> Word32 -> Attribute
 payload base offset size = expression "payload" [word32 1 register, word32 2 base, word32 3 offset, word32 4 size]

@@ -161,8 +161,13 @@ keepRules lowest wanted = withChannel routeFamily \channel ->
       (not (null held) <$)
         . sequence_
         <$> traverse
-          (\(kind, flags, each) -> void <$> exchange channel kind (ackFlag .|. flags) (rule each))
+          (\(kind, flags, each) -> settled . void <$> exchange channel kind (ackFlag .|. flags) (rule each))
           ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
+ where
+  -- There already (EEXIST) or gone already (ENOENT): another pass was first.
+  settled = \case
+    Left (Refused code) | code `elem` [17, 2] -> Right ()
+    outcome -> outcome
 
 -- | The table's one route: everything out of this interface.
 defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())

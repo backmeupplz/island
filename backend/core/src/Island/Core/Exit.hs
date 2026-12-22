@@ -19,8 +19,9 @@ import Island.Core.Netlink (Attribute, Message)
 import Island.Core.Nftables
 import Island.Core.WireGuard (Allowed (..), IpAddress (..), ipBytes, subnetOf)
 
-{- | What a host does with the internet traffic members send it: nothing here applies to a packet for the island itself,
-from anything but a member, or of a connection the host translates already, such as a published port's.
+{- | What a host does with the internet traffic members send it. Nothing here applies to a packet for the island itself or
+of a connection the host translates already, such as a published port's; what else arrives on the island for somewhere
+beyond it and is no member's, or comes from beyond it and answers nothing, is dropped.
 -}
 data Forwarding = Forwarding
   { interface :: T.Text
@@ -41,24 +42,38 @@ forwardingBatch :: Word32 -> Maybe Forwarding -> [Message]
 forwardingBatch first = tableBatch first "island-exit" . foldMap installed
  where
   installed host =
-    [ Chain{name = "forward", kind = "filter", hook = forward, level = 0, rules = fmap ((arriving host <> outward host) <>) (refusals host) <> [unasked host | host.sheltered]}
+    [ Chain
+        { name = "forward"
+        , kind = "filter"
+        , hook = forward
+        , level = 0
+        , rules =
+            [unsolicited host]
+              <> fmap ((arriving host <> asked host <> beyond host) <>) (refusals host)
+              <> [arriving host <> stranger <> beyond host <> [drop'] | stranger <- strangers host]
+              <> [arriving host <> asked host <> beyond host <> [outputInterface, unequal (interfaceName host.interface), drop'] | not host.masquerades]
+              <> [unasked host | host.sheltered]
+        }
+    , Chain{name = "arriving", kind = "filter", hook = input, level = 0, rules = [unsolicited host]}
     ]
-      <> [ Chain{name = "leaving", kind = "nat", hook = postrouting, level = 100, rules = [[outputInterface, unequal (interfaceName host.interface)] <> outward host <> [masquerade]]}
+      <> [ Chain{name = "leaving", kind = "nat", hook = postrouting, level = 100, rules = [[outputInterface, unequal (interfaceName host.interface)] <> asked host <> beyond host <> [masquerade]]}
          | host.masquerades
          ]
   arriving host = [inputInterface, equal (interfaceName host.interface)]
-  outward host =
-    [source, atLeast (bytesOf host.members.first), source, atMost (bytesOf host.members.last), destination]
-      <> inside unequal host.island
-      <> translation
-      <> [equal (ByteString.replicate 4 0)]
+  asked host = [source, atLeast (bytesOf host.members.first), source, atMost (bytesOf host.members.last)]
+  strangers host = [[source, atMost (bytesOf (beside (-1) host.members.first))], [source, atLeast (bytesOf (beside 1 host.members.last))]]
+  beside step (Address word) = Address (word + step)
+  beyond host = [destination] <> inside unequal host.island <> translation <> [equal none]
+  -- From the internet the exit may only pass on answers, whatever it lets in itself.
+  unsolicited host = arriving host <> [source] <> inside unequal host.island <> answering <> [equal none, drop']
   unasked host =
     [inputInterface, unequal (interfaceName host.interface), outputInterface, equal (interfaceName host.interface)]
       <> translation
-      <> [equal (ByteString.replicate 4 0), drop']
+      <> [equal none, drop']
   refusals host =
     [[source, equal (bytesOf address), drop'] | address <- host.refused]
       <> [foldMap (\address -> [destination, unequal (bytesOf address)]) host.resolver <> [destination] <> inside equal range <> [drop'] | range <- sharedRanges]
+  none = ByteString.replicate 4 0
 
 bytesOf :: Address -> ByteString.ByteString
 bytesOf (Address word) = be32 word

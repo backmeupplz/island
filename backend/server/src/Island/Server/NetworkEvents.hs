@@ -1,6 +1,7 @@
 module Island.Server.NetworkEvents
   ( onNetworkEvents
   , onRouteEvents
+  , onRuleEvents
   , onInterfaceEvents
   , onResume
   ) where
@@ -24,12 +25,14 @@ import Network.Socket (Socket, SocketOption (..), close, setSocketOption, socket
 import Network.Socket.ByteString (recv, sendAll)
 import System.Timeout (timeout)
 
-linkGroup, ipv4AddressGroup, ipv4RouteGroup, ipv6AddressGroup, ipv6RouteGroup :: Int
+linkGroup, ipv4AddressGroup, ipv4RouteGroup, ipv4RuleGroup, ipv6AddressGroup, ipv6RouteGroup, ipv6RuleGroup :: Int
 linkGroup = 1
 ipv4AddressGroup = 5
 ipv4RouteGroup = 7
+ipv4RuleGroup = 8
 ipv6AddressGroup = 9
 ipv6RouteGroup = 11
+ipv6RuleGroup = 19
 
 addMembership :: SocketOption
 addMembership = SockOpt 270 1
@@ -89,6 +92,10 @@ dumped asking kind header facts = do
 
 onRouteEvents :: Journal -> IO () -> IO ()
 onRouteEvents journal react = onEvents journal [ipv4AddressGroup, ipv4RouteGroup, ipv6AddressGroup, ipv6RouteGroup] \subscribed -> subscribed (const react)
+
+-- | Reacts to routing rules added or removed, the caller's own among them.
+onRuleEvents :: Journal -> IO () -> IO ()
+onRuleEvents journal react = onEvents journal [ipv4RuleGroup, ipv6RuleGroup] \subscribed -> subscribed (const react)
 
 -- | Subscribes to the groups, then hands the caller a way to receive each settled burst of messages.
 onEvents :: Journal -> [Int] -> ((([Message] -> IO ()) -> IO ()) -> IO ()) -> IO ()

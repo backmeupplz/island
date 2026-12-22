@@ -635,8 +635,19 @@ let
 
     with subtest("the hub's own traffic never goes to the exit, and the exit cannot speak for an island address"):
         assert hub.succeed(seen_as) == "203.0.113.1"
-        hub.succeed("wg show island allowed-ips | grep -F '${machineKey}' | grep -q '10.20.0.2/32'")
-        hub.fail("wg show island allowed-ips | grep -F '${machineKey}' | grep -q ' 10.20.0.0/2[0-9]'")
+        for source in [delta_address, "192.168.9.9", "198.51.100.99"]:
+            server.succeed(f"ip addr add {source}/32 dev lo")
+            server.fail(f"ping -c1 -W1 -I {source} 10.20.0.1")
+            server.succeed(f"ip addr del {source}/32 dev lo")
+        server.succeed("ping -c1 -W2 10.20.0.1")
+
+    with subtest("only members get out, never the edge or a machine through the hub"):
+        world.succeed("${pkgs.nftables}/bin/nft 'add table ip seen; add chain ip seen in { type filter hook input priority 0; }; add rule ip seen in icmp type echo-request counter'")
+        edge.succeed("wg set island peer '${hubKey}' allowed-ips 10.20.0.1/32,198.51.100.0/24 && ip route add 198.51.100.0/24 dev island src 10.20.0.3")
+        edge.fail("ping -c2 -W1 198.51.100.80")
+        world.succeed("${pkgs.nftables}/bin/nft list table ip seen | grep -q 'counter packets 0 '")
+        edge.succeed("ip route del 198.51.100.0/24 dev island && wg set island peer '${hubKey}' allowed-ips 10.20.0.1/32")
+        world.succeed("${pkgs.nftables}/bin/nft delete table ip seen")
 
     with subtest("the exit opens the internet and its resolver, not the network it stands on"):
         delta.fail("ping -c2 -W1 192.168.7.21")
@@ -650,7 +661,12 @@ let
     with subtest("the hub refuses a limited member the exit does not name"):
         hub.succeed("${pkgs.nftables}/bin/nft list table ip island-exit | grep 'ip saddr 10.20.0.18 ' | grep -q drop")
 
-    with subtest("an exit that stops forwards nothing, and the hub that no longer offers it takes its routes back"):
+    with subtest("routing rules another program removes on the hub are put back"):
+        hub.succeed("while ip rule del priority 7407; do :; done")
+        hub.wait_until_succeeds("ip rule show | grep -q '^7407:'", timeout=15)
+        assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.9"
+
+    with subtest("an exit that stops forwards nothing, and one that starts again forwards"):
         server.succeed("systemctl stop island-machine")
         delta.fail(seen_as)
         server.succeed("systemctl start island-machine")

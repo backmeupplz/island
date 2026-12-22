@@ -168,24 +168,28 @@ prefix to one peer of an interface: itself when it is listed, otherwise the
 first machine in the list. It signs that into the offer (`through_hub`); a
 member reaches any other machine's exit on a direct link alone.
 
-For a machine's exit the hub allows its peer every address but the island's,
-so an exit never speaks for an island address, and adds routing rules from
-priority 7400 for what arrives on the island's interface: the exit's resolver
-goes to table 7400, which holds one default route back out of that interface;
-the rest to the main table without its default route, then to table 7400, and
-is unreachable when that route is gone. The hub's own traffic meets none of them. An exit that
-does not answer leaves members without internet, and never sends them out of
-the hub instead.
+For a machine's exit the hub allows its peer the internet, but no address of
+the island and no private one except the exit's resolver, so an exit never
+speaks for either, and adds routing rules from priority 7400 for what arrives
+on the island's interface: the exit's resolver goes to table 7400, which
+holds one default route back out of that interface; the island and the
+private ranges, which published ports lead to, to the main table without its
+default route; the rest to table 7400, and is unreachable when that route is
+gone. The hub's own traffic meets none of them. Rules another program removes
+are put back at once. An exit that does not answer leaves members without
+internet, and never sends them out of the hub instead.
 
 The host that forwards keeps one nftables table, `island-exit`, written whole
-over netlink in one transaction. It looks only at packets that arrive from a
-member's address (the pool) for somewhere outside the island on a connection
-the host does not translate already, so ports the host publishes and what a
-container answers stay as they were. It drops what is bound for a private,
-shared or link-local address, except the exit's resolver, and on the hub
-everything from a limited member the exit does not name; a machine's own
+over netlink in one transaction. For what arrives on the island for somewhere
+outside it, on a connection the host does not translate already (so ports the
+host publishes and what a container answers stay as they were), it lets only
+members through (the pool), and drops what is bound for a private, shared or
+link-local address, except the exit's resolver, and on the hub everything
+from a limited member the exit does not name, or that would leave the hub
+any other way than to the exit. What comes back from outside the island is
+let through, or in to the host itself, only as an answer. A machine's own
 exit masquerades the rest, and drops what others on its network send towards
-the island through it, which the hub would now take. The NixOS module allows IPv4 forwarding, and
+the island through it. The NixOS module allows IPv4 forwarding, and
 loosens the reverse-path check on a hub that forwards to a machine, where
 answers from the internet arrive on the island's interface. On another
 system the host has to allow both, and a firewall that drops forwarded
