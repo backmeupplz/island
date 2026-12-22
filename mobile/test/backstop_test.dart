@@ -300,9 +300,10 @@ void main() {
       expect(tunnel._applies, up + 1);
       await tester.pump(minute);
       expect(tunnel._applies, up + 2);
+      // Each start that fails has one backstop of its own.
       systemRead(scope, (state: TunnelState.disconnected));
       await tester.pump(quiet);
-      expect(tunnel._applies, up + 2);
+      expect(tunnel._applies, up + 3);
     });
 
     testWidgets("switching off cancels a pending backstop", (tester) async {
