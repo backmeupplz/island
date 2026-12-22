@@ -23,6 +23,7 @@ import Island.Server.Exits (carriedExit, carryExit, checkExits, forwarding, keep
 import Island.Server.History (keepHistory)
 import Island.Server.Hub (Hub (..), applyMembers, keepReadingDrain, openAuthority)
 import Island.Server.Link (Link (..), keepRotating)
+import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Pairs (loadKept, loadPending)
 import Island.Server.Roster (Verified (..), checkTrust, decodeSigned)
 import Island.Server.Sampler (keepSampling, newSampler, untilKeyed)
@@ -46,7 +47,7 @@ runAgent config journal unserialized = do
   carryExit journal config
   let exits = fromMaybe [] config.exits
       refusedBy exit = [address | (name, address) <- Map.toList (fromMaybe Map.empty config.limited), name `notElem` fromMaybe [] exit.limited]
-  standing <- either (\problem -> journal.write problem >> exitFailure) pure (traverse (\exit -> forwarding config.interface (config.hubAddress, fromMaybe 24 config.prefix) config.pool (refusedBy exit) exit.resolver (exit.address == config.hubAddress)) (carriedExit config.hubAddress exits))
+  standing <- either (\problem -> journal.write problem >> exitFailure) pure (traverse (\exit -> forwarding config.interface (config.hubAddress, fromMaybe 24 config.prefix) config.pool (refusedBy exit) exit.resolver (exit.address == config.hubAddress) False) (carriedExit config.hubAddress exits))
   keepForwarding journal standing
   stored <- try @IOException (ByteString.readFile (config.state </> "roster"))
   current <- newTVarIO (either (const Nothing) (either (const Nothing) decodeSigned . decodeMessage) stored)
@@ -98,6 +99,8 @@ runAgent config journal unserialized = do
     , keepLearning hub
     , keepRollingBack hub
     , keepDialling hub
+    , -- The host set its interface up again, without the exit's prefixes and route.
+      onNetworkEvents journal (carryExit journal config)
     ]
 
 resumed :: Map.Map T.Text T.Text -> T.Text -> (T.Text, Integer, T.Text) -> Maybe (T.Text, Integer, T.Text)

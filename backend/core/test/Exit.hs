@@ -48,11 +48,13 @@ prop_what_an_exit_forwards_is_one_transaction = withTests 1 $ property do
           , refused = [Address 0x0a140012]
           , resolver = Just (Address 0xc0a80105)
           , masquerades
+          , sheltered = False
           }
       installed = forwardingBatch 1 (Just (host True))
   -- One limited member and the five ranges refused, then the masquerade in a chain of its own.
   fmap (.kind) installed === [0x10, 0xa00, 0xa02, 0xa00, 0xa03, 0xa03] <> replicate 7 0xa06 <> [0x11]
   fmap (.kind) (forwardingBatch 1 (Just (host False))) === [0x10, 0xa00, 0xa02, 0xa00, 0xa03] <> replicate 6 0xa06 <> [0x11]
+  length (forwardingBatch 1 (Just (host True){sheltered = True})) === length installed + 1
   fmap (.kind) (forwardingBatch 1 Nothing) === [0x10, 0xa00, 0xa02, 0x11]
   decodeMessages (foldMap encodeMessage installed) === Right installed
 
@@ -64,6 +66,6 @@ prop_a_rule_reads_back_as_the_kernel_lists_it = property do
         <$> Gen.word32 Range.linearBounded
         <*> Gen.choice [genNetwork, pure everywhere, Gen.element [Allowed{address = V6 (ByteString.replicate 16 0), prefix = 0}, Allowed{address = V6 (ByteString.pack (0xfe : 0x80 : replicate 14 0)), prefix = 10}]]
         <*> Gen.maybe (Gen.element ["island", "eth0"])
-        <*> Gen.word32 Range.linearBounded
+        <*> Gen.maybe (Gen.word32 Range.linearBounded)
         <*> Gen.maybe (Gen.word32 (Range.linear 0 128))
   decodeRule (rule each) === Just each

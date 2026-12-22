@@ -36,15 +36,15 @@ checkExits declared edge exits = for_ exits \exit -> do
   when (any (isNothing . parseAddress) exit.resolver) (Left ("the resolver of the exit " <> exit.name <> " is not an IPv4 address"))
 
 {- | What this host forwards as an exit: its interface, an island address with the prefix, the members' pool, the limited
-members refused, and the resolver it opens.
+members refused, the resolver it opens, whether the traffic leaves here and whether this is a machine rather than the hub.
 -}
-forwarding :: T.Text -> (T.Text, Int) -> Range -> [T.Text] -> Maybe T.Text -> Bool -> Either T.Text Forwarding
-forwarding interface (address, prefix) pool refused resolver masquerades = do
+forwarding :: T.Text -> (T.Text, Int) -> Range -> [T.Text] -> Maybe T.Text -> Bool -> Bool -> Either T.Text Forwarding
+forwarding interface (address, prefix) pool refused resolver masquerades sheltered = do
   first <- parsed pool.first
   last' <- parsed pool.last
   denied <- traverse parsed refused
   opened <- traverse parsed resolver
-  pure Forwarding{interface, island = islandWith address prefix, members = Pool{first, last = last'}, refused = denied, resolver = opened, masquerades}
+  pure Forwarding{interface, island = islandWith address prefix, members = Pool{first, last = last'}, refused = denied, resolver = opened, masquerades, sheltered}
  where
   parsed text = maybe (Left (text <> " is not an IPv4 address")) Right (parseAddress text)
 
@@ -71,8 +71,10 @@ carryExit journal config = do
   machine = carriedExit config.hubAddress (fromMaybe [] config.exits) >>= \exit -> find (\declared -> declared.address == exit.address && exit.address /= config.hubAddress) config.machines
   -- What the hub routes itself stays its own: only its default route gives way to the exit.
   rules =
-    [ Rule{priority = hubTable, bound = everywhere, arriving = Just config.interface, from = 254, suppressed = Just 0}
-    , Rule{priority = hubTable + 1, bound = everywhere, arriving = Just config.interface, from = hubTable, suppressed = Nothing}
+    [ Rule{priority = hubTable, bound = everywhere, arriving = Just config.interface, from = Just 254, suppressed = Just 0}
+    , Rule{priority = hubTable + 1, bound = everywhere, arriving = Just config.interface, from = Just hubTable, suppressed = Nothing}
+    , -- With the interface gone the table is empty: members' traffic then goes nowhere, never out of the hub.
+      Rule{priority = hubTable + 2, bound = everywhere, arriving = Just config.interface, from = Nothing, suppressed = Nothing}
     ]
   settled action = action >>= either (\failure -> journal.write ("the way to the exit was refused: " <> T.pack (show failure))) pure
 

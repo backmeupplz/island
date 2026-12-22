@@ -642,6 +642,11 @@ let
         delta.fail("ping -c2 -W1 192.168.7.21")
         delta.succeed("ping -c2 -W2 192.168.7.22")
 
+    with subtest("nobody on the exit's network reaches a member through it"):
+        beta.succeed("ip route add 10.20.0.0/24 via 192.168.7.20")
+        beta.succeed("ping -c1 -W1 10.20.0.2")
+        beta.fail(f"ping -c2 -W1 {delta_address}")
+
     with subtest("the hub refuses a limited member the exit does not name"):
         hub.succeed("${pkgs.nftables}/bin/nft list table ip island-exit | grep 'ip saddr 10.20.0.18 ' | grep -q drop")
 

@@ -81,7 +81,7 @@ takePart journal serving stop network = do
           , tables
           }
   forget mesh
-  standing <- if serving.exit then Just <$> either (throwIO . userError . T.unpack) pure (forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) [] serving.resolver True) else pure Nothing
+  standing <- if serving.exit then Just <$> either (throwIO . userError . T.unpack) pure (forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) [] serving.resolver True True) else pure Nothing
   keepForwarding journal standing
   journal.write ("taking part in direct links as " <> address <> ", always reachable through the hub")
   local <- newEmptyMVar
