@@ -816,6 +816,17 @@ apps not allowed, or OpenSSH not installed.
   the latest roster is handed the older ones by the hub, and a new member,
   joined from descriptor pins that predate the change and blocked from the
   hub's port, verifies the chain from the edge's history and is approved.
+- **The NixOS VM test of two NATs** (`island-nat-direct-vm`): the LAN above
+  plus a member behind a second NAT router, both routers dropping what
+  nobody asked for, as home routers do. The hub sees that member and a LAN
+  member each at its own router's address, and the two link directly on
+  those public endpoints: both send handshakes to the other's, so each
+  router lets the other's handshake in. A router that delivers an unasked
+  handshake to itself instead keeps it in its connection table, and then
+  sends the member's own handshake to that peer from another port. Once the
+  second router maps every destination to a port of its own, the endpoint
+  the hub saw leads nowhere for the other member, and the two fall back
+  through home.
 - **Dart, the chain:** a fresh device whose pins predate a change to the
   lock keys refuses the roster that admits it when heard alone, and is
   approved once it hears the chain from its pins.
