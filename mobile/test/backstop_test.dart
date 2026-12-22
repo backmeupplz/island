@@ -82,7 +82,14 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
   var _downs = 0;
   final _configs = <String>[];
   String? _runs;
+  var _state = TunnelState.disconnected;
+  final _pushed = StreamController<TunnelEvent>.broadcast();
   final _lines = <String>[];
+
+  void _turned(TunnelState state) {
+    _state = state;
+    _pushed.add(TunnelStateChanged(state));
+  }
 
   @override
   Future<bool> applyChosen(String config, {String? edge}) async {
@@ -107,7 +114,7 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
   Future<bool> wanted() async => true;
 
   @override
-  Future<TunnelState?> state() async => TunnelState.disconnected;
+  Future<TunnelState?> state() async => _state;
 
   @override
   Future<String?> running() async => _runs;
@@ -127,8 +134,7 @@ final class _Tunnel implements TunnelPlatform, TunnelSystem, TunnelEvents {
   Future<bool> pushes() async => true;
 
   @override
-  Stream<TunnelEvent> events() =>
-      Stream.fromFuture(Completer<TunnelEvent>().future);
+  Stream<TunnelEvent> events() => _pushed.stream;
 
   @override
   Future<void> log(String category, String message, {bool error = false}) {
@@ -278,6 +284,25 @@ void main() {
       expect(tunnel._applies, up + 4);
       await tester.pump(quiet);
       expect(tunnel._applies, up + 4);
+    });
+
+    testWidgets("a tunnel that stops again and again is started at once each "
+        "time", (tester) async {
+      tunnel._failing = false;
+      final scope = made()..read(applied);
+      activeSet(scope, true);
+      await tester.pump();
+      tunnel._turned(TunnelState.connected);
+      await tester.pump(const Duration(seconds: 1));
+      for (var drop = 0; drop < 3; drop++) {
+        final up = tunnel._applies;
+        // Started again before anyone reads what runs, so that never changes.
+        tunnel._turned(TunnelState.disconnected);
+        await tester.pump(const Duration(seconds: 1));
+        expect(tunnel._applies, up + 1, reason: "drop $drop");
+        tunnel._turned(TunnelState.connected);
+        await tester.pump(const Duration(seconds: 1));
+      }
     });
 
     testWidgets("a start the system gives up later is tried again by the "
