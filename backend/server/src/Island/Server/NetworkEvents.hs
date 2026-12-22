@@ -20,6 +20,7 @@ import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import Data.Word (Word16, Word32)
 import Foreign.C.Types (CInt)
+import GHC.Clock (getMonotonicTime)
 import Island.Core.Netlink (Facts, Message (..), NetlinkError (..), ackFlag, decodeMessages, dumpFlags, encodeMessage, learnFacts, noFacts, requestFlag, touched)
 import Island.Core.Nftables (tableKind, tableRequest)
 import Island.Server.Env (Journal (..))
@@ -53,10 +54,14 @@ getLink = 18
 getAddress = 22
 
 {- | Settling a burst into one reaction (docs/reactive.md, clock 6): a network change arrives as several messages within
-a moment, and the chain should run once for all of them, not once each.
+a moment, and the chain should run once for all of them, not once each. Changes that never pause for that long are
+reacted to all the same, once these seconds have passed.
 -}
 settleFor :: Int
 settleFor = 1_000_000
+
+settleWithin :: Double
+settleWithin = 5
 
 {- | Reacts to a real change of the network only: an interface coming, going, up or down, an address added or removed,
 or one becoming usable or unusable. The facts are read once first, so what netlink repeats afterwards (the address
@@ -123,15 +128,19 @@ onEventsOf protocol journal groups start = do
     void (recv events 65536)
     start \react -> forever do
       first <- fold <$> try @IOException (recv events 65536)
-      rest <- settled events
+      rest <- getMonotonicTime >>= settled events . (+ settleWithin)
       react (foldMap (fromRight [] . decodeMessages) (first : rest))
   for_ (either Just (const Nothing) outcome) \failure -> do
     journal.write ("network events are not watched: " <> T.pack (show failure))
     forever (threadDelay maxBound)
 
-settled :: Socket -> IO [ByteString.ByteString]
-settled events =
-  timeout settleFor (try @IOException (recv events 65536)) >>= \case
-    Just (Right bytes) -> (bytes :) <$> settled events
-    Just (Left _) -> settled events
-    Nothing -> pure []
+settled :: Socket -> Double -> IO [ByteString.ByteString]
+settled events latest = do
+  now <- getMonotonicTime
+  if now >= latest
+    then pure []
+    else
+      timeout settleFor (try @IOException (recv events 65536)) >>= \case
+        Just (Right bytes) -> (bytes :) <$> settled events latest
+        Just (Left _) -> settled events latest
+        Nothing -> pure []

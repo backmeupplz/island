@@ -193,7 +193,7 @@ the host itself. A machine's own exit masquerades the rest, and drops what
 others on its network send towards the island through it. Another program can
 empty the whole firewall, as a reload of nftables does: the host hears of it
 and writes the table again within about a second. When `island machine` stops,
-the table stays and lets nothing beyond the island, until the command runs
+the table stays and lets nothing new beyond the island, until the command runs
 again: as an exit, or without `--exit`, which removes it. A host has one such
 table and one set of rules, so it is an exit, or carries one, for one island.
 The NixOS module allows IPv4 forwarding, and

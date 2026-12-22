@@ -656,6 +656,10 @@ let
         delta.fail("ping -c2 -W1 192.168.7.21")
         delta.fail("ping -c2 -W1 192.168.7.20")
         delta.succeed("ping -c2 -W2 192.168.7.22")
+        # A public address of the exit's own is the internet too, and it answers itself.
+        server.succeed("ip addr add 198.51.100.7/32 dev lo")
+        delta.succeed("ping -c2 -W2 198.51.100.7")
+        server.succeed("ip addr del 198.51.100.7/32 dev lo")
 
     with subtest("nobody on the exit's network reaches a member through it"):
         beta.succeed("ip route add 10.20.0.0/24 via 192.168.7.20")

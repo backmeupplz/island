@@ -80,8 +80,9 @@ forwardingBatch first = tableBatch first forwardingTable . foldMap installed
   unsolicited host = arriving host <> [source] <> inside unequal host.island <> answering <> [equal none, drop']
   -- The rules that ask for a translation say nothing of a packet without a connection, so none goes beyond the island.
   astray host = arriving host <> [destination] <> inside unequal host.island <> stray <> [unequal none, drop']
-  -- After every translation, when what the host sends in its own name, a container's traffic included, has its address.
-  unasked host = [[outputInterface, equal (interfaceName host.interface), source] <> inside unequal host.island <> alien <> [drop'] | alien <- [stray <> [unequal none], translation <> [equal none]]]
+  -- After every translation, when what the host sends in its own name, a container's traffic included, has its address,
+  -- and the host's own answers from another of its addresses are answers.
+  unasked host = [[outputInterface, equal (interfaceName host.interface), source] <> inside unequal host.island <> alien <> [drop'] | alien <- [stray <> [unequal none], answering <> [equal none] <> translation <> [equal none]]]
   private host = [beyond host <> foldMap (\address -> [destination, unequal (bytesOf address)]) host.resolver <> [destination] <> inside equal range <> [drop'] | range <- sharedRanges]
   none = ByteString.replicate 4 0
 
