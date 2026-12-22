@@ -63,7 +63,7 @@ final linkSampler = Store<bool>.accum((ctx) {
   // tunnel pushes its own state and transitions on island/events, this is the
   // one place the app reads it, passing on only what changed. It stops the
   // moment the platform answers that it pushes, and runs again only when a
-  // watch ends (the Linux helper restarted), until pushes answers true again.
+  // watch ends (the helper restarted), until pushes answers true again.
   Timer? sampling;
   void reading() => sampling ??= Timer.periodic(
     const Duration(seconds: 5),

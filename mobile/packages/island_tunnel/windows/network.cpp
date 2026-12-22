@@ -133,7 +133,9 @@ std::vector<std::string> Network::Addresses() const {
     for (auto* each = adapter->FirstUnicastAddress; each != nullptr;
          each = each->Next) {
       const sockaddr* address = each->Address.lpSockaddr;
-      if (LinkLocal(address)) {
+      // A new address cannot be sent from until Windows has found it unique.
+      if (LinkLocal(address) || (each->DadState != IpDadStatePreferred &&
+                                 each->DadState != IpDadStateDeprecated)) {
         continue;
       }
       char text[INET6_ADDRSTRLEN] = {};
