@@ -77,7 +77,7 @@ void Clipboard::Expire() {
   if (GetClipboardOwner() != loop_->window()) {
     return;
   }
-  if (!Open(loop_->window())) {
+  if (!OpenClipboard(loop_->window())) {
     loop_->After(kClipboardTimer, 1000, [this] { Expire(); });
     return;
   }
