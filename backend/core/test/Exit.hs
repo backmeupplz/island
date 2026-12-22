@@ -12,6 +12,7 @@ import Island.Core.Address (Address (..), Pool (..))
 import Island.Core.Candidate (within)
 import Island.Core.Exit
 import Island.Core.Netlink (Message (..), decodeMessages, encodeMessage)
+import Island.Core.Route (Rule (..), decodeRule, rule)
 import Island.Core.WireGuard (Allowed (..), IpAddress (..), subnetOf)
 
 main :: IO ()
@@ -54,3 +55,15 @@ prop_what_an_exit_forwards_is_one_transaction = withTests 1 $ property do
   fmap (.kind) (forwardingBatch 1 (Just (host False))) === [0x10, 0xa00, 0xa02, 0xa00, 0xa03] <> replicate 6 0xa06 <> [0x11]
   fmap (.kind) (forwardingBatch 1 Nothing) === [0x10, 0xa00, 0xa02, 0x11]
   decodeMessages (foldMap encodeMessage installed) === Right installed
+
+prop_a_rule_reads_back_as_the_kernel_lists_it :: Property
+prop_a_rule_reads_back_as_the_kernel_lists_it = property do
+  each <-
+    forAll $
+      Rule
+        <$> Gen.word32 Range.linearBounded
+        <*> Gen.choice [genNetwork, pure everywhere, Gen.element [Allowed{address = V6 (ByteString.replicate 16 0), prefix = 0}, Allowed{address = V6 (ByteString.pack (0xfe : 0x80 : replicate 14 0)), prefix = 10}]]
+        <*> Gen.maybe (Gen.element ["island", "eth0"])
+        <*> Gen.word32 Range.linearBounded
+        <*> Gen.maybe (Gen.word32 (Range.linear 0 128))
+  decodeRule (rule each) === Just each

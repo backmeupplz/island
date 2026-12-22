@@ -6,6 +6,7 @@ module Island.Core.Route
   , deleteLink
   , Rule (..)
   , rule
+  , decodeRule
   , tableRoute
   , dumpRequest
   , decodeAddress
@@ -21,19 +22,22 @@ module Island.Core.Route
   , dumpRouteKind
   , ruleKind
   , deleteRuleKind
+  , dumpRuleKind
   ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (mfilter)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either.Extra (eitherToMaybe)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
 import Island.Core.Netlink (Attribute (..), asWord32, bytesAttribute, decodeAttributes, encodeAttributes, lookupAttribute, nestedAttribute, stringAttribute, word32Attribute)
 import Island.Core.WireGuard (Allowed (..), IpAddress (..), ipBytes, ipFromBytes, subnetOf)
 
-linkKind, addressKind, routeKind, deleteLinkKind, deleteAddressKind, dumpAddressKind, deleteRouteKind, dumpRouteKind, ruleKind, deleteRuleKind :: Word16
+linkKind, addressKind, routeKind, deleteLinkKind, deleteAddressKind, dumpAddressKind, deleteRouteKind, dumpRouteKind, ruleKind, deleteRuleKind, dumpRuleKind :: Word16
 linkKind = 16
 deleteLinkKind = 17
 addressKind = 20
@@ -44,6 +48,7 @@ deleteRouteKind = 25
 dumpRouteKind = 26
 ruleKind = 32
 deleteRuleKind = 33
+dumpRuleKind = 34
 
 data RouteEntry = RouteEntry
   { index :: Word32
@@ -81,10 +86,13 @@ replaceRoute index entry =
   build (family entry.address <> Builder.word8 entry.prefix <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 254 <> Builder.word8 3 <> Builder.word8 253 <> Builder.word8 1 <> Builder.word32LE 0)
     <> encodeAttributes [bytesAttribute 1 (ipBytes (subnetOf entry).address), word32Attribute 4 index]
 
--- | A rule for packets that arrive on an interface: which table routes them, and before which other rules.
+-- | A routing rule: which packets it takes, and the table that routes them.
 data Rule = Rule
   { priority :: Word32
-  , arriving :: T.Text
+  , bound :: Allowed
+  -- ^ The destinations it takes, a network of length 0 for its whole family.
+  , arriving :: Maybe T.Text
+  -- ^ Only packets that arrive on this interface.
   , from :: Word32
   , suppressed :: Maybe Word32
   -- ^ Ignores the table's routes with a prefix this long or shorter: 0 leaves its default route out.
@@ -93,8 +101,33 @@ data Rule = Rule
 
 rule :: Rule -> ByteString.ByteString
 rule each =
-  build (Builder.word8 2 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 1 <> Builder.word32LE 0)
-    <> encodeAttributes ([stringAttribute 3 each.arriving, word32Attribute 6 each.priority, word32Attribute 15 each.from] <> foldMap (pure . word32Attribute 14) each.suppressed)
+  build (family each.bound.address <> Builder.word8 each.bound.prefix <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 1 <> Builder.word32LE 0)
+    <> encodeAttributes
+      ( [bytesAttribute 1 (ipBytes (subnetOf each.bound).address) | each.bound.prefix > 0]
+          <> foldMap (pure . stringAttribute 3) each.arriving
+          <> [word32Attribute 6 each.priority, word32Attribute 15 each.from]
+          <> foldMap (pure . word32Attribute 14) each.suppressed
+      )
+
+-- | A rule as the kernel lists it.
+decodeRule :: ByteString.ByteString -> Maybe Rule
+decodeRule bytes
+  | ByteString.length bytes < 12 = Nothing
+  | otherwise = do
+      attributes <- eitherToMaybe (decodeAttributes (ByteString.drop 12 bytes))
+      let number kind = lookupAttribute kind attributes >>= eitherToMaybe . asWord32
+          size = if ByteString.index bytes 0 == 10 then 16 else 4
+      address <- ipFromBytes (maybe (ByteString.replicate size 0) (.payload) (lookupAttribute 1 attributes))
+      priority <- number 6
+      from <- number 15
+      pure
+        Rule
+          { priority
+          , bound = Allowed{address, prefix = ByteString.index bytes 1}
+          , arriving = TE.decodeUtf8Lenient . ByteString.takeWhile (/= 0) . (.payload) <$> lookupAttribute 3 attributes
+          , from
+          , suppressed = mfilter (/= maxBound) (number 14)
+          }
 
 -- | An IPv4 default route out of an interface, in a table of its own.
 tableRoute :: Word32 -> Word32 -> ByteString.ByteString

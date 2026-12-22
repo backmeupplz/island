@@ -2,6 +2,7 @@
 module Island.Core.Exit
   ( Forwarding (..)
   , forwardingBatch
+  , everywhere
   , without
   , internetBut
   , sharedRanges
@@ -66,7 +67,11 @@ sharedRanges = [v4 [10, 0, 0, 0] 8, v4 [100, 64, 0, 0] 10, v4 [169, 254, 0, 0] 1
 
 -- | The fewest prefixes that cover the whole of IPv4 but these.
 internetBut :: [Allowed] -> [Allowed]
-internetBut = without Allowed{address = V4 (ByteString.replicate 4 0), prefix = 0}
+internetBut = without everywhere
+
+-- | All of IPv4.
+everywhere :: Allowed
+everywhere = Allowed{address = V4 (ByteString.replicate 4 0), prefix = 0}
 
 -- | The fewest prefixes that cover a network but these.
 without :: Allowed -> [Allowed] -> [Allowed]

@@ -170,8 +170,8 @@ member reaches any other machine's exit on a direct link alone.
 
 For a machine's exit the hub allows its peer every address but the island's,
 so an exit never speaks for an island address, and adds two routing rules at
-priority 7410 for what arrives on the island's interface: the main table
-without its default route, then table 7410, which holds one default route
+priority 7400 for what arrives on the island's interface: the main table
+without its default route, then table 7400, which holds one default route
 back out of that interface. The hub's own traffic meets neither. An exit that
 does not answer leaves members without internet, and never sends them out of
 the hub instead.

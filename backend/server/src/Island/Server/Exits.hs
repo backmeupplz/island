@@ -8,7 +8,7 @@ module Island.Server.Exits
 
 import Control.Applicative ((<|>))
 import Control.Exception (throwIO)
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Data.Bits ((.|.))
 import Data.Foldable (find, fold, for_)
 import Data.Map.Strict qualified as Map
@@ -17,9 +17,9 @@ import Data.Text qualified as T
 import Data.Word (Word32)
 import Island.Core.Address (Pool (..), parseAddress)
 import Island.Core.Candidate (islandWith)
-import Island.Core.Exit (Forwarding (..), forwardingBatch, internetBut)
-import Island.Core.Netlink (NetlinkError (..), ackFlag, createFlag, exclusiveFlags, replaceFlag)
-import Island.Core.Route (Rule (..), deleteRouteKind, deleteRuleKind, routeKind, rule, ruleKind, tableRoute)
+import Island.Core.Exit (Forwarding (..), everywhere, forwardingBatch, internetBut)
+import Island.Core.Netlink (Message (..), NetlinkError, ackFlag, createFlag, dumpFlags, exclusiveFlags, replaceFlag)
+import Island.Core.Route (Rule (..), decodeRule, deleteRuleKind, dumpRequest, dumpRuleKind, routeKind, rule, ruleKind, tableRoute)
 import Island.Core.WireGuard (Allowed, DeviceReport (..), PeerReport (..), PeerUpdate (..), deviceUpdate, peerUpdate)
 import Island.Server.Config (Agent (..), Exit (..), Machine (..), Range (..))
 import Island.Server.Env (Journal (..))
@@ -65,30 +65,19 @@ own traffic keeps the hub's routes. With no such machine, what an earlier run se
 -}
 carryExit :: Journal -> Agent -> IO ()
 carryExit journal config = do
-  settled "the exit's routes" (carryInternet config.interface (internetBut [islandWith config.hubAddress (fromMaybe 24 config.prefix)]) (fmap (.publicKey) machine))
-  index <- fmap fromIntegral <$> ifNameToIndex (T.unpack config.interface)
-  for_ index \at ->
-    if isJust machine
-      then do
-        settled "the exit's route" (routed routeKind (ackFlag .|. createFlag .|. replaceFlag) (tableRoute exitTable at))
-        for_ rules (tolerating 17 "the exit's rule" . routed ruleKind (ackFlag .|. createFlag .|. exclusiveFlags) . rule)
-      else do
-        for_ rules (tolerating 2 "the exit's rule" . routed deleteRuleKind ackFlag . rule)
-        tolerating 3 "the exit's route" (routed deleteRouteKind ackFlag (tableRoute exitTable at))
+  settled (carryInternet config.interface (internetBut [islandWith config.hubAddress (fromMaybe 24 config.prefix)]) (fmap (.publicKey) machine))
+  when (isJust machine) do
+    index <- ifNameToIndex (T.unpack config.interface)
+    for_ index (settled . defaultRoute hubTable . fromIntegral)
+  settled (keepRules hubTable (if isJust machine then rules else []))
  where
   machine = carriedExit config.hubAddress (fromMaybe [] config.exits) >>= \exit -> find (\declared -> declared.address == exit.address && exit.address /= config.hubAddress) config.machines
   -- What the hub routes itself stays its own: only its default route gives way to the exit.
   rules =
-    [ Rule{priority = exitTable, arriving = config.interface, from = 254, suppressed = Just 0}
-    , Rule{priority = exitTable + 1, arriving = config.interface, from = exitTable, suppressed = Nothing}
+    [ Rule{priority = hubTable, bound = everywhere, arriving = Just config.interface, from = 254, suppressed = Just 0}
+    , Rule{priority = hubTable + 1, bound = everywhere, arriving = Just config.interface, from = hubTable, suppressed = Nothing}
     ]
-  routed kind flags payload = withChannel routeFamily \channel -> exchange channel kind flags payload
-  settled what action = action >>= either (\failure -> journal.write (what <> " was refused: " <> T.pack (show failure))) (const (pure ()))
-  -- An errno that says it is already so.
-  tolerating errno what action =
-    action >>= \case
-      Left (Refused refused) | refused == errno -> pure ()
-      outcome -> settled what (pure outcome)
+  settled action = action >>= either (\failure -> journal.write ("the way to the exit was refused: " <> T.pack (show failure))) pure
 
 -- | Allows these prefixes to one peer, or to none, and takes them from every other; what else each is allowed stays.
 carryInternet :: T.Text -> [Allowed] -> Maybe T.Text -> IO (Either NetlinkError ())
@@ -103,6 +92,22 @@ carryInternet interface internet carrier =
     let wanted = filter (`notElem` internet) peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
      in [(peerUpdate peer.publicKey){allowed = Just wanted} | any (`notElem` wanted) peer.allowed || any (`notElem` peer.allowed) wanted]
 
--- | The routing table and rule priority island keeps for its exit.
-exitTable :: Word32
-exitTable = 7410
+-- | Leaves these rules, and no others, among the ten priorities from this one on; those in place are never lifted.
+keepRules :: Word32 -> [Rule] -> IO (Either NetlinkError ())
+keepRules first wanted = withChannel routeFamily \channel ->
+  exchange channel dumpRuleKind dumpFlags dumpRequest >>= \case
+    Left failure -> pure (Left failure)
+    Right listed -> do
+      let held = [each | message <- listed, Just each <- [decodeRule message.payload], each.priority >= first, each.priority < first + 10]
+      sequence_
+        <$> traverse
+          (\(kind, flags, each) -> void <$> exchange channel kind (ackFlag .|. flags) (rule each))
+          ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
+
+-- | The table's one route: everything out of this interface.
+defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())
+defaultRoute table index = withChannel routeFamily \channel -> void <$> exchange channel routeKind (ackFlag .|. createFlag .|. replaceFlag) (tableRoute table index)
+
+-- | The routing table for members' internet traffic on the hub, and the first of its rules' priorities.
+hubTable :: Word32
+hubTable = 7400
