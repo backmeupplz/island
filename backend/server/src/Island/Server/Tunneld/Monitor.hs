@@ -168,7 +168,7 @@ watchdog daemon = forever do
     modifyMVar_ daemon.applied \case
       Just current
         | left <- alone (any (\(carrier, _) -> Map.findWithDefault False carrier links) current.quick.exit) current.quick
-        , fmap (.publicKey) left.peers /= fmap (.publicKey) current.quick.peers -> do
+        , fmap (.publicKey) left.peers /= fmap (.publicKey) current.quick.peers ->
             applyQuick daemon.settings.interface current.edge (Just current.quick) left >>= \case
               Left problem -> do
                 note daemon current.owner "watchdog" True ("the neighbours could not be dropped: " <> describeApplyError problem)
