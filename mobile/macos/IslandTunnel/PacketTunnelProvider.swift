@@ -190,11 +190,11 @@ extension PacketTunnelProvider {
 
     private func dropNeighboursIfAlone() {
         guard !dropping, let running, Date().timeIntervalSince(lastHeard) > Self.appGone,
-              let alone = WgQuick.alone(running, exit: exit)
+              let alone = WgQuick.alone(running, exit: exit, answering: exit.map { links[$0.carrier.base64Key] == true } ?? false)
         else {
             return
         }
-        IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home and the edge, dropping the neighbours")
+        IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home, the edge and what carries an exit")
         dropping = true
         update(alone, text: "", exit: exit, why: "neighbours dropped") { self.dropping = false }
     }
@@ -570,10 +570,13 @@ enum WgQuick {
 
     /// Home and the edge alone, with what a neighbour carried to an exit moved
     /// to the one that carries it without neighbours; nil when that is what
-    /// runs already.
-    static func alone(_ running: TunnelConfiguration, exit: Exit?) -> TunnelConfiguration? {
+    /// runs already. While the link to that neighbour is alive it stays, since
+    /// the exit still answers on it.
+    static func alone(_ running: TunnelConfiguration, exit: Exit?, answering: Bool) -> TunnelConfiguration? {
         var peers = Array(running.peers.prefix(2))
-        if let exit, let carrier = running.peers.first(where: { $0.publicKey == exit.carrier }) {
+        if answering, let exit, let carrier = running.peers.dropFirst(2).first(where: { $0.publicKey == exit.carrier }) {
+            peers.append(carrier)
+        } else if let exit, let carrier = running.peers.first(where: { $0.publicKey == exit.carrier }) {
             let own = peers.first?.allowedIPs ?? []
             let internet = carrier.allowedIPs.filter { range in !own.contains { $0.holds(range.address) } }
             if let kept = peers.firstIndex(where: { $0.publicKey == exit.alone }) {

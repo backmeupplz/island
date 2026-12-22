@@ -620,7 +620,10 @@ Pure core first, tested on its own:
 - **A quit app on macOS or Linux.** The tunnel (on Linux, the helper) drops
   its direct neighbours when the app
   has not spoken to it for five minutes, so a removal cannot be outlived by a
-  stale peer; traffic to them goes through the hub.
+  stale peer; traffic to them goes through the hub. A machine that carries
+  the chosen exit stays while its link is alive: it would go on answering on
+  that link, where nothing listened any more, and home would forward to it
+  just the same.
 - **Inbound from the edge.** The tunnel drops every packet from the edge's
   island address except TCP replies from its gRPC port, so the edge cannot
   open a connection into a device.

@@ -163,18 +163,18 @@ watchdog daemon = forever do
   now <- getMonotonicTime
   last' <- readIORef daemon.heard
   watching <- readTVarIO daemon.pushing.watchers
+  links <- readIORef daemon.links
   when (watching == 0 && now - last' > fromIntegral daemon.settings.forgetAfter) do
     modifyMVar_ daemon.applied \case
       Just current
-        | not current.trimmed
-        , length current.quick.peers > 2 -> do
-            let left = alone current.quick
+        | left <- alone (any (\(carrier, _) -> Map.findWithDefault False carrier links) current.quick.exit) current.quick
+        , fmap (.publicKey) left.peers /= fmap (.publicKey) current.quick.peers -> do
             applyQuick daemon.settings.interface current.edge (Just current.quick) left >>= \case
               Left problem -> do
                 note daemon current.owner "watchdog" True ("the neighbours could not be dropped: " <> describeApplyError problem)
                 pure (Just current)
               Right () -> do
-                note daemon current.owner "watchdog" False ("the app has not spoken for five minutes: keeping only home and the edge, dropping " <> T.pack (show (length current.quick.peers - 2)) <> " neighbours")
+                note daemon current.owner "watchdog" False ("the app has not spoken for five minutes: keeping only home, the edge and what carries an exit, dropping " <> T.pack (show (length [peer | peer <- current.quick.peers, peer.publicKey `notElem` fmap (.publicKey) left.peers])) <> " neighbours")
                 modifyIORef' daemon.links (Map.filterWithKey (\key _ -> key `elem` fmap (.publicKey) left.peers))
                 pure (Just current{quick = left, trimmed = True})
       other -> pure other

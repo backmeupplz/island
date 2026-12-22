@@ -212,7 +212,7 @@ prop_quick_reads_the_apps_config = withTests 1 $ property do
   fmap (.publicKey) config.peers === ["wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=", "mOiXeeJ2nnJGIUHiEs7BlKeFotl7WT7r/iOyvurMzW8="]
   fmap (.presharedKey) config.peers === [Just "bYX56xPXN4RGNAWG9Y2MU5qsTUhEB5pEozDvEMDbPao=", Nothing]
   fmap (.keepalive) config.peers === [Just 25, Nothing]
-  length (alone config).peers === min 2 (length config.peers)
+  length (alone False config).peers === min 2 (length config.peers)
   assert (isLeft (parseQuick "[Peer]\nPublicKey = k"))
   assert (isLeft (parseQuick "[Interface]\nAddress = 10.20.0.10/24"))
   assert (isLeft (parseQuick "[Interface]\nPrivateKey = k\nListenPort = soon"))
@@ -289,7 +289,7 @@ prop_links_have_roles_and_ages = withTests 1 $ property do
   fmap (.publicKey) (homeOf island) === Just "homekey1234"
   homeOf island{dns = []} === Nothing
   fmap (named island edgeAddress) island.peers === ["home homekey1", "edge edgekey5", "neighbour fellowke"]
-  started island edgeAddress === "3 peers (home homekey1, edge edgekey5, neighbour fellowke)"
+  started island edgeAddress === "3 peers (home homekey1, edge edgekey5, neighbour fellowke); DNS stays with the network until home answers"
   changes island island edgeAddress === "nothing changed"
   changes island island{peers = [home{presharedKey = Just "fresh"}, edge]} edgeAddress === "1 removed (fellowke); key rotated for home homekey1"
   assert (alive 1000 900)
@@ -323,9 +323,10 @@ prop_without_its_neighbours_the_internet_still_goes_to_the_exit_or_nowhere :: Pr
 prop_without_its_neighbours_the_internet_still_goes_to_the_exit_or_nowhere = withTests 1 $ property do
   let peer publicKey allowedIps = QuickPeer{publicKey, presharedKey = Nothing, allowedIps, endpoint = Nothing, keepalive = Nothing}
       exit after = Quick{privateKey = "own", addresses = ["10.20.0.10/24"], dns = ["192.168.1.5"], listenPort = Nothing, exit = Just ("machine", after), peers = [peer "home" ["10.20.0.0/24"], peer "edge" ["10.20.0.3/32"], peer "fellow" ["10.20.0.11/32"], peer "machine" ["10.20.0.2/32", "0.0.0.0/1", "::/0"]]}
-      kept after = fmap (\each -> (each.publicKey, each.allowedIps)) (alone (exit after)).peers
+      kept after = fmap (\each -> (each.publicKey, each.allowedIps)) (alone False (exit after)).peers
   kept "home" === [("home", ["10.20.0.0/24", "0.0.0.0/1", "::/0"]), ("edge", ["10.20.0.3/32"])]
   kept "nowhere" === [("home", ["10.20.0.0/24"]), ("edge", ["10.20.0.3/32"]), ("nowhere", ["0.0.0.0/1", "::/0"])]
-  (alone (exit "home")).exit === Just ("home", "home")
+  (alone False (exit "home")).exit === Just ("home", "home")
+  alone True (exit "home") === (exit "home"){peers = filter ((`elem` ["home", "edge", "machine"]) . (.publicKey)) (exit "home").peers}
   parseQuick (renderQuick (exit "nowhere")) === Right (exit "nowhere")
   fmap (.publicKey) (homeOf (exit "home")) === Just "home"

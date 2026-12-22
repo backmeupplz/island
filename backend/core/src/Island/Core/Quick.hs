@@ -104,11 +104,13 @@ renderQuick quick =
       <> foldMap (\every -> ["PersistentKeepalive = " <> T.pack (show every)]) each.keepalive
 
 {- | The tunnel without its neighbours: home and the edge, its first two peers. What a neighbour carried to the exit goes to
-the peer named for that: home, or one that leads nowhere, so the internet never goes around the exit.
+the peer named for that: home, or one that leads nowhere, so the internet never goes around the exit. While the link to
+that neighbour is alive it stays, since the exit still answers on it.
 -}
-alone :: Quick -> Quick
-alone quick = case quick.exit of
+alone :: Bool -> Quick -> Quick
+alone answering quick = case quick.exit of
   Just (carrier, after)
+    | answering, carrying@[_] <- filter ((== carrier) . (.publicKey)) neighbours -> quick{peers = kept <> carrying}
     | carrier `notElem` fmap (.publicKey) kept ->
         quick{exit = Just (after, after), peers = fmap (taking after) kept <> [nowhere after | after `notElem` fmap (.publicKey) kept]}
   _ -> quick{peers = kept}
