@@ -23,9 +23,10 @@ import Data.Text qualified as T
 import Data.Word (Word64)
 import Island.Core.Drain (membersText)
 import Island.Core.Dump (Endpoint, PeerState (..))
+import Island.Core.Mesh (namesOf)
 import Island.Core.Peers (Wanted (..))
 import Island.Core.Roster (Admitted (..), Roster (..), admissible)
-import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..))
+import Island.Server.Config (Agent (..), AgentDrain (..), Machine (..), Service (..))
 import Island.Server.DrainFiles (drainPublic, watchDrain)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
 import Island.Server.Lock (LockPrivate)
@@ -108,8 +109,10 @@ reconcile hub members = do
             hub.wg.setPeer interface Wanted{publicKey = member.publicKey, address = member.address, presharedKey = key} >>= report
       for_ [state.publicKey | state <- states, Set.notMember state.publicKey fixed, Set.notMember state.publicKey wanted] (hub.wg.removePeer interface >=> report)
       when (any (`Set.notMember` wanted) (Map.keys kept)) (updatePairs hub.pairLock hub.config.state "pairs" hub.pairs (Map.filterWithKey (\key _ -> Set.member key wanted)))
-  publicFile hub.config.names (T.unlines [member.address <> " " <> name <> "." <> hub.config.domain | member <- members, name <- rights [admissible hub.trust.policy member]])
-  for_ hub.config.drain \drain -> publicFile drain.members (membersText [(member.publicKey, name) | member <- members, name <- rights [admissible hub.trust.policy member]])
+  let named = [(name, member) | member <- members, name <- rights [admissible hub.trust.policy member]]
+      services = [(service.name, service.address) | service <- concat hub.config.services]
+  publicFile hub.config.names (T.unlines [address <> " " <> name <> "." <> hub.config.domain | (name, address) <- namesOf (fmap (.address) <$> named) services])
+  for_ hub.config.drain \drain -> publicFile drain.members (membersText [(member.publicKey, name) | (name, member) <- named])
   hub.journal.write ("the hub holds " <> T.pack (show (length members)) <> " members")
 
 sampledPeers :: Hub -> IO [PeerState]

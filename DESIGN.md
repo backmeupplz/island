@@ -279,7 +279,17 @@ formats is maintained and audited as OpenSSH is.
     relays. A limited member (below) is told only of the services that name
     it; the agent knows the limited members from
     `services.island.agent.limited`, the same names and addresses the
-    coordinator declares.
+    coordinator declares;
+  - names the members and the services for the hub's resolver: one
+    `<address> <name>.<domain>` line each in `/var/lib/island-names/members`,
+    the name as a DNS label (`T3 Code` is `t3-code`), written again whenever
+    the members change. So a machine that serves several things has a name for
+    each, without a roster entry for any. A name has one address: the first
+    service listed keeps a name two of them make, and a member approved under
+    a service's name gets no line, so no device takes a service's name. The
+    resolver answers every member alike: a limited member is not told of a
+    service, but one that guesses its name learns the address, which its
+    peers and the host's firewall keep it from as before.
 - NixOS modules, `nixos/module.nix`, for the coordinator on the edge and the
   agent on the hub. Settings: interface name, hub public key, listen addresses,
   the island subnet, the machines' addresses. The deployment's own

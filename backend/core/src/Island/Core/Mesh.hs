@@ -1,5 +1,6 @@
 module Island.Core.Mesh
   ( label
+  , namesOf
   , freshFor
   , fresh
   , direct
@@ -9,6 +10,7 @@ module Island.Core.Mesh
   ) where
 
 import Data.Char (isAsciiLower, isDigit, toLower)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 
@@ -18,6 +20,11 @@ label name = if T.null slug then Nothing else Just slug
   slug = T.take 63 (T.dropAround (== '-') (collapse (T.map allowed (T.map toLower name))))
   allowed character = if isAsciiLower character || isDigit character then character else '-'
   collapse = T.intercalate "-" . filter (not . T.null) . T.splitOn "-"
+
+namesOf :: [(T.Text, T.Text)] -> [(T.Text, T.Text)] -> [(T.Text, T.Text)]
+namesOf members services = filter ((`notElem` fmap fst served) . fst) members <> served
+ where
+  served = nubOrdOn fst [(labelled, address) | (name, address) <- services, Just labelled <- [label name]]
 
 freshFor :: Integer
 freshFor = 180

@@ -356,6 +356,14 @@ prop_renaming_keeps_names_valid_and_unique = withTests 1 $ property do
   renamed "zqxvFa0Jy4DpAT9e2EM/dziPB6i/4XoMWB3x+6r3Rqd=" "spare" held === Left (NotAMember "zqxvFa0Jy4DpAT9e2EM/dziPB6i/4XoMWB3x+6r3Rqd=")
   fmap (fmap (.name) . (.members)) (renamed keyA "Laptop" held) === Right ["Laptop", "phone"]
 
+prop_services_get_their_own_names :: Property
+prop_services_get_their_own_names = withTests 1 $ property do
+  let members = [("laptop", "10.20.0.20"), ("notes", "10.20.0.21")]
+  namesOf members [] === members
+  -- One address holds several names, and a service's name is never also a member's or a second service's.
+  namesOf members [("Notes", "10.20.0.2"), ("T3 Code", "10.20.0.2"), ("notes", "10.20.0.3"), ("\x1f3dd", "10.20.0.2")]
+    === [("laptop", "10.20.0.20"), ("notes", "10.20.0.2"), ("t3-code", "10.20.0.2")]
+
 genDigest :: Gen ByteString.ByteString
 genDigest = Gen.bytes (Range.singleton 32)
 

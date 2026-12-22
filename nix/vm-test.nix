@@ -515,6 +515,8 @@ in
           everything = [("10.20.0.1", "notes", "https://notes.island.example"), ("10.20.0.3", "wiki", "https://wiki.island.example")]
           assert services(member) == everything, services(member)
           assert services(guest) == everything[1:], services(guest)
+          for line in ["10.20.0.1 notes.island", "10.20.0.3 wiki.island"]:
+              hub.succeed(f"grep -qx '{line}' /var/lib/island-names/members")
           assert 'hub_name: "gateway"' in directory(member), directory(member)
           hub.succeed(roster("/root/lock", f"remove --public-key '{guest_key}'"))
           hub.wait_until_succeeds(f"! wg show island peers | grep -qF '{guest_key}'", timeout=30)
