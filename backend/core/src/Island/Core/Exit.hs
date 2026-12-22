@@ -1,7 +1,9 @@
 -- | What an exit forwards, and the prefixes that carry the internet without what stays outside.
 module Island.Core.Exit
   ( Forwarding (..)
+  , closed
   , forwardingBatch
+  , forwardingTable
   , everywhere
   , without
   , internetBut
@@ -38,8 +40,15 @@ data Forwarding = Forwarding
   }
   deriving stock (Eq, Show)
 
+-- | The same host once it is an exit no more: with nobody a member, nothing goes beyond the island.
+closed :: Forwarding -> Forwarding
+closed host = host{members = Pool{first = Address maxBound, last = Address 0}}
+
+forwardingTable :: T.Text
+forwardingTable = "island-exit"
+
 forwardingBatch :: Word32 -> Maybe Forwarding -> [Message]
-forwardingBatch first = tableBatch first "island-exit" . foldMap installed
+forwardingBatch first = tableBatch first forwardingTable . foldMap installed
  where
   installed host =
     [ Chain
@@ -48,31 +57,32 @@ forwardingBatch first = tableBatch first "island-exit" . foldMap installed
         , hook = forward
         , level = 0
         , rules =
-            [unsolicited host]
-              <> fmap ((arriving host <> asked host <> beyond host) <>) (refusals host)
+            [astray host, unsolicited host]
+              <> [arriving host <> asked host <> beyond host <> [source, equal (bytesOf address), drop'] | address <- host.refused]
+              <> fmap (arriving host <>) (private host)
               <> [arriving host <> stranger <> beyond host <> [drop'] | stranger <- strangers host]
               <> [arriving host <> asked host <> beyond host <> [outputInterface, unequal (interfaceName host.interface), drop'] | not host.masquerades]
-              <> [unasked host | host.sheltered]
+              <> [[inputInterface, unequal name, outputInterface, equal name, source] <> inside equal host.island <> [drop'] | host.sheltered, let name = interfaceName host.interface]
         }
-    , Chain{name = "arriving", kind = "filter", hook = input, level = 0, rules = [unsolicited host]}
+    , -- The host's own addresses are no more open than its network's, and nothing from the internet is for the host.
+      Chain{name = "arriving", kind = "filter", hook = input, level = 0, rules = [astray host, unsolicited host, arriving host <> foldMap ((source :) . inside unequal) (host.island : sharedRanges) <> [drop']] <> fmap (arriving host <>) (private host)}
     ]
       <> [ Chain{name = "leaving", kind = "nat", hook = postrouting, level = 100, rules = [[outputInterface, unequal (interfaceName host.interface)] <> asked host <> beyond host <> [masquerade]]}
          | host.masquerades
          ]
+      <> [Chain{name = "sheltering", kind = "filter", hook = postrouting, level = 101, rules = unasked host} | host.sheltered]
   arriving host = [inputInterface, equal (interfaceName host.interface)]
   asked host = [source, atLeast (bytesOf host.members.first), source, atMost (bytesOf host.members.last)]
-  strangers host = [[source, atMost (bytesOf (beside (-1) host.members.first))], [source, atLeast (bytesOf (beside 1 host.members.last))]]
-  beside step (Address word) = Address (word + step)
+  strangers host = [[source, atMost (bytesOf (beside (subtract 1) host.members.first))], [source, atLeast (bytesOf (beside (+ 1) host.members.last))]]
+  beside step (Address word) = Address (step word)
   beyond host = [destination] <> inside unequal host.island <> translation <> [equal none]
   -- From the internet the exit may only pass on answers, whatever it lets in itself.
   unsolicited host = arriving host <> [source] <> inside unequal host.island <> answering <> [equal none, drop']
-  unasked host =
-    [inputInterface, unequal (interfaceName host.interface), outputInterface, equal (interfaceName host.interface)]
-      <> translation
-      <> [equal none, drop']
-  refusals host =
-    [[source, equal (bytesOf address), drop'] | address <- host.refused]
-      <> [foldMap (\address -> [destination, unequal (bytesOf address)]) host.resolver <> [destination] <> inside equal range <> [drop'] | range <- sharedRanges]
+  -- The rules that ask for a translation say nothing of a packet without a connection, so none goes beyond the island.
+  astray host = arriving host <> [destination] <> inside unequal host.island <> stray <> [unequal none, drop']
+  -- After every translation, when what the host sends in its own name, a container's traffic included, has its address.
+  unasked host = [[outputInterface, equal (interfaceName host.interface), source] <> inside unequal host.island <> alien <> [drop'] | alien <- [stray <> [unequal none], translation <> [equal none]]]
+  private host = [beyond host <> foldMap (\address -> [destination, unequal (bytesOf address)]) host.resolver <> [destination] <> inside equal range <> [drop'] | range <- sharedRanges]
   none = ByteString.replicate 4 0
 
 bytesOf :: Address -> ByteString.ByteString

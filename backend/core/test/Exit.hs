@@ -51,11 +51,12 @@ prop_what_an_exit_forwards_is_one_transaction = withTests 1 $ property do
           , sheltered = False
           }
       installed = forwardingBatch 1 (Just (host True))
-  -- Forwarded: what answers nothing, one limited member, the five ranges and both sides of the pool. Then what answers
-  -- nothing on its way to the host itself, and the masquerade, or in its place what would leave the hub another way.
-  fmap (.kind) installed === [0x10, 0xa00, 0xa02, 0xa00] <> replicate 3 0xa03 <> replicate (9 + 1 + 1) 0xa06 <> [0x11]
-  fmap (.kind) (forwardingBatch 1 (Just (host False))) === [0x10, 0xa00, 0xa02, 0xa00] <> replicate 2 0xa03 <> replicate (10 + 1) 0xa06 <> [0x11]
-  length (forwardingBatch 1 (Just (host True){sheltered = True})) === length installed + 1
+  -- Forwarded: what is of no connection, what answers nothing, one limited member, the five ranges and both sides of the
+  -- pool. For the host itself: the first two, whatever comes from the internet, and the five ranges. Then the masquerade,
+  -- or in its place what would leave the hub another way.
+  fmap (.kind) installed === [0x10, 0xa00, 0xa02, 0xa00] <> replicate 3 0xa03 <> replicate (10 + 8 + 1) 0xa06 <> [0x11]
+  fmap (.kind) (forwardingBatch 1 (Just (host False))) === [0x10, 0xa00, 0xa02, 0xa00] <> replicate 2 0xa03 <> replicate (11 + 8) 0xa06 <> [0x11]
+  length (forwardingBatch 1 (Just (host True){sheltered = True})) === length installed + 4
   fmap (.kind) (forwardingBatch 1 Nothing) === [0x10, 0xa00, 0xa02, 0x11]
   decodeMessages (foldMap encodeMessage installed) === Right installed
 

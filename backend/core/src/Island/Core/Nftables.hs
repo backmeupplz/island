@@ -2,6 +2,8 @@
 module Island.Core.Nftables
   ( Chain (..)
   , tableBatch
+  , tableKind
+  , tableRequest
   , prerouting
   , input
   , forward
@@ -12,6 +14,7 @@ module Island.Core.Nftables
   , destination
   , translation
   , answering
+  , stray
   , payload
   , network
   , transport
@@ -100,9 +103,16 @@ destination = payload network 16 4
 translation :: [Attribute]
 translation = [expression "ct" [word32 1 register, word32 2 2], masked (build (Builder.word32LE 0x30))]
 
--- | Loads whether the packet answers, or belongs with, a connection the host has already let through: zero when not.
-answering :: [Attribute]
-answering = [expression "ct" [word32 1 register, word32 2 0], masked (build (Builder.word32LE 6))]
+{- | Loads whether the packet answers, or belongs with, a connection the host has already let through, and whether it is
+of no connection the host can tell (invalid or untracked, where translation loads nothing and ends its rule): zero when
+not.
+-}
+answering, stray :: [Attribute]
+answering = state 0x06
+stray = state 0x41
+
+state :: Word32 -> [Attribute]
+state bits = [expression "ct" [word32 1 register, word32 2 0], masked (build (Builder.word32LE bits))]
 
 payload :: Word32 -> Word32 -> Word32 -> Attribute
 payload base offset size = expression "payload" [word32 1 register, word32 2 base, word32 3 offset, word32 4 size]
@@ -132,6 +142,13 @@ transport = 2
 
 interfaceName :: T.Text -> ByteString.ByteString
 interfaceName name = let bytes = ByteString.take 15 (TE.encodeUtf8 name) in bytes <> ByteString.replicate (16 - ByteString.length bytes) 0
+
+-- | Asks whether a table is there, which the kernel refuses with ENOENT when it is not.
+tableKind :: Word16
+tableKind = shift subsystem 8 .|. 1
+
+tableRequest :: T.Text -> ByteString.ByteString
+tableRequest table = header ipv4 0 <> Netlink.encodeAttributes [stringAttribute 1 table]
 
 -- | One transaction that leaves the table with exactly these chains, or gone when there are none.
 tableBatch :: Word32 -> T.Text -> [Chain] -> [Message]

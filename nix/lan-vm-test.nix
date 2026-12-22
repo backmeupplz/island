@@ -654,6 +654,7 @@ let
 
     with subtest("the exit opens the internet and its resolver, not the network it stands on"):
         delta.fail("ping -c2 -W1 192.168.7.21")
+        delta.fail("ping -c2 -W1 192.168.7.20")
         delta.succeed("ping -c2 -W2 192.168.7.22")
 
     with subtest("nobody on the exit's network reaches a member through it"):
@@ -661,8 +662,30 @@ let
         beta.succeed("ping -c1 -W1 10.20.0.2")
         beta.fail(f"ping -c2 -W1 {delta_address}")
 
+    with subtest("what the exit cannot place in a connection goes neither way"):
+        untracked = "PREROUTING -j CT --notrack"
+        server.succeed(f"iptables -t raw -I {untracked}")
+        delta.fail("ping -c2 -W1 192.168.7.22")
+        beta.fail(f"ping -c2 -W1 {delta_address}")
+        server.succeed(f"iptables -t raw -D {untracked}")
+        delta.wait_until_succeeds("ping -c1 -W2 192.168.7.22", timeout=30)
+
+    with subtest("a container on the exit still reaches the island"):
+        server.succeed("ip netns add box && ip link add box0 type veth peer name eth0 netns box")
+        server.succeed("ip addr add 172.30.0.1/24 dev box0 && ip link set box0 up")
+        server.succeed("ip netns exec box sh -c 'ip addr add 172.30.0.2/24 dev eth0 && ip link set eth0 up && ip route add default via 172.30.0.1'")
+        server.fail("ip netns exec box ping -c1 -W1 10.20.0.1")
+        server.succeed("iptables -t nat -A POSTROUTING -s 172.30.0.0/24 ! -o box0 -j MASQUERADE")
+        server.succeed("ip netns exec box ping -c2 -W2 10.20.0.1")
+
     with subtest("the hub refuses a limited member the exit does not name"):
         hub.succeed("${pkgs.nftables}/bin/nft list table ip island-exit | grep 'ip saddr 10.20.0.18 ' | grep -q drop")
+
+    with subtest("a firewall another program empties is put back, on the hub and on the exit"):
+        for host in [hub, server]:
+            host.succeed("${pkgs.nftables}/bin/nft delete table ip island-exit")
+            host.wait_until_succeeds("${pkgs.nftables}/bin/nft list table ip island-exit", timeout=15)
+        delta.fail("ping -c2 -W1 192.168.7.21")
 
     with subtest("routing rules another program removes on the hub are put back"):
         hub.succeed("while ip rule del priority 7407; do :; done")

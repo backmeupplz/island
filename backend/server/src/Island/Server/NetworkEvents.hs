@@ -2,13 +2,14 @@ module Island.Server.NetworkEvents
   ( onNetworkEvents
   , onRouteEvents
   , onRuleEvents
+  , onTableGone
   , onInterfaceEvents
   , onResume
   ) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, bracket, try)
-import Control.Monad (forever, unless, void)
+import Control.Monad (forever, unless, void, when)
 import Data.Bits ((.|.))
 import Data.ByteString qualified as ByteString
 import Data.Containers.ListUtils (nubOrd)
@@ -18,8 +19,11 @@ import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
 import Data.Word (Word16, Word32)
-import Island.Core.Netlink (Facts, Message (..), ackFlag, decodeMessages, dumpFlags, encodeMessage, learnFacts, noFacts, requestFlag, touched)
+import Foreign.C.Types (CInt)
+import Island.Core.Netlink (Facts, Message (..), NetlinkError (..), ackFlag, decodeMessages, dumpFlags, encodeMessage, learnFacts, noFacts, requestFlag, touched)
+import Island.Core.Nftables (tableKind, tableRequest)
 import Island.Server.Env (Journal (..))
+import Island.Server.Netlink (exchange, netfilterFamily, routeFamily, withChannel)
 import Island.Server.Tunneld.Wake (onResume)
 import Network.Socket (Socket, SocketOption (..), close, setSocketOption, socket, pattern GeneralFamily, pattern Raw)
 import Network.Socket.ByteString (recv, sendAll)
@@ -33,6 +37,10 @@ ipv4RuleGroup = 8
 ipv6AddressGroup = 9
 ipv6RouteGroup = 11
 ipv6RuleGroup = 19
+
+-- | The group of changes to nftables, of netfilter's own family.
+tablesGroup :: Int
+tablesGroup = 7
 
 addMembership :: SocketOption
 addMembership = SockOpt 270 1
@@ -97,10 +105,19 @@ onRouteEvents journal react = onEvents journal [ipv4AddressGroup, ipv4RouteGroup
 onRuleEvents :: Journal -> IO () -> IO ()
 onRuleEvents journal react = onEvents journal [ipv4RuleGroup, ipv6RuleGroup] \subscribed -> subscribed (const react)
 
--- | Subscribes to the groups, then hands the caller a way to receive each settled burst of messages.
+-- | Reacts to a firewall change that leaves this table gone, as a reload that empties the whole ruleset does.
+onTableGone :: Journal -> T.Text -> IO () -> IO ()
+onTableGone journal table react = onEventsOf netfilterFamily journal [tablesGroup] \subscribed -> subscribed \_ -> do
+  found <- withChannel netfilterFamily \channel -> exchange channel tableKind ackFlag (tableRequest table)
+  when (either (== Refused 2) (const False) found) react
+
 onEvents :: Journal -> [Int] -> ((([Message] -> IO ()) -> IO ()) -> IO ()) -> IO ()
-onEvents journal groups start = do
-  outcome <- try @IOException $ bracket (socket (GeneralFamily 16) Raw 0) close \events -> do
+onEvents = onEventsOf routeFamily
+
+-- | Subscribes to the groups, then hands the caller a way to receive each settled burst of messages.
+onEventsOf :: CInt -> Journal -> [Int] -> ((([Message] -> IO ()) -> IO ()) -> IO ()) -> IO ()
+onEventsOf protocol journal groups start = do
+  outcome <- try @IOException $ bracket (socket (GeneralFamily 16) Raw protocol) close \events -> do
     for_ groups (setSocketOption events addMembership)
     sendAll events (encodeMessage Message{kind = noop, flags = requestFlag .|. ackFlag, sequence = 1, port = 0, payload = mempty})
     void (recv events 65536)

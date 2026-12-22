@@ -184,12 +184,19 @@ over netlink in one transaction. For what arrives on the island for somewhere
 outside it, on a connection the host does not translate already (so ports the
 host publishes and what a container answers stay as they were), it lets only
 members through (the pool), and drops what is bound for a private, shared or
-link-local address, except the exit's resolver, and on the hub everything
-from a limited member the exit does not name, or that would leave the hub
-any other way than to the exit. What comes back from outside the island is
-let through, or in to the host itself, only as an answer. A machine's own
-exit masquerades the rest, and drops what others on its network send towards
-the island through it. The NixOS module allows IPv4 forwarding, and
+link-local address, the host's own included, except the exit's resolver, and
+on the hub everything from a limited member the exit does not name, or that
+would leave the hub any other way than to the exit. What belongs to no
+connection the host can place goes nowhere. What comes back from outside the
+island is let through only as an answer, and nothing from the internet is for
+the host itself. A machine's own exit masquerades the rest, and drops what
+others on its network send towards the island through it. Another program can
+empty the whole firewall, as a reload of nftables does: the host hears of it
+and writes the table again within about a second. When `island machine` stops,
+the table stays and lets nothing beyond the island, until the command runs
+again: as an exit, or without `--exit`, which removes it. A host has one such
+table and one set of rules, so it is an exit, or carries one, for one island.
+The NixOS module allows IPv4 forwarding, and
 loosens the reverse-path check on a hub that forwards to a machine, where
 answers from the internet arrive on the island's interface. On another
 system the host has to allow both, and a firewall that drops forwarded

@@ -3,10 +3,10 @@ module Island.Server.Machine
   , serveMachine
   ) where
 
-import Control.Concurrent (MVar, forkIO, newEmptyMVar, newMVar, readMVar, tryPutMVar)
+import Control.Concurrent (MVar, forkIO, newEmptyMVar, newMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.STM (atomically, newTVarIO, writeTVar)
 import Control.Exception (throwIO)
-import Control.Monad.Extra (eitherM, void, when)
+import Control.Monad.Extra (eitherM, forever, void, when)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (find, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -14,10 +14,11 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Island.Core.Candidate (islandWith)
+import Island.Core.Exit (closed)
 import Island.Server.Catchup (movedFrom)
 import Island.Server.Config (Range (..), Trusting (..))
 import Island.Server.Env (Journal (..), systemClock)
-import Island.Server.Exits (forwarding, keepForwarding)
+import Island.Server.Exits (forwarding, keepForwarding, keepOffering)
 import Island.Server.Kernel (netlinkWg)
 import Island.Server.MachineEvents (keepRouting, watchDirectory)
 import Island.Server.MachinePairs (machineServer)
@@ -81,8 +82,10 @@ takePart journal serving stop network = do
           , tables
           }
   forget mesh
-  let offered = forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) serving.resolver
-  eitherM (throwIO . userError . T.unpack) pure (either (pure . Left) keepForwarding (if serving.exit then Just <$> offered else Right Nothing))
+  let refused = throwIO . userError . T.unpack
+      described = forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) serving.resolver
+  offered <- if serving.exit then Just <$> either refused pure described else pure Nothing
+  eitherM refused pure (keepForwarding offered)
   when serving.exit (journal.write "an exit: members' internet traffic leaves here")
   journal.write ("taking part in direct links as " <> address <> ", always reachable through the hub")
   local <- newEmptyMVar
@@ -100,9 +103,11 @@ takePart journal serving stop network = do
       onNetworkEvents journal (atomically (writeTVar changed True >> writeTVar news True))
     , watchDirectory mesh sampler changed news
     , keepRouting mesh routing news
+    , maybe (forever (threadDelay maxBound)) (keepOffering journal) offered
     , movedFrom tables.roster (encodeNetwork network) >>= \bytes -> writeIORef moved (Just bytes) >> void (tryPutMVar local ())
     ]
   forget mesh
-  void (keepForwarding Nothing)
+  -- The kernel forwards without this command too, so the table stays, closed, until it runs without being an exit.
+  void (keepForwarding (closed <$> offered))
   journal.write "left direct links: every neighbour goes through the hub again"
   readIORef moved
