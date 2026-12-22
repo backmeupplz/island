@@ -944,7 +944,8 @@ apps not allowed, or OpenSSH not installed.
   in the test's own process, home is reached and reaches the member, the edge
   is reached on its service port alone and opens nothing on the member, not
   even from that port, names resolve through home, and a connection outlives
-  an apply in place.
+  an apply in place. CI runs them all on a Windows runner, where it also builds
+  the app from the parts Nix made on Linux.
 
 ## Layout
 
