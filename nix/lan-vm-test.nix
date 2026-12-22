@@ -633,6 +633,9 @@ let
     world.wait_for_unit("nginx.service")
     far.wait_until_succeeds("iptables -t nat -S | grep -q MASQUERADE", timeout=120)
     seen_as = "curl -s --max-time 5 http://198.51.100.80/"
+    # No direct link yet: the exit would answer on it, while this member asks through the hub.
+    far_away = "INPUT -p udp -s 203.0.113.10 -j DROP"
+    server.succeed(f"iptables -I {far_away}")
     delta_key, delta_address = enrol(delta, "delta")
     delta.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=150)
     server.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
@@ -681,6 +684,7 @@ let
         delta.fail(seen_as)
         server.succeed("systemctl start island-machine")
         assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.9"
+    server.succeed(f"iptables -D {far_away}")
   '';
 
   exitChosen = ''
