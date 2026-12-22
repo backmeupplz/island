@@ -6,9 +6,10 @@ namespace island {
 
 namespace {
 
-// Another program may hold the clipboard for a moment.
+// Another program may hold the clipboard for a moment, and the app has already
+// said that it copied.
 bool Open(HWND window) {
-  for (int tries = 0; tries < 10; tries++) {
+  for (int tries = 0; tries < 100; tries++) {
     if (OpenClipboard(window)) {
       return true;
     }
