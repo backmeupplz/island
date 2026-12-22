@@ -1,0 +1,103 @@
+# Fork-only: Private Island's Windows installer. No Forgejo runner runs Windows,
+# so GitHub builds it from the mirror when a pi-v* tag arrives, and publishes it
+# as the mirror's release of that tag; .forgejo/workflows/pi-release.yml takes it
+# from there into the Forgejo release. No secrets. The build is upstream's
+# windows.yml with our identity (.forgejo/app.env) and the installer.
+name: Private Island for Windows
+
+on:
+  push:
+    tags: ["pi-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          skipPush: true
+      - run: |
+          mkdir parts
+          cp -rL "$(nix build --no-link --print-out-paths .#proto-dart)" parts/gen
+          cp -rL "$(nix build --no-link --print-out-paths .#windows-helper)" parts/helper
+          nix eval --raw --inputs-from . nixpkgs#flutter.version > parts/flutter-version
+          chmod -R u+w parts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-parts
+          path: parts
+          if-no-files-found: error
+          retention-days: 1
+
+  installer:
+    needs: parts
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-parts
+          path: parts
+      - name: our identity
+        run: Get-Content .forgejo\app.env | Where-Object { $_ -match '^ISLAND_' } | ForEach-Object { $_ -replace '"' } | Add-Content $env:GITHUB_ENV
+      - name: the app
+        run: |
+          $flutter = "$env:RUNNER_TEMP\flutter"
+          git clone -q --depth 1 --branch (Get-Content parts\flutter-version) https://github.com/flutter/flutter $flutter
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force mobile\lib\gen | Out-Null
+          Copy-Item -Recurse -Force parts\gen\* mobile\lib\gen
+          Set-Location mobile
+          & "$flutter\bin\flutter.bat" build windows "--dart-define=ISLAND_APP_NAME=$env:ISLAND_APP_NAME"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item ..\parts\helper\* build\windows\x64\runner\Release
+      - name: the installer
+        run: |
+          $version = (Select-String mobile\pubspec.yaml -Pattern '^version: ([\d.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DBuild=$PWD\mobile\build\windows\x64\runner\Release" "/DVersion=$version" "/O$PWD\dist" .forgejo\windows\installer.iss
+          exit $LASTEXITCODE
+      - name: installs, runs, updates in place and leaves
+        run: |
+          $setup = "$PWD\dist\private-island-windows-x86_64.exe"
+          $app = "$env:ProgramFiles\$env:ISLAND_APP_NAME"
+          foreach ($time in 1, 2) {
+            $done = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+            if ($done.ExitCode) { throw "setup $time exited $($done.ExitCode)" }
+            if ((Get-Service IslandTunnel).Status -ne "Running") { throw "no helper after setup $time" }
+          }
+          $running = Start-Process "$app\island.exe" -PassThru
+          Start-Sleep 10
+          $running.Refresh()
+          if ($running.HasExited -or $running.MainWindowTitle -ne $env:ISLAND_APP_NAME) { throw "the app: '$($running.MainWindowTitle)'" }
+          Stop-Process $running -PassThru | Wait-Process
+          Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+          if (Get-Service IslandTunnel -ErrorAction SilentlyContinue) { throw "the helper stayed" }
+          if (Test-Path "$app\island.exe") { throw "the app stayed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: private-island-windows-x86_64
+          path: dist
+          if-no-files-found: error
+      - name: the mirror's release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --verify-tag --title $env:GITHUB_REF_NAME --notes "Built for the release of this tag on git.borodutch.com/backmeupplz/island." }
+          gh release upload $env:GITHUB_REF_NAME dist\private-island-windows-x86_64.exe --clobber
+          exit $LASTEXITCODE
