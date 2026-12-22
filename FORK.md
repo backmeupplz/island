@@ -92,7 +92,9 @@ plus fork-only commits, so the pin is just a `main` commit.
   (`.forgejo/windows/installer.iss`) on GitHub when the mirror gets the tag, and
   puts it on the mirror's release of that tag, where `pi-release.yml` takes it
   from. It is unsigned (Nikita, 2026-12-20: no paid certificate), so
-  SmartScreen warns the first time.
+  SmartScreen warns about each one. An uninstall leaves the helper's keys in
+  `Program Files\island\Data`. The protected-tag rule is Forgejo's alone: a
+  writer's branch could publish another installer on the mirror.
 - **Mac:** no public DMG (Nikita, 2026-12-02): we have no Developer ID
   certificate. On a Mac with Xcode signed in to team ACWP4F58HZ, from the tag:
   `set -a; . .forgejo/app.env; set +a; ISLAND_DEVELOPMENT_TEAM=ACWP4F58HZ nix run .#macos-app`

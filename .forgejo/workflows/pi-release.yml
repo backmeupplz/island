@@ -82,37 +82,55 @@ jobs:
           grep -q 'SHA-256 digest: 211f8ba55f19396e6caa98257455b6ad70888324fbe99411c91985dac2cd17ba' signers.txt
           cp apk/island-android-arm64.apk ../dist/private-island-android-arm64.apk
 
-      # .github/workflows/pi-windows.yml builds it when the mirror has the tag.
-      - name: Take the Windows installer from the mirror
+      - name: Attach to the release
+        env:
+          TOKEN: ${{ github.token }}
         run: |
-          file=private-island-windows-x86_64.exe
+          nix run ./src#release-sums -- dist
+          nix shell --inputs-from ./src nixpkgs#jq -c bash src/.forgejo/attach.sh dist/*
+
+  # On its own, so that a failure there costs neither the APK nor the Linux app,
+  # and a re-run builds nothing.
+  windows:
+    name: Windows installer
+    needs: release
+    runs-on: linux-fast
+    container:
+      image: nixos/nix:2.36.0
+    env:
+      TAG: ${{ github.ref_name }}
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        sandbox = false
+        filter-syscalls = false
+    steps:
+      - name: Check out the tagged commit
+        run: |
+          git init -q src
+          git -C src fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git -C src checkout -q FETCH_HEAD
+          git config --global --add safe.directory "$PWD/src"
+
+      # .github/workflows/pi-windows.yml builds it when the mirror has the tag,
+      # and names it after the commit, so a tag that moved cannot bring an old one.
+      - name: Take it from the mirror
+        run: |
+          mkdir dist
+          mirror="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          commit=$(git -C src rev-parse HEAD)
           for _ in $(seq 60); do
-            curl -fsSL -o "dist/$file" "https://github.com/${{ github.repository }}/releases/download/$TAG/$file" && exit 0
+            curl -fsSL -o dist/private-island-windows-x86_64.exe "$mirror/private-island-windows-x86_64-$commit.exe" && exit 0
             sleep 30
           done
-          echo "::error::No $file on the mirror's $TAG release: see its Private Island for Windows run"
+          echo "::error::The mirror's $TAG release has no installer of $commit: see its Private Island for Windows run, then re-run this job"
           exit 1
 
       - name: Attach to the release
         env:
           TOKEN: ${{ github.token }}
         run: |
-          nix run ./src#release-sums -- dist
-          api="${{ github.server_url }}/api/v1/repos/${{ github.repository }}"
-          auth="Authorization: token $TOKEN"
-          jq() { nix run --inputs-from ./src nixpkgs#jq -- "$@"; }
-          id=$(curl -fsS -H "$auth" "$api/releases/tags/$TAG" | jq -r .id) || id=
-          if [ -z "$id" ]; then
-            body=$(jq -n --arg tag "$TAG" '{tag_name: $tag, name: ("Private Island " + ($tag | ltrimstr("pi-")))}')
-            id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d "$body" "$api/releases" | jq -r .id)
-          fi
-          # A re-run replaces what an earlier run attached under the same names.
-          assets=$(curl -fsS -H "$auth" "$api/releases/$id/assets")
-          for file in dist/*; do
-            name=${file##*/}
-            old_ids=$(printf '%s' "$assets" | jq -r --arg name "$name" '.[] | select(.name == $name) | .id')
-            for old in $old_ids; do
-              curl -fsS -X DELETE -H "$auth" "$api/releases/$id/assets/$old"
-            done
-            curl -fsS -X POST -H "$auth" -F "attachment=@$file" "$api/releases/$id/assets?name=$name" > /dev/null
-          done
+          curl -fsSL -H "Authorization: token $TOKEN" "${{ github.server_url }}/${{ github.repository }}/releases/download/$TAG/SHA256SUMS" > others
+          (grep -v ' private-island-windows-x86_64.exe$' others; cd dist; sha256sum private-island-windows-x86_64.exe) > sums
+          mv sums dist/SHA256SUMS
+          cat dist/SHA256SUMS
+          nix shell --inputs-from ./src nixpkgs#jq -c bash src/.forgejo/attach.sh dist/*
