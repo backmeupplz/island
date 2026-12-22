@@ -1,0 +1,86 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, "ticket-*", "proof-*"]
+    paths: &paths
+      - mobile/**
+      - nix/proto.nix
+      - nix/windows-helper.nix
+      - flake.lock
+      - .github/workflows/windows.yml
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  parts:
+    name: windows parts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866
+        with:
+          name: island-vpn
+          skipPush: true
+      - name: what the flake makes for the Windows build
+        run: |
+          mkdir parts
+          cp -rL "$(nix build --no-link --print-out-paths .#proto-dart)" parts/gen
+          cp -rL "$(nix build --no-link --print-out-paths .#windows-helper)" parts/helper
+          nix eval --raw --inputs-from . nixpkgs#flutter.version > parts/flutter-version
+          chmod -R u+w parts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-parts
+          path: parts
+          if-no-files-found: error
+          retention-days: 1
+
+  app:
+    name: windows app
+    needs: parts
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-parts
+          path: parts
+      - name: the helper's pipe, its state's rights and its tunnel
+        working-directory: mobile/packages/island_tunnel/windows/helper
+        env:
+          ISLAND_TEST_TUNNEL: 1
+        run: |
+          $test = mkdir "$env:RUNNER_TEMP\test"
+          Copy-Item "$env:GITHUB_WORKSPACE\parts\helper\wireguard.dll" $test
+          go test -c -o "$test\helper.test.exe" .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$test\helper.test.exe" "-test.v" "-test.timeout=5m"
+          exit $LASTEXITCODE
+      - name: the app
+        run: |
+          $flutter = "$env:RUNNER_TEMP\flutter"
+          git clone -q --depth 1 --branch (Get-Content parts\flutter-version) https://github.com/flutter/flutter $flutter
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force mobile\lib\gen | Out-Null
+          Copy-Item -Recurse -Force parts\gen\* mobile\lib\gen
+          Set-Location mobile
+          & "$flutter\bin\flutter.bat" build windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item ..\parts\helper\* build\windows\x64\runner\Release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: island-windows-x86_64
+          path: mobile/build/windows/x64/runner/Release
+          if-no-files-found: error
