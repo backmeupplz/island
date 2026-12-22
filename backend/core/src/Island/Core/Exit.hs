@@ -62,7 +62,7 @@ forwardingBatch first = tableBatch first forwardingTable . foldMap installed
               <> fmap (arriving host <>) (private host)
               <> [arriving host <> stranger <> beyond host <> [drop'] | stranger <- strangers host]
               <> [arriving host <> asked host <> beyond host <> [outputInterface, unequal (interfaceName host.interface), drop'] | not host.masquerades]
-              <> [[inputInterface, unequal name, outputInterface, equal name, source] <> inside equal host.island <> [drop'] | host.sheltered, let name = interfaceName host.interface]
+              <> [[inputInterface, unequal (interfaceName host.interface), source] <> inside equal host.island <> [drop'] | host.sheltered]
         }
     , -- The host's own addresses are no more open than its network's, and nothing from the internet is for the host.
       Chain{name = "arriving", kind = "filter", hook = input, level = 0, rules = [astray host, unsolicited host, arriving host <> foldMap ((source :) . inside unequal) (host.island : sharedRanges) <> [drop']] <> fmap (arriving host <>) (private host)}
