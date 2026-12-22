@@ -280,6 +280,31 @@ void main() {
       expect(tunnel._applies, up + 4);
     });
 
+    testWidgets("a start the system gives up later is tried again by the "
+        "backstop, never by its own changes", (tester) async {
+      tunnel._failing = false;
+      final scope = made()..read(applied);
+      activeSet(scope, true);
+      await tester.pump();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      handshakesRead(scope, {"hub=": now, "edge=": now});
+      await tester.pump();
+      tunnel._runs = null;
+      final up = tunnel._applies;
+      for (var round = 0; round < 3; round++) {
+        systemRead(scope, (state: TunnelState.connecting));
+        await tester.pump();
+        systemRead(scope, (state: TunnelState.disconnected));
+        await tester.pump();
+      }
+      expect(tunnel._applies, up + 1);
+      await tester.pump(minute);
+      expect(tunnel._applies, up + 2);
+      systemRead(scope, (state: TunnelState.disconnected));
+      await tester.pump(quiet);
+      expect(tunnel._applies, up + 2);
+    });
+
     testWidgets("switching off cancels a pending backstop", (tester) async {
       final scope = made()..read(applied);
       activeSet(scope, true);

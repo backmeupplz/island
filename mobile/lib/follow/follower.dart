@@ -1010,13 +1010,21 @@ final applied = Store<Applied>.accum((ctx) {
     }, concurrency: Concurrency.drop)
     ..on(networkChanged, retried, concurrency: Concurrency.drop)
     ..on(systemRead, (read) async* {
+      // What a start brings about itself starts no other: when it fails, the
+      // backstop, a network change or a wake does.
+      if (starting) {
+        if (read.state == TunnelState.disconnected) {
+          retryLater("the tunnel is still down");
+          restarting();
+        }
+        return;
+      }
       final stopped =
           read.state == TunnelState.disconnected &&
           ctx.read(active) &&
           ctx.current.config != null &&
           ctx.current.failure == null &&
           attempts == 0 &&
-          !starting &&
           !applying;
       // When a start inside an apply fails afterwards, tunnelRead tells
       // nothing new: the tunnel it last read was stopped already.
