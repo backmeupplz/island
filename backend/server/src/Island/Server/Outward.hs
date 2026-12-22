@@ -67,7 +67,7 @@ outward mesh edge choice = do
     when (before /= Just (carrier, resolver)) do
       writeIORef shown (Just (carrier, resolver))
       mesh.journal.write case (chosen, carrier) of
-        (Nothing, _) -> "no internet: the hub offers no exit " <> choice.exit
+        (Nothing, _) -> "no internet: the hub has offered no exit " <> choice.exit
         (_, Nothing) -> "no internet: the hub does not forward to the exit " <> choice.exit <> " and there is no direct link to it"
         (_, Just key) -> "internet through the exit " <> choice.exit <> (if key == mesh.hubKey then ", by the hub" else ", straight")
       when (fmap snd before /= Just resolver) (names mesh [["dns", mesh.interface, resolver], ["domain", mesh.interface, "~."], ["default-route", mesh.interface, "true"]])
