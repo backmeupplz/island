@@ -72,9 +72,9 @@ final class IslandTunnelLinux extends HelperTunnel {
     }
   }
 
-  static Stream<Uint8List> _frames(Socket connection) async* {
+  static Stream<Uint8List> _frames(Socket connection) {
     var buffered = Uint8List(0);
-    await for (final chunk in connection) {
+    return connection.expand((chunk) sync* {
       buffered = Uint8List.fromList([...buffered, ...chunk]);
       while (buffered.length >= 4) {
         final size = ByteData.sublistView(buffered, 0, 4).getUint32(0);
@@ -84,6 +84,6 @@ final class IslandTunnelLinux extends HelperTunnel {
         yield Uint8List.sublistView(buffered, 4, 4 + size);
         buffered = Uint8List.sublistView(buffered, 4 + size);
       }
-    }
+    });
   }
 }

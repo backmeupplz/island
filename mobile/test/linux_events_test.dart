@@ -217,6 +217,17 @@ void main() {
       await subscription.cancel();
       await helper.closed.future.timeout(const Duration(seconds: 5));
     });
+
+    test("close the connection when cancelled with nothing said", () async {
+      final helper = await _Helper.serving([watching]);
+      final subscription = IslandTunnelLinux(socket: helper.path)
+          .events()
+          .listen(null);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(helper.calls, hasLength(1));
+      await subscription.cancel().timeout(const Duration(seconds: 5));
+      await helper.closed.future.timeout(const Duration(seconds: 5));
+    });
   });
 }
 

@@ -294,34 +294,36 @@ abstract base class HelperTunnel
   // replays the state and every link at once. The stream ends when the helper
   // closes the connection, and cancelling it closes the connection.
   @override
-  Stream<TunnelEvent> events() async* {
-    var replied = false;
-    await for (final frame in following(
-      utf8.encode(jsonEncode({"call": "watch"})),
-    )) {
-      final Object? decoded;
-      try {
-        decoded = jsonDecode(utf8.decode(frame));
-      } on FormatException {
-        continue;
-      }
-      if (!replied) {
-        replied = true;
-        if (decoded case {"reply": "watching"}) {
-          continue;
-        }
-        return;
-      }
-      switch (TunnelEvent.decoded(decoded)) {
-        // The helper sends a handshake in Unix seconds; the app's events
-        // carry milliseconds, as the helper's handshakes reply does.
-        case LinkChanged(:final publicKey, :final handshake):
-          yield LinkChanged(publicKey, handshake * 1000);
-        case final TunnelEvent event:
-          yield event;
-        case null:
-          break;
-      }
+  Stream<TunnelEvent> events() {
+    // No async*: cancelling one waits for the next frame.
+    bool? watching;
+    return following(utf8.encode(jsonEncode({"call": "watch"})))
+        .map(_decoded)
+        .where((message) => message != null)
+        .takeWhile(
+          (message) => watching ??=
+              message is Map<String, Object?> && message["reply"] == "watching",
+        )
+        .skip(1)
+        .map(TunnelEvent.decoded)
+        .expand(
+          (event) => switch (event) {
+            // The helper sends a handshake in Unix seconds; the app's events
+            // carry milliseconds, as the helper's handshakes reply does.
+            LinkChanged(:final publicKey, :final handshake) => [
+              LinkChanged(publicKey, handshake * 1000),
+            ],
+            null => const [],
+            _ => [event],
+          },
+        );
+  }
+
+  static Object? _decoded(Uint8List frame) {
+    try {
+      return jsonDecode(utf8.decode(frame));
+    } on FormatException {
+      return null;
     }
   }
 }

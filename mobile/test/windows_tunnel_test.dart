@@ -91,4 +91,20 @@ void main() {
       const LinkChanged("home=", 1796733575000),
     ]);
   });
+
+  test("cancelling with nothing said ends the watch at once", () async {
+    var cancelled = false;
+    messenger.setMockStreamHandler(
+      following,
+      MockStreamHandler.inline(
+        onListen: (_, events) => events.success(json({"reply": "watching"})),
+        onCancel: (_) => cancelled = true,
+      ),
+    );
+    final subscription = windows.events().listen(null);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await subscription.cancel().timeout(const Duration(seconds: 5));
+    await Future<void>.delayed(Duration.zero);
+    expect(cancelled, isTrue);
+  });
 }
