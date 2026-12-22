@@ -279,7 +279,13 @@ formats is maintained and audited as OpenSSH is.
     relays. A limited member (below) is told only of the services that name
     it; the agent knows the limited members from
     `services.island.agent.limited`, the same names and addresses the
-    coordinator declares.
+    coordinator declares;
+  - signs the exits (`services.island.agent.exits`: each the hub's address or
+    that of a machine it declares, a name and an optional resolver, in order)
+    into that same directory alone, and says which one it forwards to:
+    itself when it is listed, otherwise the first machine. It refuses to
+    start on an exit it does not declare or on the edge. A limited member is
+    told only of the exits that name it.
 - NixOS modules, `nixos/module.nix`, for the coordinator on the edge and the
   agent on the hub. Settings: interface name, hub public key, listen addresses,
   the island subnet, the machines' addresses. The deployment's own
