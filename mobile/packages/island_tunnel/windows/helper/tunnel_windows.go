@@ -18,6 +18,9 @@ const (
 	filetimeEpoch = 116_444_736_000_000_000
 	filetimeTicks = 10_000_000
 	interfaceWait = 10 * time.Second
+
+	// What the kernel gives a WireGuard link on Linux; wireguard-nt leaves its own without a limit.
+	tunnelMTU = 1420
 )
 
 // The same GUID on every start, so Windows keeps one network profile and its firewall category for the island.
@@ -82,10 +85,22 @@ func (tunnel *ntTunnel) create() error {
 }
 
 func (tunnel *ntTunnel) configure(edge netip.AddrPort, previous, next *quick, endpoints []netip.AddrPort, fresh bool) error {
-	if err := tunnel.guardEdge(edge); err != nil {
-		return fmt.Errorf("the edge's packets cannot be filtered: %w", err)
-	}
-	if err := tunnel.setPeers(previous, next, endpoints); err != nil {
+	if tunnel.filter == nil || tunnel.edge != edge {
+		filter, err := filterEdge(uint64(tunnel.luid), edge)
+		if err != nil {
+			return fmt.Errorf("the edge's packets cannot be filtered: %w", err)
+		}
+		if err := tunnel.setPeers(previous, next, endpoints); err != nil {
+			return errors.Join(fmt.Errorf("the driver refused the configuration: %w", err), filter.Close())
+		}
+		old := tunnel.filter
+		tunnel.filter, tunnel.edge = filter, edge
+		if old != nil {
+			if err := old.Close(); err != nil {
+				return err
+			}
+		}
+	} else if err := tunnel.setPeers(previous, next, endpoints); err != nil {
 		return fmt.Errorf("the driver refused the configuration: %w", err)
 	}
 	if fresh {
@@ -121,13 +136,16 @@ func (tunnel *ntTunnel) bringUp() error {
 	}
 	late := time.After(interfaceWait)
 	for {
-		row, err := tunnel.luid.IPInterface(windows.AF_INET)
+		err := tunnel.setInterface(windows.AF_INET)
 		if err == nil {
-			row.RouterDiscoveryBehavior = winipcfg.RouterDiscoveryDisabled
-			row.DadTransmits = 0
-			row.ManagedAddressConfigurationSupported = false
-			row.OtherStatefulConfigurationSupported = false
-			return row.Set()
+			// Absent on a machine without IPv6.
+			if err := tunnel.setInterface(windows.AF_INET6); err != windows.ERROR_NOT_FOUND {
+				return err
+			}
+			return nil
+		}
+		if err != windows.ERROR_NOT_FOUND {
+			return err
 		}
 		select {
 		case <-appeared:
@@ -135,6 +153,20 @@ func (tunnel *ntTunnel) bringUp() error {
 			return fmt.Errorf("the adapter's interface does not appear: %w", err)
 		}
 	}
+}
+
+func (tunnel *ntTunnel) setInterface(family winipcfg.AddressFamily) error {
+	row, err := tunnel.luid.IPInterface(family)
+	if err != nil {
+		return err
+	}
+	row.NLMTU = tunnelMTU
+	row.ForwardingEnabled = false
+	row.RouterDiscoveryBehavior = winipcfg.RouterDiscoveryDisabled
+	row.DadTransmits = 0
+	row.ManagedAddressConfigurationSupported = false
+	row.OtherStatefulConfigurationSupported = false
+	return row.Set()
 }
 
 func (tunnel *ntTunnel) setPeers(previous, next *quick, endpoints []netip.AddrPort) error {
@@ -178,8 +210,12 @@ func (tunnel *ntTunnel) setPeers(previous, next *quick, endpoints []netip.AddrPo
 		}
 	}
 	var builder driver.ConfigBuilder
+	given := driver.InterfaceHasPrivateKey
+	if next.port != 0 {
+		given |= driver.InterfaceHasListenPort
+	}
 	builder.AppendInterface(&driver.Interface{
-		Flags:      driver.InterfaceHasPrivateKey | driver.InterfaceHasListenPort,
+		Flags:      given,
 		ListenPort: next.port,
 		PrivateKey: next.private,
 		PeerCount:  uint32(len(removed) + len(wanted)),
@@ -313,22 +349,15 @@ func (tunnel *ntTunnel) takeDown() error {
 	return err
 }
 
-func (tunnel *ntTunnel) guardEdge(edge netip.AddrPort) error {
-	if tunnel.filter != nil && tunnel.edge == edge {
-		return nil
-	}
+func filterEdge(luid uint64, edge netip.AddrPort) (*wf.Session, error) {
 	session, err := wf.New(&wf.Options{Name: "island", Description: "What the island's edge may send and be sent", Dynamic: true})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := installEdgeRules(session, uint64(tunnel.luid), edge); err != nil {
-		return errors.Join(err, session.Close())
+	if err := installEdgeRules(session, luid, edge); err != nil {
+		return nil, errors.Join(err, session.Close())
 	}
-	if tunnel.filter != nil {
-		err = tunnel.filter.Close()
-	}
-	tunnel.filter, tunnel.edge = session, edge
-	return err
+	return session, nil
 }
 
 func installEdgeRules(session *wf.Session, luid uint64, edge netip.AddrPort) error {

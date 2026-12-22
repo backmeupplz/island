@@ -624,6 +624,8 @@ WireGuard is reimplemented.
   says anything, so nothing else can stand in for the helper. The caller is
   whoever Windows says holds the other end (`ImpersonateNamedPipeClient`),
   and choices, secrets, logs and lock keys are kept for each user's SID.
+  Installing the helper so trusts everyone who signs in at the machine with
+  its tunnel and its DNS, as the group `island` is trusted on Linux.
 - **What it keeps** is in `Program Files\island\Data`, which SYSTEM alone
   may read: the files `island tunneld` keeps in `/var/lib/island-tunnel`.
 - **The tunnel** is the adapter `island`, which goes with the service when
@@ -648,9 +650,9 @@ WireGuard is reimplemented.
   guards the seeds as polkit does on Linux. The prompt has to run as the
   user, in their session, since Hello is enrolled there. So that no other
   program of theirs can answer for them, its process belongs to SYSTEM, runs
-  at high integrity and with the service's environment, and lets the user do
-  no more than see its name; its exit code is the answer. No Hello, or no
-  answer in five minutes, is a no.
+  at high integrity and with the service's environment, and lets the user
+  only ask what it is and how it was started; its exit code is the answer.
+  No Hello, or no answer in five minutes, is a no.
 - **Installing.** `nix build .#windows-helper` cross-compiles
   `island-helper.exe` and puts the prebuilt `wireguard.dll` beside it, pinned
   by hash: Windows loads only a driver Microsoft signed. `island-helper

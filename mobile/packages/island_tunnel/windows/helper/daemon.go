@@ -411,10 +411,6 @@ func (served *daemon) watch(connection io.ReadWriteCloser, asking caller) {
 func (served *daemon) woke(why string) {
 	served.journal(why + ": telling the app")
 	served.push("", "wake", nil)
-	served.changed()
-}
-
-func (served *daemon) changed() {
 	served.guard.Lock()
 	served.retry = time.Time{}
 	served.guard.Unlock()

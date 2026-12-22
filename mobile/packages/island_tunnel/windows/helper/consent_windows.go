@@ -17,9 +17,11 @@ const (
 	// What the prompt's process exits with, offset so that neither a crash nor a kill reads as a yes.
 	consentCode = 0x15A0
 
+	consentUnanswered = 7
+
 	// The prompt runs as the user, as Windows Hello is theirs, but their other programs may not touch it: SYSTEM owns the
-	// process, the owner's implied rights are taken away, and everyone else learns no more than its name.
-	consentAccess = "O:SYG:SYD:P(A;;GA;;;SY)(A;;0x1000;;;AU)(A;;0x0;;;OW)"
+	// process, and everyone else may ask only what it is and how it was started.
+	consentAccess = "O:SYG:SYD:P(A;;GA;;;SY)(A;;0x1000;;;AU)"
 	highIntegrity = "S-1-16-12288"
 )
 
@@ -30,6 +32,8 @@ var consentAnswers = map[uint32]string{
 	4: "Windows Hello is busy",
 	5: "Windows Hello did not recognise the owner",
 	6: "the owner did not confirm",
+
+	uint32(windows.WAIT_TIMEOUT): "the owner did not confirm in time",
 }
 
 func askOwner(asking caller, reason string) error {
@@ -115,8 +119,7 @@ func runConsent(token windows.Token, reason string) (uint32, error) {
 		return 0, err
 	}
 	if ended == uint32(windows.WAIT_TIMEOUT) {
-		windows.TerminateProcess(made.Process, consentCode+6)
-		return 0, fmt.Errorf("the owner did not confirm in time")
+		return consentCode + ended, windows.TerminateProcess(made.Process, 1)
 	}
 	var code uint32
 	err = windows.GetExitCodeProcess(made.Process, &code)
@@ -163,6 +166,9 @@ const (
 
 type object struct{ methods *[16]uintptr }
 
+// The pointers given are uintptrs by the time call has them, so without this the stack they point into could move.
+//
+//go:uintptrescapes
 func (each *object) call(method int, given ...uintptr) error {
 	code, _, _ := syscall.SyscallN(each.methods[method], append([]uintptr{uintptr(unsafe.Pointer(each))}, given...)...)
 	return result(code)
@@ -226,7 +232,7 @@ func consent(reason string) (uint32, error) {
 			return 0, err
 		}
 		if status == asyncCompleted {
-			var answer uint32
+			answer := uint32(consentUnanswered)
 			err := asked.call(methodAnswer, uintptr(unsafe.Pointer(&answer)))
 			return answer, err
 		}

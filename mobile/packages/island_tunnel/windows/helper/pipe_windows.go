@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	defaultPipe = `\\.\pipe\island\tunnel`
+	pipeName = `\\.\pipe\island\tunnel`
 	// SYSTEM serves; administrators and users at the machine read and write, but may not add an instance of their own
-	// (FILE_CREATE_PIPE_INSTANCE, 0x4) that would answer the app in the helper's place.
+	// (FILE_CREATE_PIPE_INSTANCE, 0x4) that would answer the app in the helper's place. GENERIC_WRITE asks for that right
+	// too, so a client opens the pipe for FILE_WRITE_DATA.
 	pipeAccess = "O:SYG:SYD:P(A;;GA;;;SY)(A;;0x12019b;;;BA)(A;;0x12019b;;;IU)"
 
 	busyWait  = 2 * time.Second

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -86,6 +88,25 @@ func (end farEnd) dialFrom(port uint16) func(context.Context, string, string) (n
 		to := netip.MustParseAddrPort(address)
 		return gonet.DialTCPWithBind(limited, inside, tcpip.FullAddress{NIC: 1, Port: port}, tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(to.Addr().AsSlice()), Port: to.Port()}, ipv4.ProtocolNumber)
 	}
+}
+
+// Whether a datagram sent to the end's address on this port gets there.
+func (end farEnd) hears(t *testing.T, address string, port int) bool {
+	t.Helper()
+	listener, err := end.ListenUDP(&net.UDPAddr{Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	sender, err := net.Dial("udp", net.JoinHostPort(address, strconv.Itoa(port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sender.Close()
+	sender.Write([]byte("island"))
+	listener.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = listener.ReadFrom(make([]byte, 16))
+	return err == nil
 }
 
 func acceptAll(listener net.Listener) {
@@ -173,6 +194,19 @@ func TestTheTunnelThroughWireGuardNT(t *testing.T) {
 	private, public := testKeyPair(t)
 	home, edge := newFarEnd(t, "10.77.0.1", public), newFarEnd(t, "10.77.0.3", public)
 	home.serve(t, 9000)
+	echoing, err := home.ListenTCP(&net.TCPAddr{Port: 9001})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			connection, err := echoing.Accept()
+			if err != nil {
+				return
+			}
+			go func() { io.Copy(connection, connection); connection.Close() }()
+		}
+	}()
 	home.answerNames(t, netip.MustParseAddr("10.77.0.42"))
 	coordinator := edge.serve(t, 7400)
 	edge.serve(t, 8080)
@@ -206,6 +240,9 @@ func TestTheTunnelThroughWireGuardNT(t *testing.T) {
 	if reaches(out, "10.77.0.3:8080") == nil {
 		t.Error("the edge's other port answers")
 	}
+	if !home.hears(t, "10.77.0.1", 7400) || edge.hears(t, "10.77.0.3", 7400) {
+		t.Error("a datagram reaches the edge, or none reaches home")
+	}
 	if err := reaches(home.DialContext, "10.77.0.10:9100"); err != nil {
 		t.Error("home does not reach the member:", err)
 	}
@@ -230,19 +267,26 @@ func TestTheTunnelThroughWireGuardNT(t *testing.T) {
 		return err
 	})
 
-	held, err := out(context.Background(), "tcp", "10.77.0.1:9000")
+	held, err := out(context.Background(), "tcp", "10.77.0.1:9001")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer held.Close()
+	held.SetDeadline(time.Now().Add(30 * time.Second))
 	third, _ := testKeyPair(t)
 	_, stranger := testKeyPair(t)
 	wider := config + "\n[Peer]\nPublicKey = " + stranger + "\nPresharedKey = " + third + "\nAllowedIPs = 10.77.0.11/32\n"
 	if _, err := served.apply(asking, wider, "10.77.0.3"); err != nil {
 		t.Fatal(err)
 	}
-	if said, err := io.ReadAll(held); err != nil || string(said) != "island" {
-		t.Errorf("a connection does not outlive an apply in place: %q, %v", said, err)
+	sent := bytes.Repeat([]byte("island"), 200_000)
+	go held.Write(sent)
+	echoed := make([]byte, len(sent))
+	if _, err := io.ReadFull(held, echoed); err != nil || !bytes.Equal(echoed, sent) {
+		t.Errorf("a connection does not outlive an apply in place: %v", err)
+	}
+	if row, err := through.luid.IPInterface(windows.AF_INET); err != nil || row.NLMTU != tunnelMTU {
+		t.Errorf("the tunnel's MTU is %d, %v", row.NLMTU, err)
 	}
 	if known, err := through.running(); err != nil || len(known) != 3 {
 		t.Errorf("the driver holds %v, %v", known, err)

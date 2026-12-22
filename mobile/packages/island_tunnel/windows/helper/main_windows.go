@@ -3,13 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"syscall"
-	"time"
 )
 
 const usage = `island-helper install     install the helper as a service, or replace the one installed, and start it
@@ -30,23 +27,13 @@ func main() {
 }
 
 func command(name string, arguments []string) error {
-	options := flag.NewFlagSet(name, flag.ExitOnError)
-	pipe := options.String("pipe", defaultPipe, "the helper's pipe")
 	switch name {
 	case "install":
 		return install()
 	case "uninstall":
 		return uninstall()
 	case "run":
-		kept, err := home()
-		if err != nil {
-			return err
-		}
-		network := options.String("interface", "island", "the WireGuard adapter the helper owns")
-		state := options.String("state", filepath.Join(kept, "Data"), "where the lock keys are kept, readable by SYSTEM alone")
-		forgetAfter := options.Duration("forget-after", 5*time.Minute, "how long without a word from the app before direct neighbours are dropped")
-		options.Parse(arguments)
-		return run(settings{*pipe, *network, *state, *forgetAfter})
+		return run()
 	case "consent":
 		if len(arguments) != 1 {
 			return fmt.Errorf("consent needs a reason")
@@ -61,21 +48,19 @@ func command(name string, arguments []string) error {
 		}
 		return err
 	case "call":
-		options.Parse(arguments)
 		body, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			return err
 		}
-		return ask(*pipe, body, false)
+		return ask(body, false)
 	case "watch":
-		options.Parse(arguments)
-		return ask(*pipe, []byte(`{"call":"watch"}`), true)
+		return ask([]byte(`{"call":"watch"}`), true)
 	}
 	return fmt.Errorf("no such command: %s\n%s", name, usage)
 }
 
-func ask(pipe string, body []byte, events bool) error {
-	connection, err := dial(pipe)
+func ask(body []byte, events bool) error {
+	connection, err := dial(pipeName)
 	if err != nil {
 		return err
 	}

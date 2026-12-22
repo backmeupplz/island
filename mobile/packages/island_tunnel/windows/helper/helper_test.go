@@ -414,6 +414,10 @@ func TestTheTunnelFollowsTheOwnersChoice(t *testing.T) {
 	each.expect(each.call(alice, fields{"call": "setWanted", "on": false}), "reply", "done")
 	each.expect(each.call(alice, fields{"call": "wanted"}), "on", false)
 	each.expect(each.call(bob, fields{"call": "wanted"}), "on", true)
+	if err := os.Mkdir(each.state.path("wanted", bob), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	each.expect(each.call(bob, applying), "started", false)
 	each.expect(each.call(alice, applying), "started", false)
 	if each.fake.up {
 		t.Error("the tunnel starts while island is off")

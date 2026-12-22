@@ -17,28 +17,23 @@ import (
 
 const (
 	serviceName  = "IslandTunnel"
+	networkName  = "island"
+	forgetAfter  = 5 * time.Minute
 	stopWait     = 20 * time.Second
 	stateAccess  = "D:P(A;OICI;FA;;;SY)"
 	resumedPower = 0x12
 	eventID      = 1
 )
 
-type settings struct {
-	pipe        string
-	network     string
-	state       string
-	forgetAfter time.Duration
-}
-
-func run(chosen settings) error {
+func run() error {
 	asService, err := svc.IsWindowsService()
 	if err != nil {
 		return err
 	}
 	if asService {
-		return svc.Run(serviceName, &service{chosen})
+		return svc.Run(serviceName, service{})
 	}
-	served, err := start(chosen, log.New(os.Stderr, "", 0).Print)
+	served, err := start(log.New(os.Stderr, "", 0).Print)
 	if err != nil {
 		return err
 	}
@@ -51,28 +46,33 @@ type running struct {
 	stop  func()
 }
 
-func start(chosen settings, journal func(...any)) (*running, error) {
-	if err := keepState(chosen.state); err != nil {
-		return nil, fmt.Errorf("the state directory cannot be kept: %w", err)
-	}
-	through := &ntTunnel{name: chosen.network}
+func start(journal func(...any)) (*running, error) {
+	through := &ntTunnel{name: networkName}
 	if err := through.resolve(nil); err != nil {
 		return nil, fmt.Errorf("DNS cannot be handed back to the network: %w", err)
 	}
-	served := newDaemon(through, &state{directory: chosen.state}, askOwner, func(text string) { journal(text) }, chosen.forgetAfter)
-	listener, err := listen(chosen.pipe, pipeAccess)
+	kept, err := home()
+	if err != nil {
+		return nil, err
+	}
+	kept = filepath.Join(kept, "Data")
+	if err := keepState(kept); err != nil {
+		return nil, fmt.Errorf("the state directory cannot be kept: %w", err)
+	}
+	served := newDaemon(through, &state{directory: kept}, askOwner, func(text string) { journal(text) }, forgetAfter)
+	listener, err := listen(pipeName, pipeAccess)
 	if err != nil {
 		return nil, err
 	}
 	stopped := make(chan struct{})
-	if err := served.watchNetwork(chosen.network, stopped); err != nil {
+	if err := served.watchNetwork(networkName, stopped); err != nil {
 		listener.Close()
 		return nil, err
 	}
 	ended := make(chan error, 1)
 	go served.monitor(stopped)
 	go func() { ended <- served.accept(listener) }()
-	served.journal("serving " + chosen.pipe)
+	served.journal("serving " + pipeName)
 	return &running{served, ended, func() {
 		close(stopped)
 		listener.Close()
@@ -95,16 +95,16 @@ func keepState(directory string) error {
 	return windows.SetNamedSecurityInfo(directory, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, access, nil)
 }
 
-type service struct{ chosen settings }
+type service struct{}
 
-func (each *service) Execute(_ []string, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status) (bool, uint32) {
+func (service) Execute(_ []string, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status) (bool, uint32) {
 	statuses <- svc.Status{State: svc.StartPending}
 	events, err := eventlog.Open(serviceName)
 	if err != nil {
 		return true, 1
 	}
 	defer events.Close()
-	served, err := start(each.chosen, func(said ...any) { events.Info(eventID, fmt.Sprint(said...)) })
+	served, err := start(func(said ...any) { events.Info(eventID, fmt.Sprint(said...)) })
 	if err != nil {
 		events.Error(eventID, err.Error())
 		return true, 2
@@ -154,6 +154,12 @@ func install() error {
 		return err
 	}
 	placed := filepath.Join(kept, "island-helper.exe")
+	files := map[string]string{program: placed, filepath.Join(filepath.Dir(program), "wireguard.dll"): filepath.Join(kept, "wireguard.dll")}
+	for from := range files {
+		if _, err := os.Stat(from); err != nil {
+			return err
+		}
+	}
 	existing, err := manager.OpenService(serviceName)
 	if err == nil {
 		defer existing.Close()
@@ -165,7 +171,7 @@ func install() error {
 		return err
 	}
 	if program != placed {
-		for from, to := range map[string]string{program: placed, filepath.Join(filepath.Dir(program), "wireguard.dll"): filepath.Join(kept, "wireguard.dll")} {
+		for from, to := range files {
 			if err := place(from, to); err != nil {
 				return err
 			}
@@ -244,5 +250,5 @@ func uninstall() error {
 	if err := stopService(existing); err != nil {
 		return err
 	}
-	return errors.Join(existing.Delete(), eventlog.Remove(serviceName))
+	return errors.Join((&ntTunnel{}).resolve(nil), existing.Delete(), eventlog.Remove(serviceName))
 }

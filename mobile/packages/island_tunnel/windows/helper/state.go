@@ -15,17 +15,26 @@ import (
 
 const logLimit = 1_000_000
 
+// Windows does not replace a file that is being read, so every read and write of one takes files.
 type state struct {
 	directory string
-	log       sync.Mutex
-	lock      sync.Mutex
+	files     sync.Mutex
+	making    sync.Mutex
 }
 
 func (kept *state) path(kind, user string) string {
 	return filepath.Join(kept.directory, kind+"-"+user)
 }
 
-func replace(path string, content []byte) error {
+func (kept *state) read(path string) ([]byte, error) {
+	kept.files.Lock()
+	defer kept.files.Unlock()
+	return os.ReadFile(path)
+}
+
+func (kept *state) replace(path string, content []byte) error {
+	kept.files.Lock()
+	defer kept.files.Unlock()
 	fresh := path + ".new"
 	file, err := os.OpenFile(fresh, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -50,7 +59,7 @@ func (kept *state) secretRead(user, key string) (fields, error) {
 	if err != nil {
 		return nil, err
 	}
-	stored, err := os.ReadFile(path)
+	stored, err := kept.read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return reply("kept", fields{"value": nil}), nil
 	}
@@ -65,7 +74,7 @@ func (kept *state) secretWrite(user, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), replace(path, []byte(value))); err != nil {
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), kept.replace(path, []byte(value))); err != nil {
 		return fmt.Errorf("the secret cannot be kept: %w", err)
 	}
 	return nil
@@ -76,6 +85,8 @@ func (kept *state) secretDelete(user, key string) error {
 	if err != nil {
 		return err
 	}
+	kept.files.Lock()
+	defer kept.files.Unlock()
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("the secret cannot be removed: %w", err)
 	}
@@ -83,7 +94,7 @@ func (kept *state) secretDelete(user, key string) error {
 }
 
 func (kept *state) lockKey(user string) (lockKey, error) {
-	seeds, err := os.ReadFile(kept.path("lock", user))
+	seeds, err := kept.read(kept.path("lock", user))
 	if errors.Is(err, fs.ErrNotExist) {
 		return lockKey{}, problem{noLock, "this device has no lock key"}
 	}
@@ -114,12 +125,12 @@ func (kept *state) lockPublic(user string) (fields, error) {
 }
 
 func (kept *state) lockCreate(user string) (fields, error) {
-	kept.lock.Lock()
-	defer kept.lock.Unlock()
+	kept.making.Lock()
+	defer kept.making.Unlock()
 	if _, err := kept.lockKey(user); missing(err) {
 		seeds := make([]byte, seedsLength)
 		rand.Read(seeds)
-		if err := replace(kept.path("lock", user), seeds); err != nil {
+		if err := kept.replace(kept.path("lock", user), seeds); err != nil {
 			return nil, problem{lockProblem, "the lock key could not be kept: " + err.Error()}
 		}
 	}
@@ -127,8 +138,12 @@ func (kept *state) lockCreate(user string) (fields, error) {
 }
 
 func (kept *state) wanted(user string) bool {
-	choice, err := os.ReadFile(kept.path("wanted", user))
-	return err != nil || string(choice) != "off"
+	choice, err := kept.read(kept.path("wanted", user))
+	if err != nil {
+		// Only a choice never made means on; one that cannot be read starts nothing.
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	return string(choice) != "off"
 }
 
 func (kept *state) setWanted(user string, on bool) error {
@@ -136,7 +151,7 @@ func (kept *state) setWanted(user string, on bool) error {
 	if on {
 		choice = "on"
 	}
-	return replace(kept.path("wanted", user), []byte(choice))
+	return kept.replace(kept.path("wanted", user), []byte(choice))
 }
 
 type entry struct {
@@ -158,8 +173,8 @@ func (each entry) line(now time.Time) string {
 func (kept *state) record(each entry) (string, error) {
 	line := each.line(time.Now())
 	path := kept.path("log", each.user)
-	kept.log.Lock()
-	defer kept.log.Unlock()
+	kept.files.Lock()
+	defer kept.files.Unlock()
 	if held, err := os.Stat(path); err == nil && held.Size() >= logLimit {
 		if err := os.Rename(path, path+".1"); err != nil {
 			return line, err
@@ -174,8 +189,8 @@ func (kept *state) record(each entry) (string, error) {
 }
 
 func (kept *state) readLog(user string) string {
-	kept.log.Lock()
-	defer kept.log.Unlock()
+	kept.files.Lock()
+	defer kept.files.Unlock()
 	path := kept.path("log", user)
 	older, _ := os.ReadFile(path + ".1")
 	newer, _ := os.ReadFile(path)

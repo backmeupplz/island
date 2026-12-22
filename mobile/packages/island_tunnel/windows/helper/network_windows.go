@@ -61,7 +61,15 @@ func (served *daemon) watchNetwork(own string, stopped <-chan struct{}) error {
 			case <-stopped:
 				return
 			}
+			changed := false
 			for settling := true; settling; {
+				// Read at every touch, so a network that goes and comes back within the burst has changed too.
+				facts, err := networkFacts(own)
+				if err != nil {
+					served.journal("the network cannot be read: " + err.Error())
+				} else if !slices.Equal(facts, known) {
+					known, changed = facts, true
+				}
 				select {
 				case <-touched:
 				case <-time.After(settleFor):
@@ -70,15 +78,10 @@ func (served *daemon) watchNetwork(own string, stopped <-chan struct{}) error {
 					return
 				}
 			}
-			facts, err := networkFacts(own)
-			switch {
-			case err != nil:
-				served.journal("the network cannot be read: " + err.Error())
-			case slices.Equal(facts, known):
-				served.changed()
-			default:
-				known = facts
+			if changed {
 				served.woke("the network changed")
+			} else {
+				served.nudge()
 			}
 		}
 	}()
