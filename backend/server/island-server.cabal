@@ -67,7 +67,6 @@ library
         Island.Server.Edge
         Island.Server.Enrol
         Island.Server.Env
-        Island.Server.Exits
         Island.Server.Fetch
         Island.Server.History
         Island.Server.Hub

@@ -8,22 +8,19 @@ import Control.Exception (IOException, try)
 import Control.Monad (when)
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.ProtoLens (decodeMessage)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Island.Core.Roster (Roster (..))
 import Island.Server.Answer (keepRollingBack)
-import Island.Server.Config (Agent (..), Exit (..), Machine (..))
+import Island.Server.Config (Agent (..), Machine (..), checkExits)
 import Island.Server.Delivery (delivery, watching)
 import Island.Server.Dial (keepDialling)
 import Island.Server.Directory (keepLearning, keepPublishing, signingKey)
 import Island.Server.Env (Clock (..), Journal (..), systemClock)
-import Island.Server.Exits (carriedExit, carryExit, checkExits, forwarding, keepForwarding)
 import Island.Server.History (keepHistory)
-import Island.Server.Hub (Hub (..), applyMembers, keepReadingDrain, openAuthority)
+import Island.Server.Hub (Hub (..), applyMembers, keepExit, keepReadingDrain, openAuthority)
 import Island.Server.Link (Link (..), keepRotating)
-import Island.Server.NetworkEvents (onNetworkEvents)
 import Island.Server.Pairs (loadKept, loadPending)
 import Island.Server.Roster (Verified (..), checkTrust, decodeSigned)
 import Island.Server.Sampler (keepSampling, newSampler, untilKeyed)
@@ -40,15 +37,9 @@ runAgent config journal unserialized = do
   -- Reconcile and the answers to offers change the same peers; one change at a time, so a restarted peer undoes no
   -- removal or route reconcile made between its read and its write.
   wg <- (`serialized` unserialized) <$> newMVar ()
-  either (\problem -> journal.write problem >> exitFailure) pure (checkTrust config.lockKeys config.recoveryKey config.rosterDigest)
-  either (\problem -> journal.write problem >> exitFailure) pure (checkExits (config.hubAddress : fmap (.address) config.machines) config.edge.address (fromMaybe [] config.exits))
+  either (\problem -> journal.write problem >> exitFailure) pure (checkTrust config.lockKeys config.recoveryKey config.rosterDigest >> checkExits (config.hubAddress : fmap (.address) config.machines) config.edge.address config.exits)
   stop <- stopSignal
   own <- untilKeyed journal wg config.interface
-  carryExit journal config
-  let exits = fromMaybe [] config.exits
-      refusedBy exit = [address | (name, address) <- Map.toList (fromMaybe Map.empty config.limited), name `notElem` fromMaybe [] exit.limited]
-  standing <- either (\problem -> journal.write problem >> exitFailure) pure (traverse (\exit -> forwarding config.interface (config.hubAddress, fromMaybe 24 config.prefix) config.pool (refusedBy exit) exit.resolver (exit.address == config.hubAddress) False) (carriedExit config.hubAddress exits))
-  keepForwarding journal standing
   stored <- try @IOException (ByteString.readFile (config.state </> "roster"))
   current <- newTVarIO (either (const Nothing) (either (const Nothing) decodeSigned . decodeMessage) stored)
   answered <- newTVarIO mempty
@@ -99,8 +90,7 @@ runAgent config journal unserialized = do
     , keepLearning hub
     , keepRollingBack hub
     , keepDialling hub
-    , -- The host set its interface up again, without the exit's prefixes and route.
-      onNetworkEvents journal (carryExit journal config)
+    , keepExit hub
     ]
 
 resumed :: Map.Map T.Text T.Text -> T.Text -> (T.Text, Integer, T.Text) -> Maybe (T.Text, Integer, T.Text)

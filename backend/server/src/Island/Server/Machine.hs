@@ -6,7 +6,7 @@ module Island.Server.Machine
 import Control.Concurrent (MVar, forkIO, newEmptyMVar, newMVar, readMVar, tryPutMVar)
 import Control.Concurrent.STM (atomically, newTVarIO, writeTVar)
 import Control.Exception (throwIO)
-import Control.Monad (void)
+import Control.Monad.Extra (eitherM, void, when)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (find, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -81,8 +81,9 @@ takePart journal serving stop network = do
           , tables
           }
   forget mesh
-  standing <- if serving.exit then Just <$> either (throwIO . userError . T.unpack) pure (forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) [] serving.resolver True True) else pure Nothing
-  keepForwarding journal standing
+  let offered = forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) serving.resolver
+  eitherM (throwIO . userError . T.unpack) pure (either (pure . Left) keepForwarding (if serving.exit then Just <$> offered else Right Nothing))
+  when serving.exit (journal.write "an exit: members' internet traffic leaves here")
   journal.write ("taking part in direct links as " <> address <> ", always reachable through the hub")
   local <- newEmptyMVar
   moved <- newIORef Nothing
@@ -102,6 +103,6 @@ takePart journal serving stop network = do
     , movedFrom tables.roster (encodeNetwork network) >>= \bytes -> writeIORef moved (Just bytes) >> void (tryPutMVar local ())
     ]
   forget mesh
-  keepForwarding journal Nothing
+  void (keepForwarding Nothing)
   journal.write "left direct links: every neighbour goes through the hub again"
   readIORef moved

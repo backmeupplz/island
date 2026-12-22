@@ -19,8 +19,7 @@ import Island.Core.Dump (Endpoint (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Island.Core.Roster (Admitted (..))
-import Island.Server.Config (Exit (..), Service (..))
-import Island.Server.Exits (carriedExit, checkExits)
+import Island.Server.Config (Exit (..), Service (..), carriedExit, checkExits)
 import Island.Server.Lock (lockKeyPair)
 import Island.Server.Neighbours (neighboursOf)
 import Island.Server.Sightings (Drained (..), Sighting (..), View (..), reachable, shownTo, sightingsOf, signView, verifyDirectory)
@@ -126,7 +125,7 @@ prop_the_hub_forwards_to_its_own_exit_or_else_the_first_machine = withTests 1 $ 
 
 prop_only_the_hub_and_its_machines_are_exits_never_the_edge :: Property
 prop_only_the_hub_and_its_machines_are_exits_never_the_edge = withTests 1 $ property do
-  let check address resolver = checkExits ["10.20.0.1", "10.20.0.2", "10.20.0.3"] "10.20.0.3" [Exit address "exit" resolver Nothing]
+  let check address resolver = checkExits ["10.20.0.1", "10.20.0.2", "10.20.0.3"] "10.20.0.3" (Just [Exit address "exit" resolver Nothing])
   check "10.20.0.1" Nothing === Right ()
   check "10.20.0.2" (Just "192.168.1.5") === Right ()
   assert (isLeft (check "10.20.0.3" Nothing))
