@@ -85,7 +85,7 @@ applyQuick interface edge previous quick = try do
       keys = Set.fromList (fmap (.publicKey) wanted)
       stale = [(peerUpdate old.publicKey){remove = True} | old <- existing.peers, Set.notMember old.publicKey keys]
       moved = [(peerUpdate update.publicKey){remove = True} | isJust previous, update <- wanted, Set.member update.publicKey known, isJust update.endpoint]
-  kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = fromIntegral <$> quick.listenPort, peers = stale <> moved <> wanted})
+  kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = fromIntegral <$> quick.listenPort, mark = Nothing, peers = stale <> moved <> wanted})
   held <- addressesOn index <$> routed dumpAddressKind dumpFlags dumpRequest
   for_ addresses (routed addressKind (ackFlag .|. createFlag .|. replaceFlag) . newAddress index)
   for_ held \entry -> unless (entry `elem` addresses) (void (routed deleteAddressKind ackFlag (newAddress index entry)))

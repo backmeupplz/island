@@ -64,6 +64,18 @@ prop_a_rule_reads_back_as_the_kernel_lists_it = property do
         <$> Gen.word32 Range.linearBounded
         <*> Gen.choice [genNetwork, pure everywhere, Gen.element [Allowed{address = V6 (ByteString.replicate 16 0), prefix = 0}, Allowed{address = V6 (ByteString.pack (0xfe : 0x80 : replicate 14 0)), prefix = 10}]]
         <*> Gen.maybe (Gen.element ["island", "eth0"])
-        <*> Gen.word32 Range.linearBounded
+        <*> Gen.maybe (Gen.word32 Range.linearBounded)
+        <*> Gen.maybe (Gen.word32 Range.linearBounded)
         <*> Gen.maybe (Gen.word32 (Range.linear 0 128))
   decodeRule (rule each) === Just each
+
+prop_only_what_is_left_out_goes_around_the_exit :: Property
+prop_only_what_is_left_out_goes_around_the_exit = property do
+  holes <- forAll (Gen.list (Range.linear 0 6) genNetwork)
+  local <- forAll Gen.bool
+  let outside = holes <> [range | local, range <- networkRanges]
+      around = [each.bound | each <- insideRules 7410 (foldMap (`without` outside) [everywhere, everywhereV6]), each.from == Just 254]
+  address <- forAll (Gen.choice [genAddress, V6 <$> Gen.bytes (Range.singleton 16), Gen.element [V6 (ByteString.pack (first : 0x80 : replicate 14 1)) | first <- [0xfc, 0xfe, 0xff, 0x20]]])
+  any (`within` address) around === any (`within` address) outside
+  -- Without a word on IPv6, all of it is unreachable.
+  [each.bound | each <- insideRules 7410 [everywhere], each.from == Just 254] === []

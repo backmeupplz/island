@@ -18,7 +18,7 @@ import Data.Word (Word16, Word32)
 import Island.Core.Dump (parseEndpoint)
 import Island.Core.Netlink (NetlinkError (..), ackFlag, createFlag, exclusiveFlags, replaceFlag)
 import Island.Core.Route (addressKind, linkKind, linkUp, newAddress, newLink, replaceRoute, routeKind)
-import Island.Core.WireGuard (Allowed (..), DeviceReport (..), DeviceUpdate (..), PeerReport (..), PeerUpdate (..))
+import Island.Core.WireGuard (Allowed (..), DeviceReport (..), DeviceUpdate (..), PeerReport (..), PeerUpdate (..), deviceUpdate)
 import Island.Server.Config (Tunnel (..), TunnelPeer (..))
 import Island.Server.Kernel (decodeKey, deviceOf, parseIp, resolveDestination, updateDevice)
 import Island.Server.Netlink (exchange, routeFamily, withChannel)
@@ -77,7 +77,7 @@ bringUp interface tunnel = try do
   when (isNothing present) (linked linkKind exclusiveFlags (newLink interface))
   index <- indexOf interface
   privateKey <- keyFrom tunnel.privateKeyFile
-  kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = Just (fromIntegral tunnel.listenPort), peers = []})
+  kernel (updateDevice DeviceUpdate{interface, privateKey = Just privateKey, listenPort = Just (fromIntegral tunnel.listenPort), mark = Nothing, peers = []})
   own <- prefixed tunnel.address tunnel.prefix
   linked addressKind (createFlag .|. replaceFlag) (newAddress index own)
   linked linkKind 0 (linkUp index)
@@ -85,7 +85,7 @@ bringUp interface tunnel = try do
   let known = Set.fromList (fmap (.publicKey) existing.peers)
   declared <- traverse peerOf tunnel.peers
   let wanted = [peer | peer <- declared, Set.notMember peer.publicKey known]
-  unless (null wanted) (kernel (updateDevice DeviceUpdate{interface, privateKey = Nothing, listenPort = Nothing, peers = wanted}))
+  unless (null wanted) (kernel (updateDevice (deviceUpdate interface wanted)))
  where
   peerOf peer = do
     publicKey <- refusing (NotAnEndpoint peer.publicKey) (decodeKey peer.publicKey)

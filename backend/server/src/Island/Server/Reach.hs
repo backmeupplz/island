@@ -73,6 +73,7 @@ locate mesh signed = do
         atomically do
           writeTVar mesh.tables.candidates (remembered (not . null) before listed)
           writeTVar mesh.tables.observed observed
+          writeTVar mesh.tables.exits (directory ^. #exits)
           writeTVar mesh.tables.starts (remembered (not . ByteString.null) began starts)
           modifyTVar' mesh.tables.restarts (Set.union (Set.fromList (filter (offers mesh) (again <> met))))
           modifyTVar' mesh.tables.trials (`Map.withoutKeys` Set.fromList moved)

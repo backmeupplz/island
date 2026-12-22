@@ -27,10 +27,12 @@ module Island.Core.Route
 
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
+import Data.Bits ((.&.))
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either.Extra (eitherToMaybe)
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
@@ -93,7 +95,10 @@ data Rule = Rule
   -- ^ The destinations it takes, a network of length 0 for its whole family.
   , arriving :: Maybe T.Text
   -- ^ Only packets that arrive on this interface.
-  , from :: Word32
+  , unmarked :: Maybe Word32
+  -- ^ Only packets without this mark.
+  , from :: Maybe Word32
+  -- ^ Without a table its packets are unreachable.
   , suppressed :: Maybe Word32
   -- ^ Ignores the table's routes with a prefix this long or shorter: 0 leaves its default route out.
   }
@@ -101,11 +106,13 @@ data Rule = Rule
 
 rule :: Rule -> ByteString.ByteString
 rule each =
-  build (family each.bound.address <> Builder.word8 each.bound.prefix <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 1 <> Builder.word32LE 0)
+  build (family each.bound.address <> Builder.word8 each.bound.prefix <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 0 <> Builder.word8 (if isJust each.from then 1 else 7) <> Builder.word32LE (if isJust each.unmarked then 2 else 0))
     <> encodeAttributes
       ( [bytesAttribute 1 (ipBytes (subnetOf each.bound).address) | each.bound.prefix > 0]
           <> foldMap (pure . stringAttribute 3) each.arriving
-          <> [word32Attribute 6 each.priority, word32Attribute 15 each.from]
+          <> [word32Attribute 6 each.priority]
+          <> foldMap (\mark -> [word32Attribute 10 mark, word32Attribute 16 maxBound]) each.unmarked
+          <> foldMap (pure . word32Attribute 15) each.from
           <> foldMap (pure . word32Attribute 14) each.suppressed
       )
 
@@ -119,13 +126,13 @@ decodeRule bytes
           size = if ByteString.index bytes 0 == 10 then 16 else 4
       address <- ipFromBytes (maybe (ByteString.replicate size 0) (.payload) (lookupAttribute 1 attributes))
       priority <- number 6
-      from <- number 15
       pure
         Rule
           { priority
           , bound = Allowed{address, prefix = ByteString.index bytes 1}
           , arriving = TE.decodeUtf8Lenient . ByteString.takeWhile (/= 0) . (.payload) <$> lookupAttribute 3 attributes
-          , from
+          , unmarked = if ByteString.index bytes 8 .&. 2 /= 0 then number 10 else Nothing
+          , from = if ByteString.index bytes 7 == 1 then number 15 else Nothing
           , suppressed = mfilter (/= maxBound) (number 14)
           }
 

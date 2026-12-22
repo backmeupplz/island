@@ -67,6 +67,8 @@ data DeviceUpdate = DeviceUpdate
   { interface :: T.Text
   , privateKey :: Maybe ByteString.ByteString
   , listenPort :: Maybe Word16
+  , mark :: Maybe Word32
+  -- ^ The mark on every packet WireGuard itself sends, by which a routing rule tells them apart.
   , peers :: [PeerUpdate]
   }
   deriving stock (Eq, Show)
@@ -116,7 +118,7 @@ restartedPeer peer presharedKey =
   ]
 
 deviceUpdate :: T.Text -> [PeerUpdate] -> DeviceUpdate
-deviceUpdate interface peers = DeviceUpdate{interface, privateKey = Nothing, listenPort = Nothing, peers}
+deviceUpdate interface peers = DeviceUpdate{interface, privateKey = Nothing, listenPort = Nothing, mark = Nothing, peers}
 
 build :: Builder.Builder -> ByteString.ByteString
 build = Lazy.toStrict . Builder.toLazyByteString
@@ -178,6 +180,7 @@ setDevice update =
         [stringAttribute 2 update.interface]
           <> foldMap (pure . bytesAttribute 3) update.privateKey
           <> foldMap (pure . word16Attribute 6) update.listenPort
+          <> foldMap (pure . word32Attribute 7) update.mark
           <> [nestedAttribute 8 (fmap peerAttribute update.peers) | not (null update.peers)]
     }
 

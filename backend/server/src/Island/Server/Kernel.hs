@@ -6,26 +6,34 @@ module Island.Server.Kernel
   , encodeKey
   , resolveDestination
   , parseIp
+  , addressesOf
   , localAddresses
+  , carryInternet
+  , keepInside
+  , letOut
+  , keepRules
+  , defaultRoute
   ) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (void, (>=>))
 import Data.Bifunctor (first)
-import Data.Bits (shift)
+import Data.Bits (shift, (.|.))
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Base64 qualified as Base64
-import Data.Foldable (find)
+import Data.Foldable (find, fold)
 import Data.Functor ((<&>))
+import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Word (Word16)
+import Data.Word (Word16, Word32)
 import Island.Core.Address (Address (..), parseAddress)
 import Island.Core.Dump (Endpoint (..), PeerState (..))
-import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, decodeGeneric, dumpFlags, encodeGeneric)
+import Island.Core.Exit (insideRules)
+import Island.Core.Netlink (Message (..), NetlinkError (..), ackFlag, createFlag, decodeGeneric, dumpFlags, encodeGeneric, exclusiveFlags, replaceFlag)
 import Island.Core.Peers (Wanted (..))
-import Island.Core.Route (decodeAddress, dumpAddressKind, dumpRequest)
+import Island.Core.Route (Rule (..), decodeAddress, decodeRule, deleteRuleKind, dumpAddressKind, dumpRequest, dumpRuleKind, routeKind, rule, ruleKind, tableRoute)
 import Island.Core.WireGuard
 import Island.Server.Netlink (Channel, exchange, genericFamily, resolveFamily, routeFamily, withChannel)
 import Island.Server.Wg (Wg (..), WgError (..))
@@ -61,6 +69,10 @@ parseIp text =
   try @IOException (getAddrInfo (Just defaultHints{addrFlags = [AI_NUMERICHOST], addrSocketType = Datagram}) (Just (T.unpack text)) Nothing) <&> \case
     Right (found : _) -> fst <$> fromSocket found.addrAddress
     _ -> Nothing
+
+-- | Every address of a host, IPv4 first; one that does not resolve is an error.
+addressesOf :: T.Text -> IO [IpAddress]
+addressesOf host = (\found -> sort [address | info <- found, Just (address, _) <- [fromSocket info.addrAddress]]) <$> getAddrInfo (Just defaultHints{addrSocketType = Datagram}) (Just (T.unpack host)) Nothing
 
 resolveDestination :: Endpoint -> IO (Either NetlinkError Destination)
 resolveDestination endpoint =
@@ -106,6 +118,7 @@ netlinkWg =
               [] -> updateDevice (deviceUpdate interface [change decoded (Just secret) Nothing Nothing Nothing])
     , setRoute = \interface key address -> kernel (updating interface (change <$> decodeKey key <*> pure Nothing <*> pure Nothing <*> pure Nothing <*> fmap (Just . pure) (islandAddress address)))
     , clearRoute = \interface key -> kernel (updating interface (change <$> decodeKey key <*> pure Nothing <*> pure Nothing <*> pure Nothing <*> pure (Just [])))
+    , carry = \interface taken internet -> kernel . carryInternet interface taken internet
     , setEndpoint = \interface key endpoint keepalive -> kernel do
         resolved <- resolveDestination endpoint
         updating interface (change <$> decodeKey key <*> pure Nothing <*> fmap Just resolved <*> pure (fromIntegral <$> keepalive) <*> pure Nothing)
@@ -130,3 +143,56 @@ netlinkWg =
       , endpoint = (\at -> Endpoint{host = renderIp at.address, port = at.port}) <$> peer.endpoint
       , latestHandshake = peer.handshake
       }
+
+{- | Allows these prefixes to one peer, or to none, and takes from every peer what the predicate names; what else each is
+allowed stays.
+-}
+carryInternet :: T.Text -> (Allowed -> Bool) -> [Allowed] -> Maybe T.Text -> IO (Either NetlinkError ())
+carryInternet interface taken internet carrier =
+  deviceOf interface >>= \case
+    Left failure -> pure (Left failure)
+    Right device -> case foldMap changed device.peers of
+      [] -> pure (Right ())
+      peers -> updateDevice (deviceUpdate interface peers)
+ where
+  changed peer =
+    let wanted = filter (not . taken) peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
+     in [change peer.publicKey Nothing Nothing Nothing (Just wanted) | any (`notElem` wanted) peer.allowed || any (`notElem` peer.allowed) wanted]
+
+{- | Sends everything this host says, but what these prefixes leave out and WireGuard's own packets, into the interface, or
+nowhere when there is no such interface.
+-}
+keepInside :: T.Text -> [Allowed] -> IO (Either NetlinkError ())
+keepInside interface inside = do
+  index <- ifNameToIndex (T.unpack interface)
+  marked <- traverse (const (updateDevice (deviceUpdate interface []){mark = Just insideTable})) index
+  routed <- traverse (defaultRoute insideTable . fromIntegral) index
+  ruled <- keepRules insideTable (insideRules insideTable inside)
+  pure (sequence_ marked *> sequence_ routed *> void ruled)
+
+-- | Undoes keepInside, and says whether there was anything to undo. The mark stays: without the rules nothing reads it.
+letOut :: IO (Either NetlinkError Bool)
+letOut = keepRules insideTable []
+
+-- | The mark, the table and the first of the rules' priorities that keep a device's internet inside the island.
+insideTable :: Word32
+insideTable = 7410
+
+{- | Leaves these rules, and no others, among the ten priorities from this one on, and says whether it found any there. The
+new ones go in before the old ones go, and those in place are never lifted.
+-}
+keepRules :: Word32 -> [Rule] -> IO (Either NetlinkError Bool)
+keepRules lowest wanted = withChannel routeFamily \channel ->
+  exchange channel dumpRuleKind dumpFlags dumpRequest >>= \case
+    Left failure -> pure (Left failure)
+    Right listed -> do
+      let held = [each | message <- listed, Just each <- [decodeRule message.payload], each.priority >= lowest, each.priority < lowest + 10]
+      (not (null held) <$)
+        . sequence_
+        <$> traverse
+          (\(kind, flags, each) -> void <$> exchange channel kind (ackFlag .|. flags) (rule each))
+          ([(ruleKind, exclusiveFlags, each) | each <- wanted, each `notElem` held] <> [(deleteRuleKind, 0, each) | each <- held, each `notElem` wanted])
+
+-- | The table's one route: everything out of this interface.
+defaultRoute :: Word32 -> Word32 -> IO (Either NetlinkError ())
+defaultRoute table index = withChannel routeFamily \channel -> void <$> exchange channel routeKind (ackFlag .|. createFlag .|. replaceFlag) (tableRoute table index)

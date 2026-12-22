@@ -4,7 +4,10 @@ module Island.Core.Exit
   , forwardingBatch
   , everywhere
   , without
+  , everywhereV6
   , internetBut
+  , networkRanges
+  , insideRules
   , sharedRanges
   ) where
 
@@ -16,6 +19,7 @@ import Island.Core.Address (Address (..), Pool (..))
 import Island.Core.Candidate (within)
 import Island.Core.Netlink (Attribute, Message)
 import Island.Core.Nftables
+import Island.Core.Route (Rule (..))
 import Island.Core.WireGuard (Allowed (..), IpAddress (..), ipBytes, subnetOf)
 
 {- | What a host does with the internet traffic members send it: nothing here applies to a packet for the island itself,
@@ -65,6 +69,34 @@ sharedRanges = [v4 [10, 0, 0, 0] 8, v4 [100, 64, 0, 0] 10, v4 [169, 254, 0, 0] 1
  where
   v4 bytes prefix = Allowed{address = V4 (ByteString.pack bytes), prefix}
 
+{- | What the network a device is on may keep for itself when its owner allows that: the private, link-local and multicast
+ranges of both families. Never a public range, whatever the network calls its own.
+-}
+networkRanges :: [Allowed]
+networkRanges =
+  [range | range <- sharedRanges, range.address /= V4 (ByteString.pack [100, 64, 0, 0])]
+    <> [ Allowed{address = V4 (ByteString.pack [224, 0, 0, 0]), prefix = 4}
+       , v6 [0xfc] 7
+       , v6 [0xfe, 0x80] 10
+       , v6 [0xff] 8
+       ]
+ where
+  v6 bytes prefix = Allowed{address = V6 (ByteString.pack (take 16 (bytes <> repeat 0))), prefix}
+
+{- | The rules that send everything a host says, but what these prefixes leave out and the packets WireGuard marks, to the
+table of this number, and make it unreachable when the table has no way for it. The table carries IPv4 alone; IPv6 goes
+nowhere, and none of it is left out unless some prefix is IPv6.
+-}
+insideRules :: Word32 -> [Allowed] -> [Rule]
+insideRules table carried =
+  [Rule{priority = table, bound, arriving = Nothing, unmarked = Nothing, from = Just 254, suppressed = Nothing} | bound <- internetBut carried <> outsideV6]
+    <> [Rule{priority = table + 1, bound = everywhere, arriving = Nothing, unmarked = Just table, from = Just table, suppressed = Nothing}]
+    <> [Rule{priority = table + 2, bound, arriving = Nothing, unmarked = Just table, from = Nothing, suppressed = Nothing} | bound <- [everywhere, everywhereV6]]
+ where
+  outsideV6 = case [prefix | prefix@Allowed{address = V6 _} <- carried] of
+    [] -> []
+    prefixes -> without everywhereV6 prefixes
+
 -- | The fewest prefixes that cover the whole of IPv4 but these.
 internetBut :: [Allowed] -> [Allowed]
 internetBut = without everywhere
@@ -72,6 +104,10 @@ internetBut = without everywhere
 -- | All of IPv4.
 everywhere :: Allowed
 everywhere = Allowed{address = V4 (ByteString.replicate 4 0), prefix = 0}
+
+-- | All of IPv6.
+everywhereV6 :: Allowed
+everywhereV6 = Allowed{address = V6 (ByteString.replicate 16 0), prefix = 0}
 
 -- | The fewest prefixes that cover a network but these.
 without :: Allowed -> [Allowed] -> [Allowed]

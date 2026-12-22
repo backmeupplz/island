@@ -8,16 +8,18 @@ module Island.Server.Member
 import Control.Concurrent (newMVar, threadDelay)
 import Control.Concurrent.Async (mapConcurrently_, race)
 import Control.Concurrent.STM (atomically, check, newTVarIO, readTVar, writeTVar)
-import Control.Exception (throwIO)
+import Control.Exception (IOException, catch, throwIO)
 import Control.Monad (forever, when)
 import Data.ByteString qualified as ByteString
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text qualified as T
 import Island.Core.Candidate (islandWith)
+import Island.Core.WireGuard (renderIp)
 import Island.Server.Catchup (movedFrom)
 import Island.Server.Config (Trusting (..), readConfig)
 import Island.Server.Env (Journal (..), systemClock)
-import Island.Server.Kernel (netlinkWg)
+import Island.Server.Kernel (addressesOf, netlinkWg)
 import Island.Server.Link (Enrolling (..), Link (..), keepRotating, rejoinEdge)
 import Island.Server.Lock (LockPublic (..))
 import Island.Server.MachineEvents (keepRoutingWith, watchDirectory)
@@ -25,6 +27,7 @@ import Island.Server.MemberEvents (keepPairedWithHub, watchMembers)
 import Island.Server.Neighbours (Mesh (..), Tables (..), newTables, pairNeighbours, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
 import Island.Server.NetworkEvents (onNetworkEvents, onResume)
+import Island.Server.Outward (Choice (..), endOutward, outward)
 import Island.Server.Reach (choose, route)
 import Island.Server.Roster (checkTrust)
 import Island.Server.Sampler (keepSampling, listen, newSampler)
@@ -51,6 +54,7 @@ data Following = Following
   , interface :: T.Text
   , edgeBase :: T.Text
   , every :: Int
+  , exit :: Maybe Choice
   }
 
 data Pinned = Pinned
@@ -110,8 +114,10 @@ followOnce journal Following{..} = do
   kernel <- (`serialized` netlinkWg) <$> newMVar ()
   issued <- newMVar 0
   tables <- newTables
+  -- With an exit on, names resolve inside the island, so the edge's public address is learned before that.
+  edge <- if isJust exit then foldMap (addressesOf . fst) enrolAt `catch` (\(failure :: IOException) -> [] <$ journal.write ("the edge's address was not found, so it is rejoined through the exit alone: " <> T.pack (show failure))) else pure []
   let remote = Remote{host, port, base = edgeBase, edgeward}
-      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{host = at, port = on, own, issued}) <$> enrolAt}
+      link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{host = maybe at renderIp (listToMaybe edge), port = on, own, issued}) <$> enrolAt}
       trust = trustOf trusting
       hub = (trusting.hubAddress, trusting.deliverPort)
       mesh = Mesh{journal, wg = kernel, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}
@@ -130,6 +136,7 @@ followOnce journal Following{..} = do
   let event = atomically (writeTVar changed True >> writeTVar membersAgain True >> writeTVar hubAgain True >> writeTVar news True)
       -- What woke the pass could make a failed pairing succeed, so it is tried now rather than at its backstop.
       retried hopeful = when hopeful (atomically (writeTVar tables.failures Map.empty))
+  leave <- maybe (pure () <$ endOutward mesh) (outward mesh edge) exit
   rejoinEdge journal kernel link
   either Just (const Nothing)
     <$> race
@@ -145,7 +152,7 @@ followOnce journal Following{..} = do
           , -- News wakes both loops below. Pairing calls the neighbour or the edge, so it runs apart from routing,
             -- which reads only local state and must follow a handshake at once.
             forever (atomically (readTVar news >>= check >> writeTVar news False >> writeTVar routeNews True >> writeTVar pairNews True))
-          , keepRoutingWith mesh (const (route mesh >> choose mesh >> rollBack mesh)) routing routeNews
+          , keepRoutingWith mesh (const (route mesh >> leave >> choose mesh >> rollBack mesh)) routing routeNews
           , keepRoutingWith mesh (\hopeful -> retried hopeful >> pairNeighbours mesh) pairing pairNews
           , keepPairedWithHub mesh signing every sampler hubAgain
           ]

@@ -89,6 +89,8 @@ data Tables = Tables
   , keying :: TMVar ()
   -- ^ Held while a new key is adopted or a pending one rolled back, so neither undoes the other.
   , hubAt :: TVar (Maybe Endpoint)
+  , exits :: TVar [Wire.Exit]
+  -- ^ The exits home offers this member.
   }
 
 newTables :: IO Tables
@@ -113,6 +115,7 @@ newTables =
     <*> newTVarIO Set.empty
     <*> newTMVarIO ()
     <*> newTVarIO Nothing
+    <*> newTVarIO []
 
 neighbours :: Mesh -> IO (Map.Map T.Text T.Text)
 neighbours mesh = do
@@ -334,7 +337,8 @@ changedBy tables handled = do
     left <- readTVar tables.left
     taken <- readTVar tables.taking
     routed <- readTVar tables.routed
-    pure (roster, pairs, endpoints, candidates, seen, (starts, pending, confirmed, restarts, left), (taken, routed))
+    exits <- readTVar tables.exits
+    pure (roster, pairs, endpoints, candidates, seen, (starts, pending, confirmed, restarts, left), (taken, routed, exits))
 
 keyed :: Mesh -> IO a -> IO a
 keyed mesh = bracket_ (atomically (takeTMVar mesh.tables.keying)) (atomically (putTMVar mesh.tables.keying ()))

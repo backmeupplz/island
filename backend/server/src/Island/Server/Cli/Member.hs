@@ -14,6 +14,7 @@ import Island.Server.Machine (Serving (..), serveMachine)
 import Island.Server.Member (Flags (..), Following (..), Pins (..), follow)
 import Island.Server.NetworkChange (NetworkChange (..), Step (..), networkChange)
 import Island.Server.Offline (Change (..), Offline (..), offline, signerOption)
+import Island.Server.Outward (Choice (..))
 import Options.Applicative
 
 data Command
@@ -100,6 +101,11 @@ commands =
         <*> strOption (long "interface")
         <*> strOption (long "edge-base")
         <*> option auto (long "rotate-every" <> value 120)
+        <*> optional
+          ( Choice
+              <$> strOption (long "exit" <> help "Send this device's internet traffic, and its name lookups, out through the exit of this name or island address. While it does not answer there is no internet, also after this command stops, until it runs again without --exit. A machine reached from outside its own network is not reachable that way meanwhile")
+              <*> switch (long "lan" <> help "With --exit: leave this network's private, link-local and multicast addresses reachable")
+          )
 
 run :: Command -> IO ()
 run = \case
