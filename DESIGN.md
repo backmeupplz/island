@@ -145,6 +145,25 @@ coming alive, with one logged backstop a minute later. It reads the roster
 when the directory's version is newer. A member asleep for longer than the
 edge's ten-minute backstop is whole within 5 s of waking (the VM test).
 
+With `--exit <name or address>` it sends the device's internet out through an
+exit home offers, and `--lan` leaves the network's private, link-local and
+multicast ranges reachable. Before anything else it puts routing rules in
+place, at priority 7410 in both families: what stays outside (the edge's
+public address, and those ranges with `--lan`) keeps the main table, every
+other packet but WireGuard's own, told apart by its mark, goes to table 7410,
+whose one route is the island's interface, and what that table cannot carry,
+all other IPv6 among it, is unreachable. Each routing pass checks the rules,
+allows the internet to the one peer that carries the exit then (the exit on
+a fresh direct link, otherwise the hub when it forwards to it) and takes it
+from every other. With no such peer packets reach the interface and go
+nowhere, and the log says why. Names go to the exit's resolver, or the hub's,
+through systemd-resolved where it runs. The rules outlive the command, so a
+stop or a crash opens nothing: starting it again without `--exit` takes them
+away, as a reboot does. While they stand, the interface's peers are allowed
+island addresses and the exit's alone. A distribution whose reverse-path
+filter is strict (`rp_filter = 1`) drops WireGuard's own answers under these
+rules; it has to be loose (2).
+
 ## Machines and limited members here
 
 A machine opts in to direct links with `services.island.machine` (`island
@@ -874,6 +893,13 @@ apps not allowed, or OpenSSH not installed.
   its resolver and nothing else on its network, the hub drops a limited
   member the exit does not name, and with the exit stopped the member's
   request gets no answer instead of another way out.
+  A device on the exit's own network cannot reach a member through it. The
+  member then chooses the exit with `island follow --exit`: its internet,
+  its names and the exit's resolver go through the hub, then straight once
+  the two link directly, with the hub cut off; its own network answers only
+  with `--lan`, and IPv6 never goes around. An exit that falls silent, a
+  stopped command and an exit nobody offers each leave no internet, and
+  starting without `--exit` gives back the device's own.
 - **Dart, the chain:** a fresh device whose pins predate a change to the
   lock keys refuses the roster that admits it when heard alone, and is
   approved once it hears the chain from its pins.
