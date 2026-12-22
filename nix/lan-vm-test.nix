@@ -674,7 +674,7 @@ let
 
     with subtest("a member that chooses the exit sends its internet and its names there, and nothing to its own network"):
         choose("--exit home")
-        assert delta.wait_until_succeeds(seen_as, timeout=60) == "203.0.113.9"
+        delta.wait_until_succeeds(f"{seen_as} | grep -qx 203.0.113.9", timeout=60)
         delta.fail(here)
         delta.fail(six)
         delta.wait_until_succeeds("resolvectl dns island | grep -qF 192.168.7.22 && resolvectl domain island | grep -qF '~.'", timeout=30)
@@ -704,12 +704,12 @@ let
         delta.fail(seen_as)
         server.succeed(f"iptables -D {silent}")
         choose("--exit elsewhere")
-        delta.wait_until_succeeds("journalctl -u island-follow | grep -q 'the hub offers no exit elsewhere'", timeout=30)
+        delta.wait_until_succeeds("journalctl -u island-follow | grep -q 'the hub has offered no exit elsewhere'", timeout=30)
         delta.fail(seen_as)
 
     with subtest("without an exit everything goes out of its own network again"):
         choose("")
-        assert delta.wait_until_succeeds(seen_as, timeout=30) == "203.0.113.10"
+        delta.wait_until_succeeds(f"{seen_as} | grep -qx 203.0.113.10", timeout=30)
         delta.succeed(here)
         delta.succeed(six)
         delta.wait_until_succeeds("ping -c1 -W1 10.20.0.1", timeout=60)
