@@ -87,6 +87,9 @@ abstract class Plan with _$Plan {
     @Default(IListConst<Served>([])) IList<Served> services,
     IList<OfferedExit>? exits,
     ChosenExit? exit,
+
+    /// Each machine's key by its address, as the network descriptor pins them.
+    @Default(IMapConst<String, String>({})) IMap<String, String> machineKeys,
     String? hubName,
     @Default(ISetConst<String>({})) ISet<String> listed,
     @Default(false) bool listedFresh,
@@ -315,14 +318,10 @@ abstract class Plan with _$Plan {
     if (!hubFresh) {
       return "home does not answer. $_exitWaits";
     }
-    // Home lists a machine only while it hears it.
-    return exits == null ||
-            offered.address == dns ||
-            neighbours.any(
-              (fellow) =>
-                  fellow.address == offered.address &&
-                  (homeHeard[fellow.publicKey] ?? 0).fresh,
-            )
+    // When home heard each machine reaches a limited member too, whose
+    // neighbours never hold one.
+    final key = machineKeys[offered.address];
+    return offered.address == dns || key == null || (homeHeard[key] ?? 0).fresh
         ? null
         : "$name does not answer home. $_exitWaits";
   }
@@ -456,6 +455,9 @@ abstract class Plan with _$Plan {
               starts,
           locatedAt: seen.at,
           homeHeard: seen.homeHeard?.lock ?? homeHeard,
+          machineKeys: machines.isEmpty
+              ? machineKeys
+              : {for (final pin in machines) pin.address: pin.publicKey}.lock,
           services: seen.services?.lock ?? services,
           exits: seen.exits?.lock ?? exits,
           hubName: seen.hubName ?? hubName,

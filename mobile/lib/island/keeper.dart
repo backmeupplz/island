@@ -79,6 +79,7 @@ class Keeper {
   static const _logDrain = "island.log-drain";
   static const _shipped = "island.log-shipped";
   static const _exit = "island.exit";
+  static const _exitLearned = "island.exit-learned";
 
   Future<Uint8List?> network() async {
     final stored = await store.read(key: _network);
@@ -228,16 +229,34 @@ class Keeper {
   Future<void> keepShipped(Shipped shipped) =>
       store.write(key: _shipped, value: jsonEncode(shipped.toJson()));
 
-  Future<ChosenExit?> exit() async => switch (await store.read(key: _exit)) {
-    final String kept => ChosenExit.fromJson(
-      jsonDecode(kept) as Map<String, Object?>,
-    ),
-    null => null,
-  };
+  /// The exit the owner chose, with what was learned of it since.
+  Future<ChosenExit?> exit() async =>
+      switch ((await _keptExit(_exit), await _keptExit(_exitLearned))) {
+        (final ChosenExit chosen, final ChosenExit learned)
+            when learned.offered.address == chosen.offered.address =>
+          learned.copyWith(lan: chosen.lan),
+        (final chosen, _) => chosen,
+      };
 
-  Future<void> keepExit(ChosenExit? exit) => exit == null
-      ? store.delete(key: _exit)
-      : store.write(key: _exit, value: jsonEncode(exit.toJson()));
+  Future<ChosenExit?> _keptExit(String key) async =>
+      switch (await store.read(key: key)) {
+        final String kept => ChosenExit.fromJson(
+          jsonDecode(kept) as Map<String, Object?>,
+        ),
+        null => null,
+      };
+
+  Future<void> keepExit(ChosenExit? exit) async {
+    if (exit == null) {
+      await store.delete(key: _exit);
+      return;
+    }
+    await learnExit(exit);
+    await store.write(key: _exit, value: jsonEncode(exit.toJson()));
+  }
+
+  Future<void> learnExit(ChosenExit exit) =>
+      store.write(key: _exitLearned, value: jsonEncode(exit.toJson()));
 
   Future<String?> pendingEdge() => store.read(key: _pendingEdge);
 
@@ -259,6 +278,7 @@ class Keeper {
     await store.delete(key: _logDrain);
     await store.delete(key: _shipped);
     await store.delete(key: _exit);
+    await store.delete(key: _exitLearned);
   }
 
   Future<Membership?> _membership_() async {

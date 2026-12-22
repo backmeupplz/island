@@ -56,11 +56,14 @@ applying daemon caller text edge = case (parseQuick text, maybe (Right Nothing) 
       True -> modifyMVar daemon.applied \current -> do
         up <- present daemon
         let address = (.address) <$> rule
+            new = Applied{text, quick, edge = rule, trimmed = False, owner = caller.uid}
         applyQuick daemon.settings.interface rule (if up then fmap (.quick) current else Nothing) quick >>= \case
           Left problem -> do
             note daemon caller.uid "tunnel" True ("applying failed: " <> describeApplyError problem)
             writeIORef daemon.failure (Just (describeApplyError problem))
-            pure (current, Failed TunnelProblem (describeApplyError problem))
+            -- An exit turned off stays off: what brings a missing interface back is the configuration without it.
+            left <- present daemon
+            pure (if up && not left then Just new else current, Failed TunnelProblem (describeApplyError problem))
           Right () -> do
             note daemon caller.uid "tunnel" False $ case current of
               Just old | up -> "applied in place: " <> changes old.quick quick address
@@ -69,4 +72,4 @@ applying daemon caller text edge = case (parseQuick text, maybe (Right Nothing) 
             writeIORef daemon.failure Nothing
             -- The monitor sets the names, at once.
             nudge daemon
-            pure (Just Applied{text, quick, edge = rule, trimmed = False, owner = caller.uid}, Started True)
+            pure (Just new, Started True)

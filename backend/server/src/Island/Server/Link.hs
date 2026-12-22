@@ -49,7 +49,8 @@ data Link = Link
   }
 
 data Enrolling = Enrolling
-  { host :: T.Text
+  { hosts :: [T.Text]
+  -- ^ Tried in order until one answers.
   , port :: Int
   , own :: T.Text
   , issued :: MVar Integer
@@ -199,10 +200,17 @@ rejoinEdge journal wg link = for_ link.enrolment \enrolling -> do
     proof <- either (throwIO . userError . show) pure (rejoinProof link.base enrolling.own issued)
     -- A call deadline (docs/reactive.md, clock 6): a connection that never completes is given up, not waited on;
     -- the next network or wake event rejoins again.
-    answered <- timeout 15_000_000 $ withEdge link.edgeward enrolling.host enrolling.port \transport -> do
-      let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 10)} transport :: EnrolmentClient
-      void (remote.rejoin (defMessage & #publicKey .~ enrolling.own & #issuedUnix .~ fromIntegral issued & #proof .~ proof))
-    maybe (throwIO (userError "the edge did not answer")) pure answered
+    let asked = \case
+          [] -> throwIO (userError "the edge did not answer")
+          host : others ->
+            trySync (timeout 15_000_000 (asking host)) >>= \case
+              Right (Just ()) -> pure ()
+              Left failure | null others -> throwIO failure
+              _ -> asked others
+        asking host = withEdge link.edgeward host enrolling.port \transport -> do
+          let remote = Rpc.client Rpc.defaultOptions{Rpc.deadline = Just (Rpc.seconds 10)} transport :: EnrolmentClient
+          void (remote.rejoin (defMessage & #publicKey .~ enrolling.own & #issuedUnix .~ fromIntegral issued & #proof .~ proof))
+    asked enrolling.hosts
     -- Restarted, not set in place, so the link handshakes on the base key at once, whatever it sent before.
     wg.restartPeer link.interface link.edgeKey link.base >>= either (throwIO . userError . T.unpack . describeWgError) pure
   journal.write (either (("the edge was not rejoined: " <>) . T.pack . show) (const "rejoined the edge on the base key") outcome)

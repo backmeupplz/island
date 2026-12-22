@@ -134,11 +134,13 @@ final following = Store<Status>.accum((ctx) {
     ..on(exitChosen, (exit) async* {
       final at = ctx.read(deployment);
       // Asked before the names go to the exit, so the edge stays reachable.
-      await keeper(ctx).keepExit(
-        exit == null || at == null || exit.edge.isNotEmpty
-            ? exit
-            : exit.copyWith(edge: await edgeAddresses(at)),
-      );
+      final chosen = exit == null || at == null || exit.edge.isNotEmpty
+          ? exit
+          : exit.copyWith(edge: await edgeAddresses(at));
+      if (ctx.read(held) is! HeldMember) {
+        return;
+      }
+      await keeper(ctx).keepExit(chosen);
       exitAsked(ctx);
       if (!inProcess) {
         FlutterForegroundTask.sendDataToTask(Status.exitKept);

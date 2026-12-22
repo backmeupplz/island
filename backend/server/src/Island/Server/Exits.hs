@@ -1,12 +1,13 @@
 module Island.Server.Exits
   ( forwarding
   , keepForwarding
+  , keepOffering
   , carryExit
   , keepCarrying
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (concurrently_)
+import Control.Concurrent.Async (mapConcurrently_)
 import Control.Monad (forever, mfilter, void, when)
 import Data.Either.Extra (mapLeft)
 import Data.Foldable (find, fold)
@@ -18,14 +19,14 @@ import Data.Text qualified as T
 import Data.Word (Word32)
 import Island.Core.Address (Pool (..), parseAddress)
 import Island.Core.Candidate (islandWith, within)
-import Island.Core.Exit (Forwarding (..), everywhere, forwardingBatch, internetBut, sharedRanges)
+import Island.Core.Exit (Forwarding (..), everywhere, forwardingBatch, forwardingTable, internetBut, sharedRanges)
 import Island.Core.Route (Rule (..))
 import Island.Core.WireGuard (Allowed (..))
 import Island.Server.Config (Agent (..), Exit (..), Machine (..), Range (..), carriedExit)
 import Island.Server.Env (Journal (..))
 import Island.Server.Kernel (carryInternet, defaultRoute, keepRules)
 import Island.Server.Netlink (netfilterFamily, transact, withChannel)
-import Island.Server.NetworkEvents (onNetworkEvents, onRuleEvents)
+import Island.Server.NetworkEvents (onNetworkEvents, onRuleEvents, onTableGone)
 import Network.Socket (ifNameToIndex)
 
 {- | What a machine forwards as an exit: its interface, an island address with the prefix, the members' pool and the
@@ -46,6 +47,10 @@ keepForwarding host = do
   outcome <- withChannel netfilterFamily (`transact` forwardingBatch 1 host)
   pure if isJust host then mapLeft (("the exit's firewall table was refused: " <>) . T.pack . show) outcome else Right ()
 
+-- | Installs what a machine forwards as an exit again whenever another program empties the firewall.
+keepOffering :: Journal -> Forwarding -> IO ()
+keepOffering journal host = onTableGone journal forwardingTable (keepForwarding (Just host) >>= either journal.write pure)
+
 {- | Sends members' internet traffic to the exit the hub carries, and says whether it does. A machine's peer is allowed
 the internet, never an address of the island or a private one but the resolver's, and whatever arrives on the island for
 the internet goes back out to it. The hub's own traffic keeps the hub's routes. Without a machine to carry, what an
@@ -58,14 +63,17 @@ carryExit journal config =
     Right () ->
       and
         <$> sequence
-          [ settled (carryInternet config.interface (`elem` internet) internet ((.publicKey) <$> machine))
+          [ settled (carryInternet config.interface kept internet ((.publicKey) <$> machine))
           , if isJust machine then ifNameToIndex (T.unpack config.interface) >>= maybe (pure False) (settled . defaultRoute hubTable . fromIntegral) else pure True
           , settled (void <$> keepRules hubTable (if isJust machine then rules else []))
           ]
  where
   island = (config.hubAddress, fromMaybe 24 config.prefix)
   subnet = uncurry islandWith island
-  internet = internetBut (subnet : sharedRanges) <> resolver
+  open = internetBut (subnet : sharedRanges)
+  internet = open <> resolver
+  -- A peer that carried the internet had a resolver's address with it, perhaps not the one there is now.
+  kept allowed = [each | each <- allowed, each `notElem` internet, not (each.prefix == 32 && any (`elem` open) allowed && not (within subnet each.address))]
   carried = carriedExit config.hubAddress (fold config.exits)
   own = isJust carried && null machine
   machine = mfilter ((/= config.hubAddress) . (.address)) carried >>= \exit -> find ((== exit.address) . (.address)) config.machines
@@ -87,8 +95,9 @@ carryExit journal config =
   toExit = Rule{priority = hubTable, bound = everywhere, arriving = Just config.interface, unmarked = Nothing, service = Nothing, from = Just hubTable, suppressed = Nothing}
   settled action = action >>= either (\failure -> False <$ journal.write ("the way to the exit was refused: " <> T.pack (show failure))) (const (pure True))
 
-{- | Carries the exit from the start, and again when the host's network or its routing rules change: an interface set up
-again has neither the exit's prefixes nor its route, and systemd-networkd drops rules it did not make.
+{- | Carries the exit from the start, and again when the host's network, its routing rules or its firewall change: an
+interface set up again has neither the exit's prefixes nor its route, systemd-networkd drops rules it did not make, and a
+reload of nftables can empty the whole ruleset.
 -}
 keepCarrying :: Journal -> Agent -> IO ()
 keepCarrying journal config = do
@@ -98,7 +107,7 @@ keepCarrying journal config = do
     Just exit -> do
       when carrying (journal.write ("members' internet traffic goes to the exit " <> exit.name))
       let again = void (carryExit journal config)
-      concurrently_ (onNetworkEvents journal again) (onRuleEvents journal again)
+      mapConcurrently_ id [onNetworkEvents journal again, onRuleEvents journal again, onTableGone journal forwardingTable again]
 
 -- | The routing table for members' internet traffic on the hub, and the first of its rules' priorities.
 hubTable :: Word32

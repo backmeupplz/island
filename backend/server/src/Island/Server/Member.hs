@@ -25,7 +25,7 @@ import Island.Server.MachineEvents (keepRoutingWith, watchDirectory)
 import Island.Server.MemberEvents (keepPairedWithHub, watchMembers)
 import Island.Server.Neighbours (Mesh (..), Tables (..), newTables, pairNeighbours, rollBack)
 import Island.Server.Network (Network (..), NetworkMachine (..), encodeNetwork, loadNetwork, trustingOf)
-import Island.Server.NetworkEvents (onNetworkEvents, onResume, onRuleEvents)
+import Island.Server.NetworkEvents (onHoldEvents, onNetworkEvents, onResume)
 import Island.Server.Outward (Choice (..), Outward (..), endOutward, outward)
 import Island.Server.Reach (choose, route)
 import Island.Server.Roster (checkTrust)
@@ -118,7 +118,7 @@ followOnce journal Following{..} = do
       hub = (trusting.hubAddress, trusting.deliverPort)
       mesh = Mesh{journal, wg = kernel, interface, own, hubKey, remote = Just remote, signing, trust, hub, fixed = [hubKey, edgeKey], island = islandWith trusting.hubAddress prefix, machines, limited = mempty, tables}
   left <- maybe (Outward{edge = [], pass = pure (), again = pure ()} <$ endOutward mesh) (outward mesh enrolAt) exit
-  let link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{host = foldr (const . renderIp) at left.edge, port = on, own, issued}) <$> enrolAt}
+  let link = Link{interface, edgeKey, coordinator = host, port, every, base = edgeBase, baseIsFallback = True, pending = Nothing, edgeward, enrolment = (\(at, on) -> Enrolling{hosts = if null left.edge then [at] else fmap renderIp left.edge, port = on, own, issued}) <$> enrolAt}
   sampler <- newSampler
   changed <- newTVarIO False
   news <- newTVarIO False
@@ -144,8 +144,8 @@ followOnce journal Following{..} = do
           , keepRotating systemClock journal kernel sampler link
           , onNetworkEvents journal event
           , onResume journal event
-          , -- The rules that hold the internet inside are put back when another program removes them.
-            maybe (forever (threadDelay maxBound)) (const (onRuleEvents journal (atomically (writeTVar news True)))) exit
+          , -- What holds the internet inside is put back when another program removes it.
+            maybe (forever (threadDelay maxBound)) (const (onHoldEvents journal (atomically (writeTVar news True)))) exit
           , watchMembers mesh edgeKey sampler membersAgain news
           , watchDirectory mesh sampler changed news
           , -- News wakes both loops below. Pairing calls the neighbour or the edge, so it runs apart from routing,

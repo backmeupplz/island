@@ -73,7 +73,8 @@ indexOf :: T.Text -> IO (Maybe Word32)
 indexOf interface = fmap fromIntegral <$> ifNameToIndex (T.unpack interface)
 
 applyQuick :: T.Text -> Maybe EdgeRule -> Maybe Quick -> Quick -> IO (Either ApplyError ())
-applyQuick interface edge previous quick = try do
+applyQuick interface edge current quick = try do
+  previous <- if isJust quick.exit then pure current else turnedOff interface current
   privateKey <- key quick.privateKey
   addresses <- traverse cidr quick.addresses
   let inIsland entry = any (`holds` entry) addresses
@@ -95,11 +96,8 @@ applyQuick interface edge previous quick = try do
   void (routed linkKind ackFlag (linkUp index))
   let inside = foldMap (fold . (.allowed)) wanted
       destinations = filter inIsland inside
-  -- Before the routes: with an exit nothing goes around the interface from here on, and without one nothing is held.
-  if
-    | isJust quick.exit -> kernel (holdInside interface quick)
-    | isJust (previous >>= (.exit)) -> void (kernel letOut)
-    | otherwise -> void letOut
+  -- Before the routes: with an exit nothing goes around the interface from here on.
+  when (isJust quick.exit) (kernel (holdInside interface quick))
   for_ destinations (routed routeKind (ackFlag .|. createFlag .|. replaceFlag) . replaceRoute index)
   routes <- routeEntries <$> routed dumpRouteKind dumpFlags dumpRequest
   for_ routes \entry ->
@@ -109,6 +107,17 @@ applyQuick interface edge previous quick = try do
  where
   addressesOn index messages = [entry | message <- messages, Just (at, entry) <- [decodeAddress message.payload], at == index]
   routeEntries messages = [entry | message <- messages, Just entry <- [decodeRoute message.payload]]
+
+{- | Lets go of what an exit held, before anything of a configuration without one: its endpoints' names would be asked of
+that exit's resolver, which may be what does not answer. The interface goes too, and its names with it. What is left of
+the configuration before is nothing then.
+-}
+turnedOff :: T.Text -> Maybe Quick -> IO (Maybe Quick)
+turnedOff interface before =
+  letOut >>= \case
+    Right False -> pure before
+    Left _ | isNothing (before >>= (.exit)) -> pure before
+    _ -> Nothing <$ (takeDown interface >>= either throwIO pure)
 
 -- | Holds the internet inside the interface but for what the configuration of an exit leaves out.
 holdInside :: T.Text -> Quick -> IO (Either NetlinkError ())

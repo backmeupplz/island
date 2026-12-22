@@ -20,7 +20,7 @@ import Data.Word (Word32)
 import GHC.Clock (getMonotonicTime)
 import Island.Core.Quick (Quick (..))
 import Island.Server.Env (Journal (..))
-import Island.Server.NetworkEvents (onInterfaceEvents, onRuleEvents)
+import Island.Server.NetworkEvents (onHoldEvents, onInterfaceEvents)
 import Island.Server.Tunneld.Daemon
 import Island.Server.Tunneld.Device (Caller (..))
 import Island.Server.Tunneld.Interface (holdInside)
@@ -65,7 +65,7 @@ listening daemon = do
   remembered <- ifNameToIndex (T.unpack daemon.settings.interface) >>= newIORef . fmap fromIntegral
   void (forkIO (onInterfaceEvents daemon.journal (changed daemon remembered)))
   -- What holds an exit's internet inside is put back when another program removes it.
-  void (forkIO (onRuleEvents daemon.journal (withMVar daemon.applied (traverse_ held))))
+  void (forkIO (onHoldEvents daemon.journal (withMVar daemon.applied (traverse_ held))))
   void (forkIO (onResume daemon.journal (woke daemon "the machine woke from sleep")))
  where
   held each = when (isJust each.quick.exit) do

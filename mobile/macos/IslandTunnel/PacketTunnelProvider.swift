@@ -196,7 +196,8 @@ extension PacketTunnelProvider {
         }
         IslandLog.record(.watchdog, "the app has not spoken for five minutes: keeping only home, the edge and what carries an exit")
         dropping = true
-        update(alone, text: "", exit: exit, why: "neighbours dropped") { self.dropping = false }
+        // In place, so what carries the exit keeps its handshake and is not taken for silent.
+        set(alone, text: "", exit: exit, why: "neighbours dropped") { self.dropping = false }
     }
 
     // Clock 5 of docs/reactive.md, the link chains' one backstop: armed when
@@ -413,9 +414,12 @@ extension PacketTunnelProvider {
             return
         }
         let changes = WgQuick.changes(from: running, to: configuration, edge: TunnelKeychain.edgeAddress())
-        let exit = WgQuick.exit(text)
+        set(configuration, text: text, exit: WgQuick.exit(text), why: changes, done: done)
+    }
+
+    private func set(_ configuration: TunnelConfiguration, text: String, exit: WgQuick.Exit?, why: String, done: @escaping () -> Void) {
         guard let running, let uapi = WgQuick.peersOnly(from: running, to: configuration) else {
-            update(configuration, text: text, exit: exit, why: changes, done: done)
+            update(configuration, text: text, exit: exit, why: why, done: done)
             return
         }
         adapter.updatePeers(tunnelConfiguration: configuration, uapi: uapi) { applied in
@@ -424,11 +428,11 @@ extension PacketTunnelProvider {
                     self.running = configuration
                     self.runningText = text
                     self.exit = exit
-                    IslandLog.record(.tunnel, "applied in place: \(changes)")
+                    IslandLog.record(.tunnel, "applied in place: \(why)")
                     done()
                 } else {
                     IslandLog.record(.tunnel, "applying in place failed: setting the whole tunnel again", error: true)
-                    self.update(configuration, text: text, exit: exit, why: changes, done: done)
+                    self.update(configuration, text: text, exit: exit, why: why, done: done)
                 }
             }
         }

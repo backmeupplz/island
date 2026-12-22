@@ -10,6 +10,7 @@ import "package:island/island/model/plan.dart";
 import "package:island/island/model/status.dart";
 import "package:island/island/store/following.dart";
 import "package:island/island/widget/internet.dart";
+import "package:island_tunnel/island_tunnel.dart";
 import "package:material_ui/material_ui.dart";
 
 const _hub = "wRs65914Nvipn5KxpZYnwm7AI+kAjaWhUV55Ey5FQ1g=";
@@ -61,6 +62,7 @@ Plan _plan(
   listedFresh: true,
   hubFresh: true,
   homeHeard: {_house: DateTime.now().millisecondsSinceEpoch}.lock,
+  machineKeys: const IMapConst({"10.20.0.5": _house}),
   direct: direct ? const ISetConst({_house}) : const ISetConst({}),
   exits: exits?.lock,
   exit: ChosenExit(
@@ -144,13 +146,12 @@ void main() {
       plan.copyWith(hubFresh: false).exitTrouble,
       startsWith("home does not answer."),
     );
-    for (final silent in [
-      plan.copyWith(homeHeard: const IMapConst({})),
-      // Home stops listing a machine it no longer hears.
-      plan.copyWith(neighbours: const IListConst([])),
-    ]) {
-      expect(silent.exitTrouble, startsWith("house does not answer home."));
-    }
+    expect(
+      plan.copyWith(homeHeard: const IMapConst({})).exitTrouble,
+      startsWith("house does not answer home."),
+    );
+    // A limited member has no machine among its neighbours.
+    expect(plan.copyWith(neighbours: const IListConst([])).exitTrouble, isNull);
     final named = _plan(
       _machine.copyWith(resolver: ""),
       direct: true,
@@ -196,13 +197,23 @@ void main() {
     final exit = _plan(_machine, lan: true).exit;
     await const Keeper().keepExit(exit);
     expect(await const Keeper().exit(), exit);
+    // What is learned of another exit meanwhile changes nothing of the choice.
+    await const Keeper().learnExit(const ChosenExit(offered: _own));
+    expect(await const Keeper().exit(), exit);
+    final learned = exit!.copyWith(edge: const IListConst(["203.0.113.9"]));
+    await const Keeper().learnExit(learned.copyWith(lan: false));
+    expect(await const Keeper().exit(), learned);
     await const Keeper().forget();
     expect(await const Keeper().exit(), isNull);
   });
 
-  testWidgets("the app says plainly when there is no internet", (tester) async {
+  Future<void> shown(WidgetTester tester, TunnelState state) async {
     final scope = Scope(
       overrides: {
+        MappingStoreOverride(
+          from: system,
+          to: Store<TunnelState?>.accum((_) => state, debugLabel: "fixed"),
+        ),
         MappingStoreOverride(
           from: following,
           to: Store<Status>.accum(
@@ -227,10 +238,20 @@ void main() {
       ),
     );
     await tester.pump();
+  }
+
+  testWidgets("the app says plainly when there is no internet", (tester) async {
+    await shown(tester, TunnelState.connected);
     expect(find.text("The network this device is on"), findsOneWidget);
     expect(find.text("home"), findsOneWidget);
     expect(find.text("house"), findsOneWidget);
     expect(find.textContaining("No internet: house is reached"), findsOne);
     expect(find.byType(SwitchListTile), findsOne);
+  });
+
+  testWidgets("a tunnel that is down carries no exit", (tester) async {
+    await shown(tester, TunnelState.disconnected);
+    expect(find.textContaining("house is reached"), findsNothing);
+    expect(find.textContaining("he tunnel is down"), findsOne);
   });
 }

@@ -329,9 +329,10 @@ const exitAsked = Event<void>(debugLabel: "exitAsked");
 const edgeLooked = Event<void>(debugLabel: "edgeLooked");
 
 /// Where the edge answers in public, one address of each version and version 4
-/// first: the one in [kept] while the name still has it, and all of [kept]
-/// when nobody answers for the name now. One of each, since a network can
-/// answer with any address, and these stay outside the tunnel.
+/// first: the one in [kept] while the name still has it, or when no address
+/// of its version is found now, as on a network without it. One of each,
+/// since a network can answer with any address, and these stay outside the
+/// tunnel.
 Future<IList<String>> edgeAddresses(
   Deployment at, [
   IList<String> kept = const IListConst([]),
@@ -344,7 +345,11 @@ Future<IList<String>> edgeAddresses(
         for (final each in found)
           if (each.type == type) each.address,
       ];
-      return addresses.firstWhereOrNull(kept.contains) ?? addresses.firstOrNull;
+      return addresses.firstWhereOrNull(kept.contains) ??
+          addresses.firstOrNull ??
+          kept.firstWhereOrNull(
+            (each) => InternetAddress.tryParse(each)?.type == type,
+          );
     }
 
     return [?one(InternetAddressType.IPv4), ?one(InternetAddressType.IPv6)]
@@ -354,8 +359,9 @@ Future<IList<String>> edgeAddresses(
   }
 }
 
-/// Changes the choice as it is kept now, if it is still this exit: the owner
-/// may have chosen another meanwhile, in another isolate.
+/// Keeps what this device learned of the exit it chose, if that is still the
+/// exit. It is kept apart from the choice, which the owner may change
+/// meanwhile, in another isolate too.
 Future<void> amendExit(
   StoreAcc<Object?> ctx,
   ChosenExit was,
@@ -363,7 +369,7 @@ Future<void> amendExit(
 ) async {
   final kept = await keeper(ctx).exit();
   if (kept != null && kept.offered.address == was.offered.address) {
-    await keeper(ctx).keepExit(amended(kept));
+    await keeper(ctx).learnExit(amended(kept));
     exitAsked(ctx);
   }
 }
@@ -372,6 +378,12 @@ Future<void> amendExit(
 /// came up before it would send the internet out of the network the device is
 /// on.
 final chosenExit = Store<({bool known, ChosenExit? exit})>.accum((ctx) {
+  void again() {
+    if (!ctx.current.known) {
+      exitAsked(ctx);
+    }
+  }
+
   ctx
     ..on(exitAsked, (_) async* {
       try {
@@ -396,10 +408,16 @@ final chosenExit = Store<({bool known, ChosenExit? exit})>.accum((ctx) {
       edgeLooked(ctx);
     })
     ..on(networkChanged, (_) async* {
+      again();
       edgeLooked(ctx);
     })
-    ..on(links, (_) async* {
-      if (ctx.current.exit?.edge.isEmpty ?? false) {
+    ..on(deviceWoke, (_) async* {
+      again();
+    })
+    // An edge that falls silent may answer somewhere else now.
+    ..on(links, (alive) async* {
+      if ((ctx.current.exit?.edge.isEmpty ?? false) ||
+          !alive.contains(ctx.read(deployment)?.edgeKey)) {
         edgeLooked(ctx);
       }
     })
@@ -875,13 +893,18 @@ final applied = Store<Applied>.accum((ctx) {
     // With an exit on the tunnel stays up: taken down, it would let the
     // internet out around the exit. Every peer is made anew instead, since one
     // whose endpoint changes, as from none, is taken out and put back.
-    if (ctx.read(plan) case final Plan current when current.exit != null) {
-      await tunnel(ctx).apply(
-        current.config.replaceAll(RegExp("Endpoint = .*\n"), ""),
-        edge: current.edge.allowedIps.first.split("/").first,
-      );
-    } else {
-      await tunnel(ctx).down();
+    applying = true;
+    try {
+      if (ctx.read(plan) case final Plan current when current.exit != null) {
+        await tunnel(ctx).apply(
+          current.config.replaceAll(RegExp("Endpoint = .*\n"), ""),
+          edge: current.edge.allowedIps.first.split("/").first,
+        );
+      } else {
+        await tunnel(ctx).down();
+      }
+    } finally {
+      applying = false;
     }
     if (!ctx.read(active)) {
       note(ctx, "watchdog", "island was turned off meanwhile: not starting");
@@ -893,7 +916,11 @@ final applied = Store<Applied>.accum((ctx) {
   }
 
   Stream<Applied> attempt() async* {
-    if (starting) {
+    // Counted before anything is awaited, so two events at once make one.
+    final failed = starting;
+    final before = attempts++;
+    starting = true;
+    if (failed) {
       final why =
           await tunnel(ctx).lastError() ??
           ctx.current.failure ??
@@ -901,12 +928,12 @@ final applied = Store<Applied>.accum((ctx) {
       note(
         ctx,
         "follow",
-        "attempt $attempts did not bring the tunnel up: $why; again on the "
+        "attempt $before did not bring the tunnel up: $why; again on the "
             "next event",
         error: true,
       );
       yield Applied(failure: why);
-    } else if (attempts == 0) {
+    } else if (before == 0) {
       final shows = (await tunnel(ctx).state())?.name ?? "unknown";
       note(
         ctx,
@@ -914,8 +941,6 @@ final applied = Store<Applied>.accum((ctx) {
         "the tunnel stopped while island is on (the system shows it $shows)",
       );
     }
-    attempts++;
-    starting = true;
     note(ctx, "follow", "starting the tunnel again: attempt $attempts");
     settled();
     retryLater("the tunnel is still down");
@@ -984,7 +1009,19 @@ final applied = Store<Applied>.accum((ctx) {
       yield* restartNow(reason);
     }, concurrency: Concurrency.drop)
     ..on(networkChanged, retried, concurrency: Concurrency.drop)
-    ..on(systemRead, retried, concurrency: Concurrency.drop)
+    ..on(systemRead, (read) async* {
+      final stopped =
+          read.state == TunnelState.disconnected &&
+          ctx.read(active) &&
+          ctx.current.config != null &&
+          ctx.current.failure == null &&
+          attempts == 0 &&
+          !starting &&
+          !applying;
+      // When a start inside an apply fails afterwards, tunnelRead tells
+      // nothing new: the tunnel it last read was stopped already.
+      yield* stopped ? attempt() : retried(read);
+    }, concurrency: Concurrency.drop)
     ..on(deviceWoke, retried, concurrency: Concurrency.drop)
     ..on(tunnelRead, (running) async* {
       spent = false;

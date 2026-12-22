@@ -32,7 +32,16 @@ in
 
       nodes = {
         hub = machine "10.20.0.1" fixtures.hubPrivate;
-        edge = machine "10.20.0.3" fixtures.edgePrivate;
+        edge =
+          { config, ... }:
+          {
+            imports = [ (machine "10.20.0.3" fixtures.edgePrivate) ];
+            services.dnsmasq = {
+              enable = true;
+              resolveLocalQueries = false;
+              settings.host-record = "edge.test,${config.networking.primaryIPAddress}";
+            };
+          };
         member = {
           imports = [ self.nixosModules.island ];
           networking.firewall.enable = false;
@@ -249,6 +258,8 @@ in
               call("alice", {"call": "apply", "config": exit.replace("10.20.0.3/32", "10.20.0.3/32, 198.51.100.0/24"), "edge": "10.20.0.3"}, ok=False)
               call("alice", {"call": "apply", "config": config.replace("10.20.0.0/24\n", carried + "\n"), "edge": "10.20.0.3"}, ok=False)
               hub.succeed("ip addr add 198.51.100.80/32 dev lo")
+              member.succeed("resolvectl dns eth1 ${edgeIp} && resolvectl domain eth1 '~test'")
+              member.wait_until_succeeds("getent hosts edge.test", timeout=30)
               member.fail("ping -c1 -W1 198.51.100.80")
               assert call("alice", {"call": "apply", "config": exit, "edge": "10.20.0.3"})["started"] is True
               member.wait_until_succeeds("ping -c1 -W1 198.51.100.80", timeout=30)
@@ -262,7 +273,10 @@ in
               member.succeed("ip link del island")
               member.fail("ping -c1 -W1 ${edgeIp}")
               member.wait_until_succeeds("ping -c1 -W1 198.51.100.80", timeout=30)
-              assert call("alice", {"call": "apply", "config": config, "edge": "10.20.0.3"})["started"] is True
+              # Turned off while its resolver answers nothing, with an endpoint to find by name.
+              member.fail("getent hosts edge.test")
+              named = config.replace("Endpoint = ${edgeIp}", "Endpoint = edge.test")
+              assert call("alice", {"call": "apply", "config": named, "edge": "10.20.0.3"})["started"] is True
               member.succeed("ping -c1 -W2 ${edgeIp}")
               member.fail("ping -c1 -W1 198.51.100.80")
               assert call("alice", {"call": "apply", "config": exit, "edge": "10.20.0.3"})["started"] is True

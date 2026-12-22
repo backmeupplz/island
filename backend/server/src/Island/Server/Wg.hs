@@ -27,8 +27,8 @@ data Wg = Wg
   -- ^ Sets the key by removing the peer and adding it again as it was, so a handshake starts at once on the new key.
   , setRoute :: T.Text -> T.Text -> T.Text -> IO (Either WgError ())
   , clearRoute :: T.Text -> T.Text -> IO (Either WgError ())
-  , carry :: T.Text -> (Allowed -> Bool) -> [Allowed] -> Maybe T.Text -> IO (Either WgError ())
-  -- ^ Allows these prefixes to one peer, or to none, and takes from every peer what the predicate names.
+  , carry :: T.Text -> ([Allowed] -> [Allowed]) -> [Allowed] -> Maybe T.Text -> IO (Either WgError ())
+  -- ^ Allows these prefixes to one peer, or to none, on top of what each peer keeps of its own.
   , setEndpoint :: T.Text -> T.Text -> Endpoint -> Maybe Int -> IO (Either WgError ())
   , ownKey :: T.Text -> IO (Either WgError T.Text)
   , privateKey :: T.Text -> IO (Either WgError T.Text)
@@ -56,7 +56,7 @@ serialized lock wg =
     , restartPeer = \interface key -> one . wg.restartPeer interface key
     , setRoute = \interface key -> one . wg.setRoute interface key
     , clearRoute = \interface -> one . wg.clearRoute interface
-    , carry = \interface taken internet -> one . wg.carry interface taken internet
+    , carry = \interface kept internet -> one . wg.carry interface kept internet
     , setEndpoint = \interface key endpoint -> one . wg.setEndpoint interface key endpoint
     }
  where

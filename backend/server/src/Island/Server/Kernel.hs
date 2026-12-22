@@ -120,7 +120,7 @@ netlinkWg =
               [] -> updateDevice (deviceUpdate interface [change decoded (Just secret) Nothing Nothing Nothing])
     , setRoute = \interface key address -> kernel (updating interface (change <$> decodeKey key <*> pure Nothing <*> pure Nothing <*> pure Nothing <*> fmap (Just . pure) (islandAddress address)))
     , clearRoute = \interface key -> kernel (updating interface (change <$> decodeKey key <*> pure Nothing <*> pure Nothing <*> pure Nothing <*> pure (Just [])))
-    , carry = \interface taken internet -> kernel . carryInternet interface taken internet
+    , carry = \interface kept internet -> kernel . carryInternet interface kept internet
     , setEndpoint = \interface key endpoint keepalive -> kernel do
         resolved <- resolveDestination endpoint
         updating interface (change <$> decodeKey key <*> pure Nothing <*> fmap Just resolved <*> pure (fromIntegral <$> keepalive) <*> pure Nothing)
@@ -146,11 +146,9 @@ netlinkWg =
       , latestHandshake = peer.handshake
       }
 
-{- | Allows these prefixes to one peer, or to none, and takes from every peer what the predicate names; what else each is
-allowed stays.
--}
-carryInternet :: T.Text -> (Allowed -> Bool) -> [Allowed] -> Maybe T.Text -> IO (Either NetlinkError ())
-carryInternet interface taken internet carrier =
+-- | Allows these prefixes to one peer, or to none, on top of what each peer keeps of its own.
+carryInternet :: T.Text -> ([Allowed] -> [Allowed]) -> [Allowed] -> Maybe T.Text -> IO (Either NetlinkError ())
+carryInternet interface kept internet carrier =
   deviceOf interface >>= \case
     Left failure -> pure (Left failure)
     Right device -> case foldMap changed device.peers of
@@ -158,7 +156,7 @@ carryInternet interface taken internet carrier =
       peers -> updateDevice (deviceUpdate interface peers)
  where
   changed peer =
-    let wanted = filter (not . taken) peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
+    let wanted = kept peer.allowed <> fold [internet | Just (encodeKey peer.publicKey) == carrier]
      in [change peer.publicKey Nothing Nothing Nothing (Just wanted) | any (`notElem` wanted) peer.allowed || any (`notElem` peer.allowed) wanted]
 
 {- | Sends everything this host says, but what these prefixes leave out, the edge's addresses on their port and WireGuard's
