@@ -68,7 +68,7 @@ rules interface rule =
   outbound = [outputInterface, equal (interfaceName interface), destination, equal edge]
 
 filterBatch :: Word32 -> T.Text -> Maybe EdgeRule -> [Message]
-filterBatch first interface = tableBatch first tableName . foldMap installed
+filterBatch first interface = tableBatch ipv4 first tableName . foldMap installed
  where
   installed edge =
     let (inbound, outbound) = rules interface edge

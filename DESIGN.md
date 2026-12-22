@@ -147,12 +147,18 @@ edge's ten-minute backstop is whole within 5 s of waking (the VM test).
 
 With `--exit <name or address>` it sends the device's internet out through an
 exit home offers, and `--lan` leaves the network's private, link-local and
-multicast ranges reachable. Before anything else it puts routing rules in
-place, at priority 7410 in both families: what stays outside (the edge's
-public address, and those ranges with `--lan`) keeps the main table, every
-other packet but WireGuard's own, told apart by its mark, goes to table 7410,
+multicast ranges reachable. Before it speaks to anyone it looks up the
+edge's public address and puts routing rules in place, at priority 7410 in
+both families, or stops: what stays outside (TCP to the edge's enrolment
+port, and those ranges with `--lan`) keeps the main table, every other
+packet but WireGuard's own, told apart by its mark, goes to table 7410,
 whose one route is the island's interface, and what that table cannot carry,
-all other IPv6 among it, is unreachable. Each routing pass checks the rules,
+all other IPv6 among it, is unreachable. An nftables table of each family,
+`island-inside`, drops the same on its way out, for the programs that name
+another interface themselves, and for when another program removes the rules
+(systemd-networkd does with those it did not make), which are put back at
+once. It also drops names bound for the network, `--lan` or not; DHCP and
+IPv6's neighbour discovery always pass. Each routing pass checks the rules,
 allows the internet to the one peer that carries the exit then (the exit on
 a fresh direct link, otherwise the hub when it forwards to it) and takes it
 from every other. With no such peer packets reach the interface and go
@@ -160,9 +166,10 @@ nowhere, and the log says why. Names go to the exit's resolver, or the hub's,
 through systemd-resolved where it runs. The rules outlive the command, so a
 stop or a crash opens nothing: starting it again without `--exit` takes them
 away, as a reboot does. While they stand, the interface's peers are allowed
-island addresses and the exit's alone. A distribution whose reverse-path
-filter is strict (`rp_filter = 1`) drops WireGuard's own answers under these
-rules; it has to be loose (2).
+island addresses and the exit's alone. A reverse-path filter that is strict
+drops WireGuard's own answers under these rules; it has to be loose
+(`rp_filter = 2`, and on NixOS `networking.firewall.checkReversePath =
+"loose"`).
 
 ## Machines and limited members here
 
@@ -187,24 +194,28 @@ prefix to one peer of an interface: itself when it is listed, otherwise the
 first machine in the list. It signs that into the offer (`through_hub`); a
 member reaches any other machine's exit on a direct link alone.
 
-For a machine's exit the hub allows its peer every address but the island's,
-so an exit never speaks for an island address, and adds routing rules from
-priority 7400 for what arrives on the island's interface: the exit's resolver
-goes to table 7400, which holds one default route back out of that interface;
-the rest to the main table without its default route, then to table 7400, and
-is unreachable when that route is gone. The hub's own traffic meets none of them. An exit that
-does not answer leaves members without internet, and never sends them out of
-the hub instead.
+For a machine's exit the hub allows its peer the internet, but no address of
+the island and no private one except the exit's resolver, so an exit never
+speaks for either, and adds routing rules from priority 7400 for what arrives
+on the island's interface: the exit's resolver goes to table 7400, which
+holds one default route back out of that interface; the island and the
+private ranges, which published ports lead to, to the main table without its
+default route; the rest to table 7400, and is unreachable when that route is
+gone. The hub's own traffic meets none of them. Rules another program removes
+are put back at once. An exit that does not answer leaves members without
+internet, and never sends them out of the hub instead.
 
 The host that forwards keeps one nftables table, `island-exit`, written whole
-over netlink in one transaction. It looks only at packets that arrive from a
-member's address (the pool) for somewhere outside the island on a connection
-the host does not translate already, so ports the host publishes and what a
-container answers stay as they were. It drops what is bound for a private,
-shared or link-local address, except the exit's resolver, and on the hub
-everything from a limited member the exit does not name; a machine's own
+over netlink in one transaction. For what arrives on the island for somewhere
+outside it, on a connection the host does not translate already (so ports the
+host publishes and what a container answers stay as they were), it lets only
+members through (the pool), and drops what is bound for a private, shared or
+link-local address, except the exit's resolver, and on the hub everything
+from a limited member the exit does not name, or that would leave the hub
+any other way than to the exit. What comes back from outside the island is
+let through, or in to the host itself, only as an answer. A machine's own
 exit masquerades the rest, and drops what others on its network send towards
-the island through it, which the hub would now take. The NixOS module allows IPv4 forwarding, and
+the island through it. The NixOS module allows IPv4 forwarding, and
 loosens the reverse-path check on a hub that forwards to a machine, where
 answers from the internet arrive on the island's interface. On another
 system the host has to allow both, and a firewall that drops forwarded

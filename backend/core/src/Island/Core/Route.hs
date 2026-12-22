@@ -36,7 +36,7 @@ import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
-import Island.Core.Netlink (Attribute (..), asWord32, bytesAttribute, decodeAttributes, encodeAttributes, lookupAttribute, nestedAttribute, stringAttribute, word32Attribute)
+import Island.Core.Netlink (Attribute (..), asWord16, asWord32, bytesAttribute, decodeAttributes, encodeAttributes, lookupAttribute, nestedAttribute, stringAttribute, word32Attribute, word8Attribute)
 import Island.Core.WireGuard (Allowed (..), IpAddress (..), ipBytes, ipFromBytes, subnetOf)
 
 linkKind, addressKind, routeKind, deleteLinkKind, deleteAddressKind, dumpAddressKind, deleteRouteKind, dumpRouteKind, ruleKind, deleteRuleKind, dumpRuleKind :: Word16
@@ -97,6 +97,8 @@ data Rule = Rule
   -- ^ Only packets that arrive on this interface.
   , unmarked :: Maybe Word32
   -- ^ Only packets without this mark.
+  , service :: Maybe Word16
+  -- ^ Only TCP to this port.
   , from :: Maybe Word32
   -- ^ Without a table its packets are unreachable.
   , suppressed :: Maybe Word32
@@ -112,6 +114,7 @@ rule each =
           <> foldMap (pure . stringAttribute 3) each.arriving
           <> [word32Attribute 6 each.priority]
           <> foldMap (\mark -> [word32Attribute 10 mark, word32Attribute 16 maxBound]) each.unmarked
+          <> foldMap (\port -> [word8Attribute 22 6, bytesAttribute 24 (build (Builder.word16LE port <> Builder.word16LE port))]) each.service
           <> foldMap (pure . word32Attribute 15) each.from
           <> foldMap (pure . word32Attribute 14) each.suppressed
       )
@@ -132,6 +135,9 @@ decodeRule bytes
           , bound = Allowed{address, prefix = ByteString.index bytes 1}
           , arriving = TE.decodeUtf8Lenient . ByteString.takeWhile (/= 0) . (.payload) <$> lookupAttribute 3 attributes
           , unmarked = if ByteString.index bytes 8 .&. 2 /= 0 then number 10 else Nothing
+          , service = do
+              range <- lookupAttribute 24 attributes
+              eitherToMaybe (asWord16 range{payload = ByteString.take 2 range.payload})
           , from = if ByteString.index bytes 7 == 1 then number 15 else Nothing
           , suppressed = mfilter (/= maxBound) (number 14)
           }

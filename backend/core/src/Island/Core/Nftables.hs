@@ -2,14 +2,23 @@
 module Island.Core.Nftables
   ( Chain (..)
   , tableBatch
+  , tableGone
+  , ipv4
+  , ipv6
   , prerouting
+  , input
   , forward
+  , output
   , postrouting
   , inputInterface
   , outputInterface
   , source
   , destination
+  , destinationOf
+  , marked
+  , layer4
   , translation
+  , answering
   , payload
   , network
   , transport
@@ -19,6 +28,7 @@ module Island.Core.Nftables
   , atMost
   , masked
   , drop'
+  , accept'
   , masquerade
   , interfaceName
   , be16
@@ -47,9 +57,11 @@ data Chain = Chain
   }
   deriving stock (Eq, Show)
 
-prerouting, forward, postrouting :: Word32
+prerouting, input, forward, output, postrouting :: Word32
 prerouting = 0
+input = 1
 forward = 2
+output = 3
 postrouting = 4
 
 build :: Builder.Builder -> ByteString.ByteString
@@ -67,14 +79,16 @@ word32 kind = bytesAttribute kind . be32
 subsystem :: Word16
 subsystem = 10
 
-ipv4 :: Word8
+-- | The families a table is of.
+ipv4, ipv6 :: Word8
 ipv4 = 2
+ipv6 = 10
 
 header :: Word8 -> Word16 -> ByteString.ByteString
 header family resource = build (Builder.word8 family <> Builder.word8 0 <> Builder.word16BE resource)
 
-message :: Word16 -> Word16 -> [Attribute] -> (Word16, Word16, ByteString.ByteString)
-message command flags attributes = (shift subsystem 8 .|. command, flags, header ipv4 0 <> Netlink.encodeAttributes attributes)
+message :: Word8 -> Word16 -> Word16 -> [Attribute] -> (Word16, Word16, ByteString.ByteString)
+message family command flags attributes = (shift subsystem 8 .|. command, flags, header family 0 <> Netlink.encodeAttributes attributes)
 
 expression :: T.Text -> [Attribute] -> Attribute
 expression name attributes = nestedAttribute 1 [stringAttribute 1 name, nestedAttribute 2 attributes]
@@ -93,9 +107,25 @@ source, destination :: Attribute
 source = payload network 12 4
 destination = payload network 16 4
 
+-- | Loads the destination address of a packet of this family.
+destinationOf :: Word8 -> Attribute
+destinationOf family = if family == ipv6 then payload network 24 16 else destination
+
+-- | Compares the packet's mark.
+marked :: Word32 -> [Attribute]
+marked mark = [meta 3, equal (build (Builder.word32LE mark))]
+
+-- | Loads the protocol the packet carries, after any IPv6 extension headers.
+layer4 :: Attribute
+layer4 = meta 16
+
 -- | Loads whether address translation, either way, has a hand in the packet's connection (IPS_NAT_MASK): zero when not.
 translation :: [Attribute]
 translation = [expression "ct" [word32 1 register, word32 2 2], masked (build (Builder.word32LE 0x30))]
+
+-- | Loads whether the packet answers, or belongs with, a connection the host has already let through: zero when not.
+answering :: [Attribute]
+answering = [expression "ct" [word32 1 register, word32 2 0], masked (build (Builder.word32LE 6))]
 
 payload :: Word32 -> Word32 -> Word32 -> Attribute
 payload base offset size = expression "payload" [word32 1 register, word32 2 base, word32 3 offset, word32 4 size]
@@ -113,8 +143,12 @@ masked :: ByteString.ByteString -> Attribute
 masked mask =
   expression "bitwise" [word32 1 register, word32 2 register, word32 3 (fromIntegral (ByteString.length mask)), nestedAttribute 4 [bytesAttribute 1 mask], nestedAttribute 5 [bytesAttribute 1 (ByteString.map (const 0) mask)]]
 
-drop' :: Attribute
-drop' = expression "immediate" [word32 1 0, nestedAttribute 2 [nestedAttribute 2 [word32 1 0]]]
+drop', accept' :: Attribute
+drop' = verdict 0
+accept' = verdict 1
+
+verdict :: Word32 -> Attribute
+verdict code = expression "immediate" [word32 1 0, nestedAttribute 2 [nestedAttribute 2 [word32 1 code]]]
 
 masquerade :: Attribute
 masquerade = expression "masq" []
@@ -127,20 +161,19 @@ interfaceName :: T.Text -> ByteString.ByteString
 interfaceName name = let bytes = ByteString.take 15 (TE.encodeUtf8 name) in bytes <> ByteString.replicate (16 - ByteString.length bytes) 0
 
 -- | One transaction that leaves the table with exactly these chains, or gone when there are none.
-tableBatch :: Word32 -> T.Text -> [Chain] -> [Message]
-tableBatch first table chains =
-  zipWithFrom numbered first $
-    [(0x10, 0, header 0 subsystem)]
-      <> [ message 0 createFlag [stringAttribute 1 table]
-         , message 2 0 [stringAttribute 1 table]
-         ]
-      <> [message 0 createFlag [stringAttribute 1 table] | not (null chains)]
+tableBatch :: Word8 -> Word32 -> T.Text -> [Chain] -> [Message]
+tableBatch family first table chains =
+  transaction first $
+    [ message family 0 createFlag [stringAttribute 1 table]
+    , message family 2 0 [stringAttribute 1 table]
+    ]
+      <> [message family 0 createFlag [stringAttribute 1 table] | not (null chains)]
       <> fmap based chains
-      <> [message 6 (createFlag .|. 0x800) [stringAttribute 1 table, stringAttribute 2 chain.name, nestedAttribute 4 expressions] | chain <- chains, expressions <- chain.rules]
-      <> [(0x11, 0, header 0 subsystem)]
+      <> [message family 6 (createFlag .|. 0x800) [stringAttribute 1 table, stringAttribute 2 chain.name, nestedAttribute 4 expressions] | chain <- chains, expressions <- chain.rules]
  where
   based chain =
     message
+      family
       3
       createFlag
       [ stringAttribute 1 table
@@ -149,6 +182,14 @@ tableBatch first table chains =
       , word32 5 1
       , stringAttribute 7 chain.kind
       ]
+
+-- | One transaction that removes the table, and that the kernel refuses when there is none.
+tableGone :: Word8 -> Word32 -> T.Text -> [Message]
+tableGone family first table = transaction first [message family 2 0 [stringAttribute 1 table]]
+
+transaction :: Word32 -> [(Word16, Word16, ByteString.ByteString)] -> [Message]
+transaction first messages = zipWithFrom numbered first ([(0x10, 0, header 0 subsystem)] <> messages <> [(0x11, 0, header 0 subsystem)])
+ where
   numbered number (kind, flags, body) =
     Message
       { kind
