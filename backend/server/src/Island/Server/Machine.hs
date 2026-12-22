@@ -6,7 +6,7 @@ module Island.Server.Machine
 import Control.Concurrent (MVar, forkIO, newEmptyMVar, newMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.STM (atomically, newTVarIO, writeTVar)
 import Control.Exception (throwIO)
-import Control.Monad.Extra (eitherM, forever, void, when)
+import Control.Monad.Extra (eitherM, forever, void, when, whenMaybe)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (find, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -84,7 +84,7 @@ takePart journal serving stop network = do
   forget mesh
   let refused = throwIO . userError . T.unpack
       described = forwarding serving.interface (network.hubAddress, fromIntegral network.prefix) (Range network.poolFirst network.poolLast) serving.resolver
-  offered <- if serving.exit then Just <$> either refused pure described else pure Nothing
+  offered <- whenMaybe serving.exit (either refused pure described)
   eitherM refused pure (keepForwarding offered)
   when serving.exit (journal.write "an exit: members' internet traffic leaves here")
   journal.write ("taking part in direct links as " <> address <> ", always reachable through the hub")
