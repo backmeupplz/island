@@ -1,4 +1,4 @@
-# Hourly: fast-forward `upstream` to purplenoodlesoop/island main, then bring it
+# Hourly: fast-forward `upstream` to island-protocol/private-island main, then bring it
 # into `main` through the `upstream-sync` branch (main + a merge of upstream).
 # The PR head is that branch, not `upstream`: a head without .forgejo/ would
 # make Forgejo run upstream's .github workflows on our runners.
@@ -32,7 +32,7 @@ jobs:
           git config user.email 'backmeupplz@noreply.git.borodutch.com'
           git remote add origin "https://backmeupplz:${TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git"
           git fetch -q --no-tags origin main upstream
-          git fetch -q --no-tags https://github.com/purplenoodlesoop/island.git main
+          git fetch -q --no-tags https://github.com/island-protocol/private-island.git main
           theirs=$(git rev-parse FETCH_HEAD)
           # Forgejo runs a branch's workflows from its head: .forgejo/ (or, on branches cut from
           # `upstream` without it, .gitea/workflows/ and .github/workflows/) changes from upstream
@@ -66,7 +66,7 @@ jobs:
           git push -q origin upstream-sync
           # 409: the sync PR is already open.
           code=$(jq -n '{head: "upstream-sync", base: "main", title: "Merge upstream",
-            body: "Brings purplenoodlesoop/island `main` (our `upstream` branch) into `main`. Merge it with a merge commit, never squash, so the next sync starts from it."}' |
+            body: "Brings island-protocol/private-island `main` (our `upstream` branch) into `main`. Merge it with a merge commit, never squash, so the next sync starts from it."}' |
             curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' -d @- "$API/pulls")
           case "$code" in
             201) echo "opened the sync PR" ;;

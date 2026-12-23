@@ -1,13 +1,13 @@
 # Fork workflow
 
-This is a thin fork of [purplenoodlesoop/island](https://github.com/purplenoodlesoop/island).
+This is a thin fork of [island-protocol/private-island](https://github.com/island-protocol/private-island).
 Forgejo (git.borodutch.com/backmeupplz/island) is the source of truth; it
 push-mirrors every branch to github.com/backmeupplz/island, the GitHub fork
 that upstream PRs come from. Board project: `island` on agentboard.
 
 Branches:
 
-- `upstream`: exactly purplenoodlesoop/island `main`. Never commit to it by hand.
+- `upstream`: exactly island-protocol/private-island `main`. Never commit to it by hand.
 - `main`: `upstream` plus our fork-only changes. Catch up through
   `upstream-sync` (no rebase, no force-push).
 - `upstream-sync`: `.forgejo/workflows/upstream-sync.yml` fast-forwards
@@ -48,7 +48,7 @@ Two kinds of change:
    branch from `upstream`, follow CONTRIBUTING.md (small PR, DESIGN.md updated
    in the same PR, `nix run .#fmt`, `nix flake check` green), push to Forgejo,
    then open the upstream PR with
-   `gh pr create --repo purplenoodlesoop/island --base main --head backmeupplz:<branch>`.
+   `gh pr create --repo island-protocol/private-island --base main --head backmeupplz:<branch>`.
    Commits and PR text on these branches carry **no** Claude attribution
    (third-party repo). To get it before upstream merges, open the Forgejo PR
    into `main` from `fork/<branch>`
@@ -61,7 +61,7 @@ Two kinds of change:
 Our builds ship as **Private Island** (privateisland.app). Our island's hub runs on
 hetzner-main and its edge on a Hetzner Cloud VPS; MagicDNS names are `<name>.i.bdut.ch`.
 
-Upstream intro issue for all our planned PRs: https://github.com/purplenoodlesoop/island/issues/1
+Upstream intro issue for all our planned PRs: https://github.com/island-protocol/private-island/issues/1
 
 ## Releases
 
